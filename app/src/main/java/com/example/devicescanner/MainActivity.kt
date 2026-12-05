@@ -43,10 +43,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tableButton: Button
     private lateinit var filesButton: Button
 
-
     private val rows = mutableListOf<DeviceRow>()
     private var currentTable: File? = null
-
 
     private val analyzerExecutor = Executors.newSingleThreadExecutor()
     private val http = OkHttpClient.Builder()
@@ -61,13 +59,12 @@ class MainActivity : AppCompatActivity() {
     )
 
     // ---------- хранилище ----------
-    private fun filesRoot(): File = getExternalFilesDir(null) ?: filesDir
 
+    private fun filesRoot(): File = getExternalFilesDir(null) ?: filesDir
 
     private fun allFolders(): List<File> =
         filesRoot().listFiles { f -> f.isDirectory }
             ?.sortedBy { it.name.lowercase() } ?: emptyList()
-
 
     private fun allTables(): List<File> =
         allFolders().flatMap { folder ->
@@ -105,6 +102,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ---------- менеджер файлов ----------
+
     private fun showFileManager() {
         val folders = allFolders()
         val options = mutableListOf("＋ Создать папку")
@@ -133,7 +131,8 @@ class MainActivity : AppCompatActivity() {
             .setView(container)
             .setPositiveButton("ОК") { _, _ ->
                 val name = input.text.toString().trim()
-                if (name.isNotEmpty()) onOk(name) else Toast.makeText(this, "Пустое имя", Toast.LENGTH_SHORT).show()
+                if (name.isNotEmpty()) onOk(name)
+                else Toast.makeText(this, "Пустое имя", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("Отмена", null)
             .show()
@@ -193,6 +192,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ---------- жизненный цикл и камера ----------
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
@@ -246,37 +246,39 @@ class MainActivity : AppCompatActivity() {
             val analysis = ImageAnalysis.Builder()
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .build()
-                .also { it.setAnalyzer(analyzerExecutor) { proxy ->
-                    val mediaImage = proxy.image
-            if (mediaImage != null) {
-                val input = InputImage.fromMediaImage(
-                    mediaImage,
-            proxy.imageInfo.rotationDegrees
-        )
-        scanner.process(input)
-            .addOnSuccessListener { barcodes ->
-                barcodes.firstOrNull()?.rawValue?.let { value ->
-            runOnUiThread {
-                resultText.tag = value
-                resultText.text = "Загрузка данных…"
-            }
-            loadPage(value)
-        }
-    }
-    .addOnCompleteListener { proxy.close() }
-} else {
-    proxy.close()
-}
-} }
+                .also {
+                    it.setAnalyzer(analyzerExecutor) { proxy ->
+                        val mediaImage = proxy.image
+                        if (mediaImage != null) {
+                            val input = InputImage.fromMediaImage(
+                                mediaImage,
+                                proxy.imageInfo.rotationDegrees
+                            )
+                            scanner.process(input)
+                                .addOnSuccessListener { barcodes ->
+                                    barcodes.firstOrNull()?.rawValue?.let { value ->
+                                        runOnUiThread {
+                                            resultText.tag = value
+                                            resultText.text = "Загрузка данных…"
+                                        }
+                                        loadPage(value)
+                                    }
+                                }
+                                .addOnCompleteListener { proxy.close() }
+                        } else {
+                            proxy.close()
+                        }
+                    }
+                }
 
-provider.unbindAll()
-provider.bindToLifecycle(
-    this,
-    CameraSelector.DEFAULT_BACK_CAMERA,
-    preview,
-    analysis
-)
-}, ContextCompat.getMainExecutor(this))
+            provider.unbindAll()
+            provider.bindToLifecycle(
+                this,
+                CameraSelector.DEFAULT_BACK_CAMERA,
+                preview,
+                analysis
+            )
+        }, ContextCompat.getMainExecutor(this))
     }
 
     // Скачивание и разбор страницы — выполняется в фоновом потоке
@@ -288,55 +290,42 @@ provider.bindToLifecycle(
         analyzerExecutor.execute {
             try {
                 val response = http.newCall(
-            Request.Builder().url(url).build()
-        ).execute()
-        val html = response.body?.string().orEmpty()
-        response.close()
+                    Request.Builder().url(url).build()
+                ).execute()
+                val html = response.body?.string().orEmpty()
+                response.close()
 
-        val doc = Jsoup.parse(html, url)
+                val doc = Jsoup.parse(html, url)
 
-        // Тип устройства: <h6 class="text-light-gray ...">КС-02-250</h6>
-        val deviceType = doc.selectFirst("h6.text-light-gray")?.text().orEmpty()
+                // Тип устройства: <h6 class="text-light-gray ...">КС-02-250</h6>
+                val deviceType = doc.selectFirst("h6.text-light-gray")?.text().orEmpty()
 
+                // Серийный номер (HEX): текст после "HEX:" без пробелов
+                val hexPattern = "HEX:\\s*([a-fA-F0-9]+)".toRegex()
+                val match = hexPattern.find(doc.text())
+                val serial = match?.groupValues?.get(1).orEmpty()
 
-        // Извлечение серийного номера (HEX) — ищем текст после "HEX:" с игнорированием пробелов
-        var serial = ""
-        val text = doc.text()
-        // Регулярное выражение: ищем "HEX:", затем любые пробелы, затем HEX‑строку (буквы A–F и цифры 0–9)
-        val hexPattern = "HEX:\\s*([a-fA-F0-9]+)".toRegex()
-        val match = hexPattern.find(text)
-        if (match != null) {
-            serial = match.groupValues[1] // извлекаем только HEX‑часть
+                runOnUiThread {
+                    resultText.text = buildString {
+                        appendLine(url)
+                        appendLine("Тип устройства: ${deviceType.ifEmpty { "не найден" }}")
+                        appendLine("Серийный номер: ${serial.ifEmpty { "не найден" }}")
+                    }.trimEnd()
+
+                    if (deviceType.isNotEmpty() && serial.isNotEmpty()) {
+                        askRowNumber(deviceType, serial)
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    resultText.text = "Ошибка загрузки страницы: ${e.message ?: "нет соединения"}"
+                }
+            }
         }
-
-        runOnUiThread {
-            resultText.text = buildString {
-                appendLine(url)
-                if (deviceType.isNotEmpty()) {
-            appendLine("Тип устройства: $deviceType")
-        } else {
-            appendLine("Тип устройства: не найден")
-        }
-        if (serial.isNotEmpty()) {
-            appendLine("Серийный номер: $serial")
-        } else {
-            appendLine("Серийный номер: не найден")
-        }
-    }.trimEnd()
-
-    if (deviceType.isNotEmpty() && serial.isNotEmpty()) {
-        askRowNumber(deviceType, serial)
-    }
-} catch (e: Exception) {
-    runOnUiThread {
-        resultText.text = "Ошибка загрузки страницы: ${e.message ?: "нет соединения"}"
-    }
-}
-}
     }
 
     // Выбор порядкового номера строки: 1..255, без занятых номеров и дублей HEX
-      private fun askRowNumber(type: String, serial: String) {
+    private fun askRowNumber(type: String, serial: String) {
         val input = EditText(this).apply {
             inputType = android.text.InputType.TYPE_CLASS_NUMBER
             hint = "1–255"
@@ -355,79 +344,78 @@ provider.bindToLifecycle(
             .setNegativeButton("Пропустить", null)
             .create()
 
-
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val num = input.text.toString().toIntOrNull()
                 when {
                     num == null || num < 1 || num > 255 -> {
-                Toast.makeText(this, "Номер должен быть от 1 до 255", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this, "Номер должен быть от 1 до 255", Toast.LENGTH_SHORT).show()
+                    }
+                    rows.any { it.num == num } -> {
+                        Toast.makeText(this, "Номер $num уже занят. Выберите другой", Toast.LENGTH_SHORT).show()
+                    }
+                    rows.any { it.serial == serial } -> {
+                        val existingRow = rows.first { it.serial == serial }
+                        Toast.makeText(
+                            this,
+                            "Серийный номер уже в таблице (строка ${existingRow.num})",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        dialog.dismiss()
+                    }
+                    else -> {
+                        rows.add(DeviceRow(num, type, serial))
+                        rows.sortBy { it.num }
+                        if (currentTable != null) {
+                            saveCurrent()
+                            Toast.makeText(
+                                this,
+                                "Записано в строку $num → «${currentTable!!.nameWithoutExtension}»",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        } else {
+                            Toast.makeText(this, "Записано в строку $num. Выберите файл таблицы", Toast.LENGTH_LONG).show()
+                            showFileManager()
+                        }
+                        dialog.dismiss()
+                    }
+                }
             }
-            rows.any { it.num == num } -> {
-                Toast.makeText(this, "Номер $num уже занят. Выберите другой", Toast.LENGTH_SHORT).show()
-            }
-            rows.any { it.serial == serial } -> {
-                val existingRow = rows.first { it.serial == serial }
-                Toast.makeText(
-                    this,
-            "Серийный номер уже в таблице (строка ${existingRow.num})",
-            Toast.LENGTH_LONG
-        ).show()
-        dialog.dismiss()
-    }
-    else -> {
-        rows.add(DeviceRow(num, type, serial))
-        rows.sortBy { it.num }
-        if (currentTable != null) {
-            saveCurrent()
-            Toast.makeText(
-                this,
-                "Записано в строку $num → «${currentTable!!.nameWithoutExtension}»",
-                Toast.LENGTH_SHORT
-            ).show()
-        } else {
-            Toast.makeText(this, "Записано в строку $num. Выберите файл таблицы", Toast.LENGTH_LONG).show()
-            showFileManager()
         }
-        dialog.dismiss()
+        dialog.show()
     }
-}
-}
-dialog.show()
-}
 
-private fun showTable() {
-    val header = currentTable?.let { "Таблица «${it.nameWithoutExtension}»" } ?: "Таблица не выбрана"
-    if (rows.isEmpty()) {
+    private fun showTable() {
+        val header = currentTable?.let { "Таблица «${it.nameWithoutExtension}»" } ?: "Таблица не выбрана"
+        if (rows.isEmpty()) {
+            AlertDialog.Builder(this)
+                .setTitle(header)
+                .setMessage("Пока пусто — отсканируйте устройство")
+                .setPositiveButton("Закрыть", null)
+                .show()
+            return
+        }
+
+        val text = buildString {
+            appendLine(" №  | Тип        | Серийный")
+            appendLine("----+------------+-----------")
+            rows.forEach { r ->
+                appendLine("%3d | %-10s | %s".format(r.num, r.type, r.serial))
+            }
+            appendLine()
+            appendLine("Всего записей: ${rows.size} (свободно ${255 - rows.size})")
+        }.trimEnd()
+
         AlertDialog.Builder(this)
             .setTitle(header)
-            .setMessage("Пока пусто — отсканируйте устройство")
+            .setMessage(text)
             .setPositiveButton("Закрыть", null)
             .show()
-        return
     }
 
-    val text = buildString {
-        appendLine(" №  | Тип        | Серийный")
-        appendLine("----+------------+-----------")
-        rows.forEach { r ->
-            appendLine("%3d | %-10s | %s".format(r.num, r.type, r.serial))
-        }
-        appendLine()
-        appendLine("Всего записей: ${rows.size} (свободно ${255 - rows.size})")
-    }.trimEnd()
-
-
-    AlertDialog.Builder(this)
-        .setTitle(header)
-        .setMessage(text)
-        .setPositiveButton("Закрыть", null)
-        .show()
-}
-
-override fun onDestroy() {
-    super.onDestroy()
-    analyzerExecutor.shutdown()
-    scanner.close()
-}
+    override fun onDestroy() {
+        super.onDestroy()
+        analyzerExecutor.shutdown()
+        scanner.close()
+    }
 }
