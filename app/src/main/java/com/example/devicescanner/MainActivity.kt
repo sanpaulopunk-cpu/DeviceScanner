@@ -87,23 +87,62 @@ class MainActivity : AppCompatActivity() {
 
     private fun px(dp: Int): Int = (dp * resources.displayMetrics.density).toInt()
 
-    private fun listItemButton(text: String, onClick: () -> Unit): Button {
-        val b = Button(this)
-        b.text = text
-        b.isAllCaps = false
-        b.setTextColor(Color.WHITE)
-        b.background = GradientDrawable().apply {
-            setColor(Color.argb(115, 25, 25, 25)) // полупрозрачный тёмный
-            cornerRadius = px(14).toFloat()
+    private fun sanitizeName(name: String): String =
+        name.trim().replace("/", "_").replace("\\", "_")
+
+    // Пункт списка: основная кнопка + кнопка «⋯» с меню (если меню задано)
+    private fun listItemRow(
+        text: String,
+        onClick: () -> Unit,
+        onMenu: (() -> Unit)? = null
+    ): LinearLayout {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(px(12), px(6), px(12), px(6)) }
         }
-        b.setPadding(px(16), px(14), px(16), px(14))
-        b.layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { setMargins(px(12), px(6), px(12), px(6)) }
-        b.setOnClickListener { onClick() }
-        return b
+
+        val b = Button(this).apply {
+            this.text = text
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                setColor(Color.argb(115, 25, 25, 25))
+                cornerRadius = px(14).toFloat()
+            }
+            setPadding(px(16), px(14), px(16), px(14))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            setOnClickListener { onClick() }
+        }
+        row.addView(b)
+
+        if (onMenu != null) {
+            val menu = Button(this).apply {
+                text = "⋯"
+                isAllCaps = false
+                setTextColor(Color.WHITE)
+                textSize = 20f
+                background = GradientDrawable().apply {
+                    setColor(Color.argb(115, 25, 25, 25))
+                    cornerRadius = px(14).toFloat()
+                }
+                setPadding(0, px(8), 0, px(8))
+                layoutParams = LinearLayout.LayoutParams(
+                    px(44), LinearLayout.LayoutParams.MATCH_PARENT
+                ).apply { setMargins(px(6), 0, 0, 0) }
+                setOnClickListener { onMenu() }
+            }
+            row.addView(menu)
+        }
+        return row
     }
+
+    // Пункт списка без меню (кнопки «＋», «← Назад» и т.п.)
+    private fun listItemButton(text: String, onClick: () -> Unit): LinearLayout =
+        listItemRow(text, onClick, null)
 
     private fun sectionHeader(text: String): TextView {
         val t = TextView(this)
@@ -173,6 +212,180 @@ class MainActivity : AppCompatActivity() {
         ).show()
     }
 
+    // ---------- редактирование, удаление, перенос ----------
+
+    private fun confirmDelete(message: String, onYes: () -> Unit) {
+        AlertDialog.Builder(this)
+            .setTitle("Удаление")
+            .setMessage(message)
+            .setPositiveButton("Удалить") { _, _ -> onYes() }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    // Меню для ЖК/Дома: переименовать / удалить
+    private fun showFolderMenu(folder: File) {
+        val items = arrayOf("✏ Переименовать", "🗑 Удалить ЖК/Дом")
+        AlertDialog.Builder(this)
+            .setTitle("ЖК/Дом «${folder.name}»")
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> renameFolder(folder)
+                    1 -> deleteFolder(folder)
+                }
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    // Меню для ППК/КС: переименовать / переместить / удалить
+    private fun showTableMenu(folder: File, table: File) {
+        val items = arrayOf("✏ Переименовать", "📦 Переместить в другой ЖК/Дом", "🗑 Удалить ППК/КС")
+        AlertDialog.Builder(this)
+            .setTitle("ППК/КС «${table.nameWithoutExtension}»")
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> renameTable(folder, table)
+                    1 -> moveTable(folder, table)
+                    2 -> deleteTable(folder, table)
+                }
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    private fun renameFolder(folder: File) {
+        askName(
+            "Переименовать ЖК/Дом",
+            "Новое название",
+            prefill = folder.name
+        ) { name ->
+            val clean = sanitizeName(name)
+            if (clean == folder.name) {
+                showFolderList()
+                return@askName
+            }
+            val target = File(filesRoot(), clean)
+            if (target.exists()) {
+                Toast.makeText(this, "ЖК/Дом «$clean» уже есть", Toast.LENGTH_SHORT).show()
+                showFolderList()
+            } else if (folder.renameTo(target)) {
+                // Обновляем ссылки на переименованные объекты
+                if (currentFolder == folder) currentFolder = target
+                currentTable?.let { t ->
+                    if (t.parentFile == folder) currentTable = File(target, t.name)
+                }
+                Toast.makeText(this, "Переименовано в «$clean»", Toast.LENGTH_SHORT).show()
+                showFolderList()
+            } else {
+                Toast.makeText(this, "Не удалось переименовать", Toast.LENGTH_LONG).show()
+                showFolderList()
+            }
+        }
+    }
+
+    private fun renameTable(folder: File, table: File) {
+        askName(
+            "Переименовать ППК/КС",
+            "Новое название",
+            prefill = table.nameWithoutExtension
+        ) { name ->
+            val clean = sanitizeName(name)
+            if (clean == table.nameWithoutExtension) {
+                showTableList(folder)
+                return@askName
+            }
+            val target = File(folder, "$clean.csv")
+            if (target.exists()) {
+                Toast.makeText(this, "ППК/КС «$clean» уже есть", Toast.LENGTH_SHORT).show()
+                showTableList(folder)
+            } else if (table.renameTo(target)) {
+                if (currentTable == table) currentTable = target
+                Toast.makeText(this, "Переименовано в «$clean»", Toast.LENGTH_SHORT).show()
+                showTableList(folder)
+            } else {
+                Toast.makeText(this, "Не удалось переименовать", Toast.LENGTH_LONG).show()
+                showTableList(folder)
+            }
+        }
+    }
+
+    private fun deleteFolder(folder: File) {
+        val tables = tablesIn(folder)
+        val extra = if (tables.isNotEmpty())
+            "\n\nВнутри ${tables.size} ППК/КС — они будут удалены вместе с ЖК/Дом."
+        else ""
+        confirmDelete(
+            "Удалить ЖК/Дом «${folder.name}»?$extra"
+        ) {
+            // Если открытая ППК/КС принадлежит этому дому — закрываем её
+            if (currentTable?.parentFile == folder) {
+                currentTable = null
+                rows.clear()
+                scanButton.isEnabled = false
+            }
+            if (currentFolder == folder) currentFolder = null
+            if (folder.deleteRecursively()) {
+                Toast.makeText(this, "ЖК/Дом «${folder.name}» удалён", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, "Не удалось удалить", Toast.LENGTH_LONG).show()
+            }
+            showFolderList()
+        }
+    }
+
+    private fun deleteTable(folder: File, table: File) {
+        confirmDelete(
+            "Удалить ППК/КС «${table.nameWithoutExtension}»?\nЗаписей внутри: ${countRows(table)}"
+        ) {
+            if (currentTable == table) {
+                currentTable = null
+                rows.clear()
+                scanButton.isEnabled = false
+            }
+            if (table.delete()) {
+                Toast.makeText(this, "ППК/КС удалена", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, "Не удалось удалить", Toast.LENGTH_LONG).show()
+            }
+            showTableList(folder)
+        }
+    }
+
+    private fun moveTable(folder: File, table: File) {
+        val others = allFolders().filter { it.absolutePath != folder.absolutePath }
+        if (others.isEmpty()) {
+            Toast.makeText(this, "Нет других ЖК/Дом для переноса", Toast.LENGTH_LONG).show()
+            return
+        }
+        val names = others.map { it.name }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Куда переместить «${table.nameWithoutExtension}»?")
+            .setItems(names) { _, which ->
+                val target = others[which]
+                val dest = File(target, table.name)
+                if (dest.exists()) {
+                    Toast.makeText(
+                        this,
+                        "В ЖК/Доме «${target.name}» уже есть ППК/КС с таким названием",
+                        Toast.LENGTH_LONG
+                    ).show()
+                } else if (table.renameTo(dest)) {
+                    if (currentTable == table) currentTable = dest
+                    Toast.makeText(
+                        this,
+                        "Перемещено в ЖК/Дом «${target.name}»",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else {
+                    Toast.makeText(this, "Не удалось переместить", Toast.LENGTH_LONG).show()
+                }
+                showTableList(folder)
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
     // ---------- экран списков ----------
 
     private fun buildListContainer() {
@@ -220,6 +433,7 @@ class MainActivity : AppCompatActivity() {
 
         val folders = allFolders()
         if (folders.isEmpty()) {
+            listContent.removeAllViews()
             // Первый запуск: без ЖК/Дома дальше нельзя
             AlertDialog.Builder(this)
                 .setTitle("ЖК/Дом")
@@ -234,9 +448,11 @@ class MainActivity : AppCompatActivity() {
         listContent.addView(sectionHeader("ЖК/Дом (${folders.size} из $MAX_FOLDERS)"))
         folders.forEach { f ->
             listContent.addView(
-                listItemButton("${f.name} — ППК/КС: ${tablesIn(f).size} из $MAX_TABLES") {
-                    showTableList(f)
-                }
+                listItemRow(
+                    "${f.name} — ППК/КС: ${tablesIn(f).size} из $MAX_TABLES",
+                    onClick = { showTableList(f) },
+                    onMenu = { showFolderMenu(f) }
+                )
             )
         }
         listContent.addView(listItemButton("＋ Создать ЖК/Дом") { createFolder() })
@@ -247,8 +463,7 @@ class MainActivity : AppCompatActivity() {
         hideMainForList()
         currentFolder = folder
 
-        // Кнопка «Назад» добавляется всегда, ДО любых проверок на пустоту,
-        // поэтому она видна и сразу после создания ЖК/Дома и первой ППК/КС
+        // Кнопка «Назад» добавляется всегда, ДО любых проверок на пустоту
         listContent.removeAllViews()
         listContent.addView(
             listItemButton("← Назад к списку ЖК/Дом") { showFolderList() }
@@ -275,7 +490,6 @@ class MainActivity : AppCompatActivity() {
                     .setNegativeButton("Назад") { _, _ -> showFolderList() }
                     .show()
             }
-            // Кнопка «Назад» на фоне видна и под диалогом
             listScroll.visibility = View.VISIBLE
             return
         }
@@ -285,12 +499,17 @@ class MainActivity : AppCompatActivity() {
         )
         tables.forEach { t ->
             listContent.addView(
-                listItemButton("${t.nameWithoutExtension} — занято слотов: ${countRows(t)} из 255") {
-                    loadTable(t)
-                    showMainAfterChoice()
-                }
+                listItemRow(
+                    "${t.nameWithoutExtension} — занято слотов: ${countRows(t)} из 255",
+                    onClick = {
+                        loadTable(t)
+                        showMainAfterChoice()
+                    },
+                    onMenu = { showTableMenu(folder, t) }
+                )
             )
         }
+        // Просмотр содержимого выбранной таблицы, если она из этого ЖК/Дома
         if (currentTable != null && currentTable!!.parentFile == folder) {
             listContent.addView(
                 listItemButton("Просмотреть содержимое «${currentTable!!.nameWithoutExtension}»") {
@@ -306,16 +525,20 @@ class MainActivity : AppCompatActivity() {
         listScroll.visibility = View.VISIBLE
     }
 
-    // Диалоги — только для создания
+    // Диалоги — только для создания и переименования
     private fun askName(
         title: String,
         hint: String,
+        prefill: String = "",
         onCancel: (() -> Unit)? = null,
         onOk: (String) -> Unit
     ) {
         val input = EditText(this).apply {
             setSingleLine(true)
             this.hint = hint
+            if (prefill.isNotEmpty()) setText(prefill)
+            // Ставим курсор в конец предзаполненного текста
+            setSelection(text.length)
         }
         val container = FrameLayout(this).apply {
             setPadding(px(24), px(12), px(24), 0)
@@ -343,7 +566,7 @@ class MainActivity : AppCompatActivity() {
             "Название ЖК/Дом",
             onCancel = { showFolderList() }
         ) { name ->
-            val clean = name.replace("/", "_").replace("\\", "_")
+            val clean = sanitizeName(name)
             val folder = File(filesRoot(), clean)
             if (folder.exists()) {
                 Toast.makeText(this, "ЖК/Дом «$clean» уже есть", Toast.LENGTH_SHORT).show()
@@ -372,7 +595,7 @@ class MainActivity : AppCompatActivity() {
                 if (firstLaunch) showTableList(folder, firstLaunch = true)
             }
         ) { name ->
-            val clean = name.replace("/", "_").replace("\\", "_")
+            val clean = sanitizeName(name)
             val file = File(folder, "$clean.csv")
             if (file.exists()) {
                 Toast.makeText(this, "ППК/КС «$clean» уже есть", Toast.LENGTH_SHORT).show()
