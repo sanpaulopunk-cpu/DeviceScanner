@@ -30,7 +30,6 @@ import org.jsoup.Jsoup
 import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
-import android.util.TypedValue
 import android.view.Gravity
 
 class MainActivity : AppCompatActivity() {
