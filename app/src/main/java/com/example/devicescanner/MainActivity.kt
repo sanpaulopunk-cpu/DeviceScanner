@@ -3,14 +3,19 @@ package com.example.devicescanner
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.graphics.Rect
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.view.View
+import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
@@ -34,7 +39,7 @@ import java.util.concurrent.TimeUnit
 
 class MainActivity : AppCompatActivity() {
 
-    data class DeviceRow(val num: Int, val type: String, val serial: String)
+    data class DeviceRow(val num: Int, type_unused: String = "", val type: String, val serial: String)
 
     companion object {
         const val MAX_FOLDERS = 10
@@ -52,6 +57,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var scanButton: Button
     private lateinit var tableButton: Button
     private lateinit var filesButton: Button
+
+    // Экран со списками (создаётся программически)
+    private lateinit var listScroll: ScrollView
+    private lateinit var listContent: LinearLayout
 
     private val rows = mutableListOf<DeviceRow>()
     private var currentTable: File? = null
@@ -72,6 +81,37 @@ class MainActivity : AppCompatActivity() {
             .setBarcodeFormats(Barcode.FORMAT_ALL_FORMATS)
             .build()
     )
+
+    // ---------- утилиты ----------
+
+    private fun px(dp: Int): Int = (dp * resources.displayMetrics.density).toInt()
+
+    private fun listItemButton(text: String, onClick: () -> Unit): Button {
+        val b = Button(this)
+        b.text = text
+        b.isAllCaps = false
+        b.setTextColor(Color.WHITE)
+        b.background = GradientDrawable().apply {
+            setColor(Color.argb(115, 25, 25, 25)) // полупрозрачный тёмный
+            cornerRadius = px(14).toFloat()
+        }
+        b.setPadding(px(16), px(14), px(16), px(14))
+        b.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { setMargins(px(12), px(6), px(12), px(6)) }
+        b.setOnClickListener { onClick() }
+        return b
+    }
+
+    private fun sectionHeader(text: String): TextView {
+        val t = TextView(this)
+        t.text = text
+        t.setTextColor(Color.WHITE)
+        t.textSize = 18f
+        t.setPadding(px(16), px(8), px(16), px(8))
+        return t
+    }
 
     // ---------- хранилище ----------
 
@@ -132,11 +172,53 @@ class MainActivity : AppCompatActivity() {
         ).show()
     }
 
-    // ---------- менеджер файлов ----------
+    // ---------- экран списков ----------
 
-    private fun showFileManager() {
+    private fun buildListContainer() {
+        val root = findViewById<ViewGroup>(android.R.id.content)
+        val scroll = ScrollView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+            clipToPadding = false
+            // Отступ снизу, чтобы список не залезал под кнопки «Начать сканирование» и «ППК/КС»
+            setPadding(0, px(12), 0, px(170))
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        scroll.addView(content)
+        root.addView(scroll)
+        scroll.visibility = View.GONE
+        listScroll = scroll
+        listContent = content
+    }
+
+    // Спрятать основной экран, когда показан список
+    private fun hideMainForList() {
+        if (scanning) stopScanning()
+        previewView.visibility = View.GONE
+        logoView.visibility = View.GONE
+        overlayBackground.visibility = View.GONE
+        scanFrame.visibility = View.GONE
+        manualInputButton.visibility = View.GONE
+        resultText.visibility = View.GONE
+    }
+
+    private fun showMainAfterChoice() {
+        listScroll.visibility = View.GONE
+        logoView.visibility = View.VISIBLE
+        resultText.visibility = View.VISIBLE
+        resultText.text = "ППК/КС выбрана. Нажмите «Начать сканирование»"
+    }
+
+    private fun showFolderList() {
+        hideMainForList()
+
         val folders = allFolders()
         if (folders.isEmpty()) {
+            // Первый запуск: без ЖК/Дома дальше нельзя
             AlertDialog.Builder(this)
                 .setTitle("ЖК/Дом")
                 .setMessage("ЖК/Домов пока нет. Создайте новый ЖК/Дом.")
@@ -145,27 +227,80 @@ class MainActivity : AppCompatActivity() {
                 .show()
             return
         }
-        val options = mutableListOf("＋ Создать ЖК/Дом")
-        folders.forEach {
-            options.add("${it.name} — ППК/КС: ${tablesIn(it).size} из $MAX_TABLES")
-        }
 
-        AlertDialog.Builder(this)
-            .setTitle("ЖК/Дом (${folders.size} из $MAX_FOLDERS)")
-            .setItems(options.toTypedArray()) { _, which ->
-                if (which == 0) createFolder() else showFolder(folders[which - 1])
-            }
-            .setNegativeButton("Отмена", null)
-            .show()
+        listContent.removeAllViews()
+        listContent.addView(sectionHeader("ЖК/Дом (${folders.size} из $MAX_FOLDERS)"))
+        folders.forEach { f ->
+            listContent.addView(
+                listItemButton("${f.name} — ППК/КС: ${tablesIn(f).size} из $MAX_TABLES") {
+                    showTableList(f)
+                }
+            )
+        }
+        listContent.addView(listItemButton("＋ Создать ЖК/Дом") { createFolder() })
+        listScroll.visibility = View.VISIBLE
     }
 
-    private fun askName(title: String, hint: String, onOk: (String) -> Unit) {
+    private fun showTableList(folder: File, firstLaunch: Boolean = false) {
+        hideMainForList()
+
+        val tables = tablesIn(folder)
+        if (tables.isEmpty()) {
+            if (firstLaunch) {
+                AlertDialog.Builder(this)
+                    .setTitle("ЖК/Дом «${folder.name}»")
+                    .setMessage("Создайте первую ППК/КС в этом ЖК/Доме.")
+                    .setCancelable(false)
+                    .setPositiveButton("Создать") { _, _ ->
+                        createTable(folder, firstLaunch = true) { showFolderList() }
+                    }
+                    .show()
+            } else {
+                AlertDialog.Builder(this)
+                    .setTitle("ЖК/Дом «${folder.name}»")
+                    .setMessage("В ЖК/Доме нет ППК/КС. Создать новую ППК/КС?")
+                    .setPositiveButton("Создать") { _, _ ->
+                        createTable(folder) { showTableList(folder) }
+                    }
+                    .setNegativeButton("Назад") { _, _ -> showFolderList() }
+                    .show()
+            }
+            return
+        }
+
+        listContent.removeAllViews()
+        listContent.addView(
+            sectionHeader("ЖК/Дом «${folder.name}»: ППК/КС ${tables.size} из $MAX_TABLES")
+        )
+        tables.forEach { t ->
+            listContent.addView(
+                listItemButton("${t.nameWithoutExtension} — занято слотов: ${countRows(t)} из 255") {
+                    loadTable(t)
+                    showMainAfterChoice()
+                }
+            )
+        }
+        listContent.addView(
+            listItemButton("＋ Создать ППК/КС") {
+                createTable(folder) { showTableList(folder) }
+            }
+        )
+        listScroll.visibility = View.VISIBLE
+    }
+
+    // Диалоги — только для создания
+    private fun askName(
+        title: String,
+        hint: String,
+        onOk: (String) -> Unit,
+        onCancel: (() -> Unit)? = null
+    ) {
         val input = EditText(this).apply {
             setSingleLine(true)
             this.hint = hint
         }
         val container = FrameLayout(this).apply {
-            setPadding(64, 24, 64, 0)
+            setPadding(px(24), px(12), px(24), 0)
             addView(input)
         }
         AlertDialog.Builder(this)
@@ -176,73 +311,34 @@ class MainActivity : AppCompatActivity() {
                 if (name.isNotEmpty()) onOk(name)
                 else Toast.makeText(this, "Пустое имя", Toast.LENGTH_SHORT).show()
             }
-            .setNegativeButton("Отмена", null)
+            .setNegativeButton("Отмена") { _, _ -> onCancel?.invoke() }
             .show()
     }
 
     private fun createFolder() {
         if (allFolders().size >= MAX_FOLDERS) {
             Toast.makeText(this, "Максимум $MAX_FOLDERS ЖК/Дом", Toast.LENGTH_LONG).show()
-            showFileManager()
             return
         }
-        askName("Новый ЖК/Дом", "Название ЖК/Дом") { name ->
+        askName(
+            "Новый ЖК/Дом",
+            "Название ЖК/Дом",
+            onCancel = { showFolderList() } // отмена — возвращаемся в список (и снова просим создать, если пусто)
+        ) { name ->
             val clean = name.replace("/", "_").replace("\\", "_")
             val folder = File(filesRoot(), clean)
             if (folder.exists()) {
                 Toast.makeText(this, "ЖК/Дом «$clean» уже есть", Toast.LENGTH_SHORT).show()
-                showFolder(folder)
+                showTableList(folder)
             } else {
                 folder.mkdirs()
-                showFolder(folder, firstLaunch = true)
+                // Новый дом — сразу обязательное создание первой ППК/КС
+                showTableList(folder, firstLaunch = true)
             }
         }
     }
 
-    private fun showFolder(folder: File, firstLaunch: Boolean = false) {
-        val tables = tablesIn(folder)
-
-        if (tables.isEmpty()) {
-            if (firstLaunch) {
-                AlertDialog.Builder(this)
-                    .setTitle("ЖК/Дом «${folder.name}»")
-                    .setMessage("Создайте первую ППК/КС в этом ЖК/Доме.")
-                    .setCancelable(false)
-                    .setPositiveButton("Создать") { _, _ ->
-                        createTable(folder) { showFileManager() }
-                    }
-                    .show()
-            } else {
-                AlertDialog.Builder(this)
-                    .setTitle("ЖК/Дом «${folder.name}»")
-                    .setMessage("В ЖК/Доме нет ППК/КС. Создать новую ППК/КС?")
-                    .setPositiveButton("Создать") { _, _ ->
-                        createTable(folder) { showFileManager() }
-                    }
-                    .setNegativeButton("Назад") { _, _ -> showFileManager() }
-                    .show()
-            }
-            return
-        }
-
-        val options = mutableListOf("＋ Создать ППК/КС")
-        tables.forEach {
-            options.add("${it.nameWithoutExtension} — занято слотов: ${countRows(it)} из 255")
-        }
-
-        AlertDialog.Builder(this)
-            .setTitle("ЖК/Дом «${folder.name}»: ППК/КС ${tables.size} из $MAX_TABLES")
-            .setItems(options.toTypedArray()) { _, which ->
-                if (which == 0) {
-                    createTable(folder) { showFolder(folder) }
-                } else {
-                    loadTable(tables[which - 1])
-                }
-            }
-            .show()
-    }
-
-    private fun createTable(folder: File, onDone: () -> Unit) {
+    private fun createTable(folder: File, firstLaunch: Boolean = false, onDone: () -> Unit) {
         if (tablesIn(folder).size >= MAX_TABLES) {
             Toast.makeText(
                 this,
@@ -251,12 +347,19 @@ class MainActivity : AppCompatActivity() {
             ).show()
             return
         }
-        askName("Новый ППК/КС", "Название ППК/КС") { name ->
+        askName(
+            "Новый ППК/КС",
+            "Название ППК/КС",
+            onCancel = {
+                if (firstLaunch) showTableList(folder, firstLaunch = true)
+            }
+        ) { name ->
             val clean = name.replace("/", "_").replace("\\", "_")
             val file = File(folder, "$clean.csv")
             if (file.exists()) {
                 Toast.makeText(this, "ППК/КС «$clean» уже есть", Toast.LENGTH_SHORT).show()
                 loadTable(file)
+                showMainAfterChoice()
             } else {
                 file.createNewFile()
                 rows.clear()
@@ -294,6 +397,9 @@ class MainActivity : AppCompatActivity() {
         layoutParams.height = sidePx
         scanFrame.layoutParams = layoutParams
 
+        tableButton.text = "ППК/КС"
+        filesButton.visibility = View.GONE // список теперь на главном экране
+
         resultText.setOnClickListener {
             resultText.tag?.let { url ->
                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url as String)))
@@ -308,9 +414,9 @@ class MainActivity : AppCompatActivity() {
             showManualInputDialog()
         }
         tableButton.setOnClickListener { showTable() }
-        filesButton.setOnClickListener { showFileManager() }
 
-        showFileManager()
+        buildListContainer()
+        showFolderList()
     }
 
     override fun onRequestPermissionsResult(
@@ -424,6 +530,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startScanning() {
+        if (currentTable == null) {
+            showFolderList()
+            return
+        }
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
             != PackageManager.PERMISSION_GRANTED
         ) {
@@ -438,12 +548,14 @@ class MainActivity : AppCompatActivity() {
         bindCamera()
         scanning = true
         lastScanned = null
+        listScroll.visibility = View.GONE
 
         previewView.visibility = View.VISIBLE
         logoView.visibility = View.GONE
         overlayBackground.visibility = View.VISIBLE
         scanFrame.visibility = View.VISIBLE
         manualInputButton.visibility = View.VISIBLE
+        resultText.visibility = View.VISIBLE
 
         resultText.text = "Наведите камеру на QR-код устройства"
         scanButton.text = "Остановить сканирование"
@@ -451,12 +563,14 @@ class MainActivity : AppCompatActivity() {
 
     private fun stopScanning() {
         scanning = false
+        listScroll.visibility = View.GONE
 
         previewView.visibility = View.GONE
         logoView.visibility = View.VISIBLE
         overlayBackground.visibility = View.GONE
         scanFrame.visibility = View.GONE
         manualInputButton.visibility = View.GONE
+        resultText.visibility = View.VISIBLE
 
         scanButton.text = "Начать сканирование УСО"
         resultText.text = "Сканирование остановлено"
@@ -465,12 +579,14 @@ class MainActivity : AppCompatActivity() {
     private fun resumeScanning() {
         scanning = true
         lastScanned = null
+        listScroll.visibility = View.GONE
 
         previewView.visibility = View.VISIBLE
         logoView.visibility = View.GONE
         overlayBackground.visibility = View.VISIBLE
         scanFrame.visibility = View.VISIBLE
         manualInputButton.visibility = View.VISIBLE
+        resultText.visibility = View.VISIBLE
 
         resultText.text = "Наведите камеру на следующий QR-код"
         scanButton.text = "Остановить сканирование"
@@ -490,7 +606,7 @@ class MainActivity : AppCompatActivity() {
             setSingleLine(true)
         }
         val container = FrameLayout(this).apply {
-            setPadding(64, 24, 64, 0)
+            setPadding(px(24), px(12), px(24), 0)
             addView(input)
         }
 
@@ -566,7 +682,7 @@ class MainActivity : AppCompatActivity() {
             setSingleLine(true)
         }
         val container = FrameLayout(this).apply {
-            setPadding(64, 24, 64, 0)
+            setPadding(px(24), px(12), px(24), 0)
             addView(input)
         }
 
@@ -645,16 +761,16 @@ class MainActivity : AppCompatActivity() {
         } else {
             Toast.makeText(
                 this,
-                "Записано в слот $num. Выберите файл ППК/КС",
+                "Записано в слот $num. Выберите ППК/КС",
                 Toast.LENGTH_LONG
             ).show()
-            showFileManager()
+            showFolderList()
         }
     }
 
     private fun showTable() {
-        val header = currentTable?.let { "Таблица «${it.nameWithoutExtension}»" }
-            ?: "Таблица не выбрана"
+        val header = currentTable?.let { "ППК/КС «${it.nameWithoutExtension}»" }
+            ?: "ППК/КС не выбрана"
         if (rows.isEmpty()) {
             AlertDialog.Builder(this)
                 .setTitle(header)
