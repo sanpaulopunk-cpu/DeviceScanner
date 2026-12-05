@@ -43,6 +43,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tableButton: Button
     private lateinit var filesButton: Button
 
+
     private val rows = mutableListOf<DeviceRow>()
     private var currentTable: File? = null
 
@@ -71,7 +72,6 @@ class MainActivity : AppCompatActivity() {
         allFolders().flatMap { folder ->
             folder.listFiles { f -> f.isFile && f.name.endsWith(".csv") }?.toList() ?: emptyList()
         }
-
 
     private fun saveCurrent() {
         val file = currentTable ?: return
@@ -108,6 +108,7 @@ class MainActivity : AppCompatActivity() {
         val folders = allFolders()
         val options = mutableListOf("＋ Создать папку")
         folders.forEach { options.add(it.name) }
+
 
         AlertDialog.Builder(this)
             .setTitle("Папки таблиц (${folders.size} из $MAX_FOLDERS)")
@@ -199,7 +200,6 @@ class MainActivity : AppCompatActivity() {
         resultText = findViewById(R.id.resultText)
         tableButton = findViewById(R.id.tableButton)
         filesButton = findViewById(R.id.filesButton)
-
 
         resultText.setOnClickListener {
             resultText.tag?.let { url ->
@@ -295,6 +295,7 @@ provider.bindToLifecycle(
 
         val doc = Jsoup.parse(html, url)
 
+
         // Тип устройства: <h6 class="text-light-gray ...">КС-02-250</h6>
         val deviceType = doc.selectFirst("h6.text-light-gray")?.text().orEmpty()
 
@@ -359,7 +360,7 @@ provider.bindToLifecycle(
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val num = input.text.toString().toIntOrNull()
                 when {
-                    num == null || num < 1 || num > 255 -> {
+            num == null || num < 1 || num > 255 -> {
                 Toast.makeText(this, "Номер должен быть от 1 до 255", Toast.LENGTH_SHORT).show()
             }
             rows.any { it.num == num } -> {
@@ -392,6 +393,7 @@ provider.bindToLifecycle(
 }
 dialog.show()
 }
+            
 private fun showTable() {
     val header = currentTable?.let { "Таблица «${it.nameWithoutExtension}»" } ?: "Таблица не выбрана"
     if (rows.isEmpty()) {
