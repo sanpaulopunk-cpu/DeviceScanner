@@ -28,7 +28,6 @@ import org.jsoup.Jsoup
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
-
 class MainActivity : AppCompatActivity() {
 
     // Одна строка таблицы: порядковый номер, тип устройства, HEX‑номер
@@ -39,6 +38,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var resultText: TextView
     private lateinit var tableButton: Button
     private lateinit var filesButton: Button
+
 
     private val rows = mutableListOf<DeviceRow>()
     private var lastType = ""
@@ -63,6 +63,7 @@ class MainActivity : AppCompatActivity() {
         resultText = findViewById(R.id.resultText)
         tableButton = findViewById(R.id.tableButton)
         filesButton = findViewById(R.id.filesButton)
+
 
         // Клик по плашке открывает отсканированную ссылку в браузере
         resultText.setOnClickListener {
@@ -195,12 +196,12 @@ private fun loadPage(url: String) {
             lastHex = hex
             askRowNumber()
         }
-    } catch (e: Exception) {
-        runOnUiThread {
-            resultText.text = "Ошибка загрузки страницы: ${e.message ?: "нет соединения"}"
+        } catch (e: Exception) {
+            runOnUiThread {
+                resultText.text = "Ошибка загрузки страницы: ${e.message ?: "нет соединения"}"
+            }
         }
     }
-}
 }
 
 // Выбор порядкового номера строки: 1..255, без занятых номеров и дублей HEX
