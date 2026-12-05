@@ -39,7 +39,7 @@ import java.util.concurrent.TimeUnit
 
 class MainActivity : AppCompatActivity() {
 
-    data class DeviceRow(val num: Int, type_unused: String = "", val type: String, val serial: String)
+    data class DeviceRow(val num: Int, val type: String, val serial: String)
 
     companion object {
         const val MAX_FOLDERS = 10
@@ -292,15 +292,15 @@ class MainActivity : AppCompatActivity() {
     private fun askName(
         title: String,
         hint: String,
-        onOk: (String) -> Unit,
-        onCancel: (() -> Unit)? = null
+        onCancel: (() -> Unit)? = null,
+        onOk: (String) -> Unit
     ) {
         val input = EditText(this).apply {
             setSingleLine(true)
             this.hint = hint
         }
         val container = FrameLayout(this).apply {
-            setPadding(px(24), px(12), px(24), 0)
+            setPadding(64, 24, 64, 0)
             addView(input)
         }
         AlertDialog.Builder(this)
