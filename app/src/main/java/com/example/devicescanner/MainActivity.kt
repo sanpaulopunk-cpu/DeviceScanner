@@ -48,6 +48,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var previewView: PreviewView
     private lateinit var logoView: ImageView
     private lateinit var scanFrame: View
+    private lateinit var overlayBackground: View
+    private lateinit var manualInputButton: Button
     private lateinit var resultText: TextView
     private lateinit var scanButton: Button
     private lateinit var tableButton: Button
@@ -91,10 +93,10 @@ class MainActivity : AppCompatActivity() {
         try {
             file.writeText(
                 rows.sortedBy { it.num }
-                    .joinToString("\n") { "${it.num};${it.type};${it.serial}" }
+                    .joinToString("\n") { "${it.num};${it.type};\${it.serial}" }
             )
         } catch (e: Exception) {
-            Toast.makeText(this, "Ошибка сохранения: ${e.message}", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Ошибка сохранения: \${e.message}", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -104,12 +106,12 @@ class MainActivity : AppCompatActivity() {
             file.readLines().forEach { line ->
                 val parts = line.split(";")
                 if (parts.size >= 3) {
-                    val num = parts[0].trim().toIntOrNull() ?: return@forEach
-                    rows.add(DeviceRow(num, parts[1].trim(), parts[2].trim()))
+                    val num = parts.trim().toIntOrNull() ?: return@forEach
+                    rows.add(DeviceRow(num, parts.trim(), parts.trim()))
                 }
             }
         } catch (e: Exception) {
-            Toast.makeText(this, "Ошибка чтения: ${e.message}", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Ошибка чтения: \${e.message}", Toast.LENGTH_LONG).show()
         }
         rows.sortBy { it.num }
         currentTable = file
@@ -169,14 +171,14 @@ class MainActivity : AppCompatActivity() {
 
     private fun createFolder() {
         if (allFolders().size >= MAX_FOLDERS) {
-            Toast.makeText(this, "Максимум $MAX_FOLDERS папок", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Максимум \$MAX_FOLDERS папок", Toast.LENGTH_LONG).show()
             return
         }
         askName("Новая папка", "Название папки") { name ->
             val clean = name.replace("/", "_").replace("\\", "_")
             val folder = File(filesRoot(), clean)
             if (folder.exists()) {
-                Toast.makeText(this, "Папка «$clean» уже есть", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Папка «\$clean» уже есть", Toast.LENGTH_SHORT).show()
                 showFolder(folder)
             } else {
                 folder.mkdirs()
@@ -191,7 +193,7 @@ class MainActivity : AppCompatActivity() {
 
         if (tables.isEmpty()) {
             AlertDialog.Builder(this)
-                .setTitle("Папка «${folder.name}»")
+                .setTitle("Папка «\${folder.name}»")
                 .setMessage("В папке нет файлов-таблиц. Создать новую таблицу?")
                 .setPositiveButton("Создать") { _, _ -> createTable(folder) }
                 .setNegativeButton("Назад") { _, _ -> showFileManager() }
@@ -203,7 +205,7 @@ class MainActivity : AppCompatActivity() {
         tables.forEach { options.add(it.nameWithoutExtension) }
 
         AlertDialog.Builder(this)
-            .setTitle("Папка «${folder.name}»: таблиц ${tables.size} из $MAX_TABLES всего")
+            .setTitle("Папка «${folder.name}»: таблиц ${tables.size} из \$MAX_TABLES всего")
             .setItems(options.toTypedArray()) { _, which ->
                 if (which == 0) createTable(folder) else loadTable(tables[which - 1])
             }
@@ -213,14 +215,14 @@ class MainActivity : AppCompatActivity() {
 
     private fun createTable(folder: File) {
         if (allTables().size >= MAX_TABLES) {
-            Toast.makeText(this, "Достигнут максимум $MAX_TABLES таблиц", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Достигнут максимум \$MAX_TABLES таблиц", Toast.LENGTH_LONG).show()
             return
         }
-        askName("Новая таблица", "Название таблицы") { name ->
+        askName("Новая таблица", "Название таблица") { name ->
             val clean = name.replace("/", "_").replace("\\", "_")
-            val file = File(folder, "$clean.csv")
+            val file = File(folder, "\$clean.csv")
             if (file.exists()) {
-                Toast.makeText(this, "Таблица «$clean» уже есть", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Таблица «\$clean» уже есть", Toast.LENGTH_SHORT).show()
                 loadTable(file)
             } else {
                 file.createNewFile()
@@ -228,7 +230,7 @@ class MainActivity : AppCompatActivity() {
                 currentTable = file
                 saveCurrent()
                 enableScanButton()
-                Toast.makeText(this, "Создана и открыта таблица «$clean»", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Создана и открыта таблица «\$clean»", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -242,16 +244,20 @@ class MainActivity : AppCompatActivity() {
         previewView = findViewById(R.id.previewView)
         logoView = findViewById(R.id.logoView)
         scanFrame = findViewById(R.id.scanFrame)
+        overlayBackground = findViewById(R.id.overlayBackground)
+        manualInputButton = findViewById(R.id.manualInputButton)
         resultText = findViewById(R.id.resultText)
         scanButton = findViewById(R.id.scanButton)
         tableButton = findViewById(R.id.tableButton)
         filesButton = findViewById(R.id.filesButton)
 
-        // Рамка прицела ровно 3 x 3 сантиметра
+        // Рамка прицела ровно 3 x 3 сантиметра (через xdpi)
         val side = (SCAN_FRAME_SIDE_CM * resources.displayMetrics.xdpi / 2.54f).toInt()
         scanFrame.layoutParams = FrameLayout.LayoutParams(side, side, Gravity.CENTER)
         scanFrame.visibility = View.GONE
         previewView.visibility = View.GONE
+        overlayBackground.visibility = View.GONE
+        manualInputButton.visibility = View.GONE
 
         resultText.setOnClickListener {
             resultText.tag?.let { url ->
@@ -263,10 +269,12 @@ class MainActivity : AppCompatActivity() {
         scanButton.setOnClickListener {
             if (scanning) stopScanning() else startScanning()
         }
+        manualInputButton.setOnClickListener {
+            showManualInputDialog()
+        }
         tableButton.setOnClickListener { showTable() }
         filesButton.setOnClickListener { showFileManager() }
 
-        // Камера НЕ запускается здесь — только по кнопке сканирования
         showFileManager()
     }
 
@@ -277,7 +285,7 @@ class MainActivity : AppCompatActivity() {
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == CAMERA_REQUEST_CODE) {
-            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+            if (grantResults.isNotEmpty() && grantResults == PackageManager.PERMISSION_GRANTED) {
                 if (pendingScan) {
                     pendingScan = false
                     proceedScan()
@@ -395,18 +403,22 @@ class MainActivity : AppCompatActivity() {
         bindCamera()
         scanning = true
         lastScanned = null
-        logoView.visibility = View.GONE      // фон-логотип убираем
-        previewView.visibility = View.VISIBLE // включаем камеру
+        logoView.visibility = View.GONE
+        previewView.visibility = View.VISIBLE
         scanFrame.visibility = View.VISIBLE
+        overlayBackground.visibility = View.VISIBLE
+        manualInputButton.visibility = View.VISIBLE
         resultText.text = "Наведите камеру на QR-код устройства"
         scanButton.text = "Остановить сканирование"
     }
 
     private fun stopScanning() {
         scanning = false
-        previewView.visibility = View.GONE   // камера выключается с экрана
-        logoView.visibility = View.VISIBLE   // возвращаем логотип
+        previewView.visibility = View.GONE
+        logoView.visibility = View.VISIBLE
         scanFrame.visibility = View.GONE
+        overlayBackground.visibility = View.GONE
+        manualInputButton.visibility = View.GONE
         scanButton.text = "Начать сканирование УСО"
         resultText.text = "Сканирование остановлено"
     }
@@ -417,6 +429,8 @@ class MainActivity : AppCompatActivity() {
         previewView.visibility = View.VISIBLE
         logoView.visibility = View.GONE
         scanFrame.visibility = View.VISIBLE
+        overlayBackground.visibility = View.VISIBLE
+        manualInputButton.visibility = View.VISIBLE
         resultText.text = "Наведите камеру на следующий QR-код"
         scanButton.text = "Остановить сканирование"
     }
@@ -425,6 +439,39 @@ class MainActivity : AppCompatActivity() {
         resultText.tag = value
         resultText.text = "Загрузка данных…"
         loadPage(value)
+    }
+
+    // Ручной ввод серийного номера (последние 16 символов)
+    private fun showManualInputDialog() {
+        val input = EditText(this).apply {
+            inputType = android.text.InputType.TYPE_CLASS_TEXT
+            hint = "Введите 16 символов (серийный номер)"
+            setSingleLine(true)
+        }
+        val container = FrameLayout(this).apply {
+            setPadding(64, 24, 64, 0)
+            addView(input)
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle("Ручной ввод серийного номера")
+            .setMessage("Введите последние 16 символов серийного номера устройства.")
+            .setView(container)
+            .setPositiveButton("Подтвердить") { _, _ ->
+                val raw = input.text.toString().trim()
+                if (raw.length != 16) {
+                    Toast.makeText(this, "Нужно ровно 16 символов", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                val url = "https://devices.rubetek.com/sn/\$raw"
+                runOnUiThread {
+                    resultText.tag = url
+                    resultText.text = "Загрузка данных…"
+                    loadPage(url)
+                }
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
     }
 
     // Скачивание и разбор страницы — выполняется в фоновом потоке
@@ -455,8 +502,8 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread {
                     resultText.text = buildString {
                         appendLine(url)
-                        appendLine("Тип устройства: ${deviceType.ifEmpty { "не найден" }}")
-                        appendLine("Серийный номер: ${serial.ifEmpty { "не найден" }}")
+                        appendLine("Тип устройства: \${deviceType.ifEmpty { "не найден" }}")
+                        appendLine("Серийный номер: \${serial.ifEmpty { "не найден" }}")
                     }.trimEnd()
 
                     if (deviceType.isNotEmpty() && serial.isNotEmpty()) {
@@ -467,7 +514,7 @@ class MainActivity : AppCompatActivity() {
                 }
             } catch (e: Exception) {
                 runOnUiThread {
-                    resultText.text = "Ошибка загрузки страницы: ${e.message ?: "нет соединения"}"
+                    resultText.text = "Ошибка загрузки страницы: \${e.message ?: "нет соединения"}"
                     resumeScanning()
                 }
             }
@@ -502,13 +549,13 @@ class MainActivity : AppCompatActivity() {
                         Toast.makeText(this, "Номер должен быть от 1 до 255", Toast.LENGTH_SHORT).show()
                     }
                     rows.any { it.num == num } -> {
-                        Toast.makeText(this, "Номер $num уже занят. Выберите другой", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this, "Номер \$num уже занят. Выберите другой", Toast.LENGTH_SHORT).show()
                     }
                     rows.any { it.serial == serial } -> {
                         val existingRow = rows.first { it.serial == serial }
                         Toast.makeText(
                             this,
-                            "Серийный номер уже в таблице (строка ${existingRow.num})",
+                            "Серийный номер уже в таблице (строка \${existingRow.num})",
                             Toast.LENGTH_LONG
                         ).show()
                         dialog.dismiss()
@@ -524,7 +571,7 @@ class MainActivity : AppCompatActivity() {
                                 Toast.LENGTH_SHORT
                             ).show()
                         } else {
-                            Toast.makeText(this, "Записано в строку $num. Выберите файл таблицы", Toast.LENGTH_LONG).show()
+                            Toast.makeText(this, "Записано в строку \$num. Выберите файл таблицы", Toast.LENGTH_LONG).show()
                             showFileManager()
                         }
                         dialog.dismiss()
@@ -538,7 +585,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showTable() {
-        val header = currentTable?.let { "Таблица «${it.nameWithoutExtension}»" } ?: "Таблица не выбрана"
+        val header = currentTable?.let { "Таблица «\${it.nameWithoutExtension}»" } ?: "Таблица не выбрана"
         if (rows.isEmpty()) {
             AlertDialog.Builder(this)
                 .setTitle(header)
