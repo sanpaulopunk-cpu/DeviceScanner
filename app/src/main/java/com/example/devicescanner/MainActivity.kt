@@ -63,11 +63,13 @@ class MainActivity : AppCompatActivity() {
     private var cameraBound = false
     private var pendingScan = false
 
+
     private val analyzerExecutor = Executors.newSingleThreadExecutor()
     private val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .build()
+
 
     private val scanner = BarcodeScanning.getClient(
         BarcodeScannerOptions.Builder()
@@ -83,6 +85,7 @@ class MainActivity : AppCompatActivity() {
         filesRoot().listFiles { f -> f.isDirectory }
             ?.sortedBy { it.name.lowercase() } ?: emptyList()
 
+
     private fun allTables(): List<File> =
         allFolders().flatMap { folder ->
             folder.listFiles { f -> f.isFile && f.name.endsWith(".csv") }?.toList() ?: emptyList()
@@ -93,10 +96,10 @@ class MainActivity : AppCompatActivity() {
         try {
             file.writeText(
                 rows.sortedBy { it.num }
-                    .joinToString("\n") { "${it.num};${it.type};\${it.serial}" }
+                    .joinToString("\n") { "${it.num};${it.type};${it.serial}" }
             )
         } catch (e: Exception) {
-            Toast.makeText(this, "Ошибка сохранения: \${e.message}", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Ошибка сохранения: ${e.message}", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -106,12 +109,14 @@ class MainActivity : AppCompatActivity() {
             file.readLines().forEach { line ->
                 val parts = line.split(";")
                 if (parts.size >= 3) {
-                    val num = parts.trim().toIntOrNull() ?: return@forEach
-                    rows.add(DeviceRow(num, parts.trim(), parts.trim()))
+                    val num = parts[0].trim().toIntOrNull() ?: return@forEach
+            val type = parts[1].trim()
+            val serial = parts[2].trim()
+            rows.add(DeviceRow(num, type, serial))
                 }
             }
         } catch (e: Exception) {
-            Toast.makeText(this, "Ошибка чтения: \${e.message}", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Ошибка чтения: ${e.message}", Toast.LENGTH_LONG).show()
         }
         rows.sortBy { it.num }
         currentTable = file
@@ -124,6 +129,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ---------- менеджер файлов ----------
+
 
     private fun showFileManager() {
         val folders = allFolders()
@@ -171,14 +177,14 @@ class MainActivity : AppCompatActivity() {
 
     private fun createFolder() {
         if (allFolders().size >= MAX_FOLDERS) {
-            Toast.makeText(this, "Максимум \$MAX_FOLDERS папок", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Максимум $MAX_FOLDERS папок", Toast.LENGTH_LONG).show()
             return
         }
         askName("Новая папка", "Название папки") { name ->
             val clean = name.replace("/", "_").replace("\\", "_")
             val folder = File(filesRoot(), clean)
             if (folder.exists()) {
-                Toast.makeText(this, "Папка «\$clean» уже есть", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Папка «$clean» уже есть", Toast.LENGTH_SHORT).show()
                 showFolder(folder)
             } else {
                 folder.mkdirs()
@@ -193,7 +199,7 @@ class MainActivity : AppCompatActivity() {
 
         if (tables.isEmpty()) {
             AlertDialog.Builder(this)
-                .setTitle("Папка «\${folder.name}»")
+                .setTitle("Папка «${folder.name}»")
                 .setMessage("В папке нет файлов-таблиц. Создать новую таблицу?")
                 .setPositiveButton("Создать") { _, _ -> createTable(folder) }
                 .setNegativeButton("Назад") { _, _ -> showFileManager() }
@@ -205,7 +211,7 @@ class MainActivity : AppCompatActivity() {
         tables.forEach { options.add(it.nameWithoutExtension) }
 
         AlertDialog.Builder(this)
-            .setTitle("Папка «${folder.name}»: таблиц ${tables.size} из \$MAX_TABLES всего")
+            .setTitle("Папка «${folder.name}»: таблиц ${tables.size} из $MAX_TABLES всего")
             .setItems(options.toTypedArray()) { _, which ->
                 if (which == 0) createTable(folder) else loadTable(tables[which - 1])
             }
@@ -215,14 +221,14 @@ class MainActivity : AppCompatActivity() {
 
     private fun createTable(folder: File) {
         if (allTables().size >= MAX_TABLES) {
-            Toast.makeText(this, "Достигнут максимум \$MAX_TABLES таблиц", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Достигнут максимум $MAX_TABLES таблиц", Toast.LENGTH_LONG).show()
             return
         }
         askName("Новая таблица", "Название таблица") { name ->
             val clean = name.replace("/", "_").replace("\\", "_")
-            val file = File(folder, "\$clean.csv")
+            val file = File(folder, "$clean.csv")
             if (file.exists()) {
-                Toast.makeText(this, "Таблица «\$clean» уже есть", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Таблица «$clean» уже есть", Toast.LENGTH_SHORT).show()
                 loadTable(file)
             } else {
                 file.createNewFile()
@@ -230,7 +236,7 @@ class MainActivity : AppCompatActivity() {
                 currentTable = file
                 saveCurrent()
                 enableScanButton()
-                Toast.makeText(this, "Создана и открыта таблица «\$clean»", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Создана и открыта таблица «$clean»", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -285,10 +291,10 @@ class MainActivity : AppCompatActivity() {
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == CAMERA_REQUEST_CODE) {
-            if (grantResults.isNotEmpty() && grantResults == PackageManager.PERMISSION_GRANTED) {
+            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
                 if (pendingScan) {
                     pendingScan = false
-                    proceedScan()
+            proceedScan()
                 }
             } else {
                 pendingScan = false
@@ -305,6 +311,7 @@ class MainActivity : AppCompatActivity() {
         providerFuture.addListener({
             val provider = providerFuture.get()
 
+
             val preview = Preview.Builder().build().also {
                 it.setSurfaceProvider(previewView.surfaceProvider)
             }
@@ -313,48 +320,48 @@ class MainActivity : AppCompatActivity() {
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .build()
                 .also {
-                    it.setAnalyzer(analyzerExecutor) { proxy ->
-                        if (!scanning) {
-                            proxy.close()
-                            return@setAnalyzer
-                        }
-                        val mediaImage = proxy.image
-                        if (mediaImage != null) {
-                            val input = InputImage.fromMediaImage(
-                                mediaImage,
-                                proxy.imageInfo.rotationDegrees
-                            )
-                            val imgW = mediaImage.width
-                            val imgH = mediaImage.height
-                            val rotation = proxy.imageInfo.rotationDegrees
-                            scanner.process(input)
-                                .addOnSuccessListener { barcodes ->
-                                    val bc = barcodes.firstOrNull()
-                                    val value = bc?.rawValue
-                                    if (value != null && scanning && value != lastScanned &&
-                                        isInsideFrame(bc.boundingBox, imgW, imgH, rotation)
-                                    ) {
-                                        scanning = false
-                                        lastScanned = value
-                                        runOnUiThread { onCodeScanned(value) }
-                                    }
-                                }
-                                .addOnCompleteListener { proxy.close() }
-                        } else {
-                            proxy.close()
-                        }
-                    }
+            it.setAnalyzer(analyzerExecutor) { proxy ->
+                if (!scanning) {
+                    proxy.close()
+            return@setAnalyzer
                 }
-
-            provider.unbindAll()
-            provider.bindToLifecycle(
-                this,
-                CameraSelector.DEFAULT_BACK_CAMERA,
-                preview,
-                analysis
+                val mediaImage = proxy.image
+                if (mediaImage != null) {
+                    val input = InputImage.fromMediaImage(
+                mediaImage,
+                proxy.imageInfo.rotationDegrees
             )
-            cameraBound = true
-        }, ContextCompat.getMainExecutor(this))
+            val imgW = mediaImage.width
+            val imgH = mediaImage.height
+            val rotation = proxy.imageInfo.rotationDegrees
+            scanner.process(input)
+                .addOnSuccessListener { barcodes ->
+                    val bc = barcodes.firstOrNull()
+            val value = bc?.rawValue
+            if (value != null && scanning && value != lastScanned &&
+                isInsideFrame(bc.boundingBox, imgW, imgH, rotation)
+            ) {
+                scanning = false
+                lastScanned = value
+                runOnUiThread { onCodeScanned(value) }
+            }
+                }
+                .addOnCompleteListener { proxy.close() }
+            } else {
+                proxy.close()
+            }
+            }
+        }
+
+        provider.unbindAll()
+        provider.bindToLifecycle(
+            this,
+            CameraSelector.DEFAULT_BACK_CAMERA,
+            preview,
+            analysis
+        )
+        cameraBound = true
+    }, ContextCompat.getMainExecutor(this))
     }
 
     // Проверка: центр QR-кода попадает в квадрат прицела 3x3 см
@@ -382,6 +389,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ---------- управление сканированием ----------
+
 
     private fun enableScanButton() {
         scanButton.isEnabled = true
@@ -461,13 +469,13 @@ class MainActivity : AppCompatActivity() {
                 val raw = input.text.toString().trim()
                 if (raw.length != 16) {
                     Toast.makeText(this, "Нужно ровно 16 символов", Toast.LENGTH_SHORT).show()
-                    return@setPositiveButton
+            return@setPositiveButton
                 }
-                val url = "https://devices.rubetek.com/sn/\$raw"
+                val url = "https://devices.rubetek.com/sn/$raw"
                 runOnUiThread {
                     resultText.tag = url
-                    resultText.text = "Загрузка данных…"
-                    loadPage(url)
+            resultText.text = "Загрузка данных…"
+            loadPage(url)
                 }
             }
             .setNegativeButton("Отмена", null)
@@ -487,7 +495,7 @@ class MainActivity : AppCompatActivity() {
             try {
                 val response = http.newCall(
                     Request.Builder().url(url).build()
-                ).execute()
+            ).execute()
                 val html = response.body?.string().orEmpty()
                 response.close()
 
@@ -501,21 +509,23 @@ class MainActivity : AppCompatActivity() {
 
                 runOnUiThread {
                     resultText.text = buildString {
-                        appendLine(url)
-                        appendLine("Тип устройства: \${deviceType.ifEmpty { "не найден" }}")
-                        appendLine("Серийный номер: \${serial.ifEmpty { "не найден" }}")
-                    }.trimEnd()
+                appendLine()
+                append("Тип устройства: ${deviceType.ifEmpty { "не найден" }}")
+                appendLine()
+                append("Серийный номер: ${serial.ifEmpty { "не найден" }}")
+                appendLine()
+            }.trimEnd()
 
-                    if (deviceType.isNotEmpty() && serial.isNotEmpty()) {
-                        askRowNumber(deviceType, serial)
-                    } else {
-                        resumeScanning()
-                    }
-                }
+            if (deviceType.isNotEmpty() && serial.isNotEmpty()) {
+                askRowNumber(deviceType, serial)
+            } else {
+                resumeScanning()
+            }
+        }
             } catch (e: Exception) {
                 runOnUiThread {
-                    resultText.text = "Ошибка загрузки страницы: \${e.message ?: "нет соединения"}"
-                    resumeScanning()
+            resultText.text = "Ошибка загрузки страницы: ${e.message ?: "нет соединения"}"
+            resumeScanning()
                 }
             }
         }
@@ -546,36 +556,36 @@ class MainActivity : AppCompatActivity() {
                 val num = input.text.toString().toIntOrNull()
                 when {
                     num == null || num < 1 || num > 255 -> {
-                        Toast.makeText(this, "Номер должен быть от 1 до 255", Toast.LENGTH_SHORT).show()
-                    }
-                    rows.any { it.num == num } -> {
-                        Toast.makeText(this, "Номер \$num уже занят. Выберите другой", Toast.LENGTH_SHORT).show()
-                    }
-                    rows.any { it.serial == serial } -> {
-                        val existingRow = rows.first { it.serial == serial }
-                        Toast.makeText(
-                            this,
-                            "Серийный номер уже в таблице (строка \${existingRow.num})",
-                            Toast.LENGTH_LONG
-                        ).show()
-                        dialog.dismiss()
-                    }
-                    else -> {
-                        rows.add(DeviceRow(num, type, serial))
-                        rows.sortBy { it.num }
-                        if (currentTable != null) {
-                            saveCurrent()
-                            Toast.makeText(
-                                this,
-                                "Записано в строку $num → «${currentTable!!.nameWithoutExtension}»",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        } else {
-                            Toast.makeText(this, "Записано в строку \$num. Выберите файл таблицы", Toast.LENGTH_LONG).show()
-                            showFileManager()
-                        }
-                        dialog.dismiss()
-                    }
+                Toast.makeText(this, "Номер должен быть от 1 до 255", Toast.LENGTH_SHORT).show()
+            }
+            rows.any { it.num == num } -> {
+                Toast.makeText(this, "Номер $num уже занят. Выберите другой", Toast.LENGTH_SHORT).show()
+            }
+            rows.any { it.serial == serial } -> {
+                val existingRow = rows.first { it.serial == serial }
+                Toast.makeText(
+                    this,
+            "Серийный номер уже в таблице (строка ${existingRow.num})",
+            Toast.LENGTH_LONG
+                ).show()
+                dialog.dismiss()
+            }
+            else -> {
+                rows.add(DeviceRow(num, type, serial))
+                rows.sortBy { it.num }
+                if (currentTable != null) {
+            saveCurrent()
+            Toast.makeText(
+                this,
+                "Записано в строку $num → «${currentTable!!.nameWithoutExtension}»",
+                Toast.LENGTH_SHORT
+            ).show()
+                } else {
+            Toast.makeText(this, "Записано в строку $num. Выберите файл таблицы", Toast.LENGTH_LONG).show()
+            showFileManager()
+                }
+                dialog.dismiss()
+            }
                 }
             }
         }
@@ -585,7 +595,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showTable() {
-        val header = currentTable?.let { "Таблица «\${it.nameWithoutExtension}»" } ?: "Таблица не выбрана"
+        val header = currentTable?.let { "Таблица «${it.nameWithoutExtension}»" } ?: "Таблица не выбрана"
         if (rows.isEmpty()) {
             AlertDialog.Builder(this)
                 .setTitle(header)
