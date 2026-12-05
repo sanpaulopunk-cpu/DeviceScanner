@@ -29,6 +29,7 @@ import java.util.concurrent.TimeUnit
 
 class MainActivity : AppCompatActivity() {
 
+
     // Одна строка таблицы: порядковый номер, тип устройства, HEX‑номер
     data class DeviceRow(val num: Int, val type: String, val hex: String)
 
@@ -101,6 +102,7 @@ class MainActivity : AppCompatActivity() {
         val providerFuture = ProcessCameraProvider.getInstance(this)
         providerFuture.addListener({
             val provider = providerFuture.get()
+
 
             val preview = Preview.Builder().build().also {
                 it.setSurfaceProvider(previewView.surfaceProvider)
