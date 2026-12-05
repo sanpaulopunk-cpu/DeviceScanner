@@ -27,12 +27,10 @@ import org.jsoup.Jsoup
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
-
 class MainActivity : AppCompatActivity() {
 
     // Одна строка таблицы: порядковый номер, тип устройства, HEX‑номер
     data class DeviceRow(val num: Int, val type: String, val hex: String)
-
 
     private lateinit var previewView: PreviewView
     private lateinit var resultText: TextView
@@ -103,7 +101,6 @@ class MainActivity : AppCompatActivity() {
         val providerFuture = ProcessCameraProvider.getInstance(this)
         providerFuture.addListener({
             val provider = providerFuture.get()
-
 
             val preview = Preview.Builder().build().also {
                 it.setSurfaceProvider(previewView.surfaceProvider)
@@ -220,13 +217,12 @@ private fun askRowNumber() {
         .setPositiveButton("Добавить", null)
         .setNegativeButton("Пропустить", null)
         .create()
-
     dialog.setOnShowListener {
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             val num = input.text.toString().toIntOrNull()
             when {
                 num == null || num < 1 || num > 255 -> {
-                    Toast.makeText(this, "Номер должен быть от 1 до 255", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Номер должен быть от 1 до 255", Toast.LENGTH_SHORT).show()
         }
         rows.any { it.num == num } -> {
             Toast.makeText(this, "Номер $num уже занят. Выберите другой", Toast.LENGTH_SHORT).show()
