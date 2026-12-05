@@ -414,42 +414,53 @@ class MainActivity : AppCompatActivity() {
         proceedScan()
     }
 
-    private fun proceedScan() {
-        bindCamera()
-        scanning = true
-        lastScanned = null
-        logoView.visibility = View.GONE
-        previewView.visibility = View.VISIBLE
-        scanFrame.visibility = View.VISIBLE
-        overlayBackground.visibility = View.VISIBLE
-        manualInputButton.visibility = View.VISIBLE
-        resultText.text = "Наведите камеру на QR-код устройства"
-        scanButton.text = "Остановить сканирование"
-    }
+   private fun proceedScan() {
+    bindCamera()
+    scanning = true
+    lastScanned = null
 
-    private fun stopScanning() {
-        scanning = false
-        previewView.visibility = View.GONE
-        logoView.visibility = View.VISIBLE
-        scanFrame.visibility = View.GONE
-        overlayBackground.visibility = View.GONE
-        manualInputButton.visibility = View.GONE
-        scanButton.text = "Начать сканирование УСО"
-        resultText.text = "Сканирование остановлено"
-    }
+    // Включаем видимость элементов прицела
+    previewView.visibility = View.VISIBLE
+    logoView.visibility = View.GONE
+    overlayBackground.visibility = View.VISIBLE  // Затемнение по краям
+    scanFrame.visibility = View.VISIBLE         // Квадрат прицела (прозрачный внутри)
+    manualInputButton.visibility = View.VISIBLE    // Кнопка ручного ввода
+
+
+    resultText.text = "Наведите камеру на QR‑код устройства"
+    scanButton.text = "Остановить сканирование"
+}
+
+   private fun stopScanning() {
+    scanning = false
+
+    // Скрываем элементы прицела
+    previewView.visibility = View.GONE
+    logoView.visibility = View.VISIBLE
+    overlayBackground.visibility = View.GONE  // Скрываем затемнение
+    scanFrame.visibility = View.GONE         // Скрываем квадрат прицела
+    manualInputButton.visibility = View.GONE   // Кнопка ручного ввода остаётся видимой
+
+
+    scanButton.text = "Начать сканирование УСО"
+    resultText.text = "Сканирование остановлено"
+}
 
     private fun resumeScanning() {
-        scanning = true
-        lastScanned = null
-        previewView.visibility = View.VISIBLE
-        logoView.visibility = View.GONE
-        scanFrame.visibility = View.VISIBLE
-        overlayBackground.visibility = View.VISIBLE
-        manualInputButton.visibility = View.VISIBLE
-        resultText.text = "Наведите камеру на следующий QR-код"
-        scanButton.text = "Остановить сканирование"
-    }
+    scanning = true
+    lastScanned = null
 
+    // Восстанавливаем видимость элементов прицела
+    previewView.visibility = View.VISIBLE
+    logoView.visibility = View.GONE
+    overlayBackground.visibility = View.VISIBLE  // Включаем затемнение
+    scanFrame.visibility = View.VISIBLE       // Включаем квадрат прицела
+    manualInputButton.visibility = View.VISIBLE   // Кнопка ручного ввода видна
+
+
+    resultText.text = "Наведите камеру на следующий QR‑код"
+    scanButton.text = "Остановить сканирование"
+}
     private fun onCodeScanned(value: String) {
         resultText.tag = value
         resultText.text = "Загрузка данных…"
