@@ -246,9 +246,8 @@ class MainActivity : AppCompatActivity() {
         filesButton = findViewById(R.id.filesButton)
 
         // Рамка прицела ровно 3 x 3 сантиметра (COMPLEX_UNIT_CM учитывает плотность экрана)
-        val side = TypedValue.applyDimension(
-            TypedValue.COMPLEX_UNIT_CM, SCAN_FRAME_SIDE_CM, resources.displayMetrics
-        ).toInt()
+       // 3 см в пикселях: xdpi — физических точек на дюйм экрана
+         val side = (SCAN_FRAME_SIDE_CM * resources.displayMetrics.xdpi / 2.54f).toInt()
         scanFrame.layoutParams = FrameLayout.LayoutParams(side, side, Gravity.CENTER)
         scanFrame.visibility = View.GONE
 
