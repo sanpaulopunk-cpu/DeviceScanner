@@ -14,15 +14,30 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent" />
 
-    <Button
-        android:id="@+id/tableButton"
+    <LinearLayout
+        android:id="@+id/buttonsRow"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
+        android:orientation="horizontal"
         android:layout_marginBottom="8dp"
-        android:text="Таблица"
         app:layout_constraintBottom_toTopOf="@+id/resultText"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintEnd_toEndOf="parent" />
+        app:layout_constraintEnd_toEndOf="parent">
+
+        <Button
+            android:id="@+id/tableButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="8dp"
+            android:text="Таблица" />
+
+        <Button
+            android:id="@+id/filesButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Файлы" />
+
+    </LinearLayout>
 
     <TextView
         android:id="@+id/resultText"
