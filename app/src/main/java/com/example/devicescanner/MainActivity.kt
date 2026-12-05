@@ -40,11 +40,15 @@ class MainActivity : AppCompatActivity() {
     data class DeviceRow(val num: Int, val type: String, val serial: String)
 
     companion object {
-        const val MAX_FOLDERS = 10
-        const val MAX_TABLES = 255
-        const val CAMERA_REQUEST_CODE = 100
-        const val SCAN_FRAME_SIDE_CM = 4f // Размер 4×4 см
-    }
+    const val MAX_FOLDERS = 10
+    const val MAX_TABLES = 255
+    const val CAMERA_REQUEST_CODE = 100
+    const val SCAN_FRAME_SIDE_CM = 4f // Размер 4×4 см
+
+    // Новые константы для названий
+    const val FOLDER_DISPLAY_NAME = "ЖК/Дом"
+    const val TABLE_DISPLAY_NAME = "ППК/КС"
+}
 
     private lateinit var previewView: PreviewView
     private lateinit var logoView: ImageView
@@ -127,7 +131,7 @@ class MainActivity : AppCompatActivity() {
         enableScanButton()
         Toast.makeText(
             this,
-            "Открыта таблица «${file.nameWithoutExtension}»: записей ${rows.size}",
+            "Открыт ППК/КС «${file.nameWithoutExtension}»: записей ${rows.size}",
             Toast.LENGTH_SHORT
         ).show()
     }
@@ -135,28 +139,30 @@ class MainActivity : AppCompatActivity() {
     // ---------- менеджер файлов ----------
 
 
-    private fun showFileManager() {
-        val folders = allFolders()
-        if (folders.isEmpty()) {
-            AlertDialog.Builder(this)
-                .setTitle("Папки таблиц")
-                .setMessage("Папок пока нет. Создать новую папку?")
-                .setPositiveButton("Создать") { _, _ -> createFolder() }
-                .setNegativeButton("Отмена", null)
-                .show()
-            return
-        }
-        val options = mutableListOf("＋ Создать папку")
-        folders.forEach { options.add(it.name) }
-
+    
+private fun showFileManager() {
+    val folders = allFolders()
+    if (folders.isEmpty()) {
         AlertDialog.Builder(this)
-            .setTitle("Папки таблиц (${folders.size} из $MAX_FOLDERS)")
-            .setItems(options.toTypedArray()) { _, which ->
-                if (which == 0) createFolder() else showFolder(folders[which - 1])
-            }
+            .setTitle("ЖК/Дом")
+            .setMessage("ЖК/Домов пока нет. Создать новый ЖК/Дом?")
+            .setPositiveButton("Создать") { _, _ -> createFolder() }
             .setNegativeButton("Отмена", null)
             .show()
+        return
     }
+    val options = mutableListOf("＋ Создать ЖК/Дом")
+    folders.forEach { options.add(it.name) }
+
+
+    AlertDialog.Builder(this)
+        .setTitle("ЖК/Дом (${folders.size} из $MAX_FOLDERS)")
+        .setItems(options.toTypedArray()) { _, which ->
+            if (which == 0) createFolder() else showFolder(folders[which - 1])
+        }
+        .setNegativeButton("Отмена", null)
+        .show()
+}
 
     private fun askName(title: String, hint: String, onOk: (String) -> Unit) {
         val input = EditText(this).apply {
@@ -181,14 +187,14 @@ class MainActivity : AppCompatActivity() {
 
     private fun createFolder() {
         if (allFolders().size >= MAX_FOLDERS) {
-            Toast.makeText(this, "Максимум $MAX_FOLDERS папок", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Максимум $MAX_FOLDERS ЖК/Дом", Toast.LENGTH_LONG).show()
             return
         }
-        askName("Новая папка", "Название папки") { name ->
+        askName("Новый ЖК/Дом", "Название ЖК/Дом") { name ->
             val clean = name.replace("/", "_").replace("\\", "_")
             val folder = File(filesRoot(), clean)
             if (folder.exists()) {
-                Toast.makeText(this, "Папка «$clean» уже есть", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "ЖК/Дом «$clean» уже есть", Toast.LENGTH_SHORT).show()
                 showFolder(folder)
             } else {
                 folder.mkdirs()
@@ -198,41 +204,41 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showFolder(folder: File) {
-        val tables = folder.listFiles { f -> f.isFile && f.name.endsWith(".csv") }
-            ?.sortedBy { it.name.lowercase() } ?: emptyList()
+    val tables = folder.listFiles { f -> f.isFile && f.name.endsWith(".csv") }
+        ?.sortedBy { it.name.lowercase() } ?: emptyList()
 
-        if (tables.isEmpty()) {
-            AlertDialog.Builder(this)
-                .setTitle("Папка «${folder.name}»")
-                .setMessage("В папке нет файлов-таблиц. Создать новую таблицу?")
-                .setPositiveButton("Создать") { _, _ -> createTable(folder) }
-                .setNegativeButton("Назад") { _, _ -> showFileManager() }
-                .show()
-            return
-        }
-
-        val options = mutableListOf("＋ Создать таблицу")
-        tables.forEach { options.add(it.nameWithoutExtension) }
-
+    if (tables.isEmpty()) {
         AlertDialog.Builder(this)
-            .setTitle("Папка «${folder.name}»: таблиц ${tables.size} из $MAX_TABLES всего")
-            .setItems(options.toTypedArray()) { _, which ->
-                if (which == 0) createTable(folder) else loadTable(tables[which - 1])
-            }
+            .setTitle("ЖК/Дом «${folder.name}»")
+            .setMessage("В ЖК/Доме нет файлов-ППК/КС. Создать новую ППК/КС?")
+            .setPositiveButton("Создать") { _, _ -> createTable(folder) }
             .setNegativeButton("Назад") { _, _ -> showFileManager() }
             .show()
+        return
     }
+
+    val options = mutableListOf("＋ Создать ППК/КС")
+    tables.forEach { options.add(it.nameWithoutExtension) }
+
+    AlertDialog.Builder(this)
+        .setTitle("ЖК/Дом «${folder.name}»: ППК/КС ${tables.size} из $MAX_TABLES всего")
+        .setItems(options.toTypedArray()) { _, which ->
+            if (which == 0) createTable(folder) else loadTable(tables[which - 1])
+        }
+        .setNegativeButton("Назад") { _, _ -> showFileManager() }
+        .show()
+}
 
     private fun createTable(folder: File) {
         if (allTables().size >= MAX_TABLES) {
-            Toast.makeText(this, "Достигнут максимум $MAX_TABLES таблиц", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Достигнут максимум $MAX_TABLES ППК/КС", Toast.LENGTH_LONG).show()
             return
         }
-        askName("Новая таблица", "Название таблица") { name ->
+        askName("Новый ППК/КС", "Название ППК/КС") { name ->
             val clean = name.replace("/", "_").replace("\\", "_")
             val file = File(folder, "$clean.csv")
             if (file.exists()) {
-                Toast.makeText(this, "Таблица «$clean» уже есть", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "ППК/КС «$clean» уже есть", Toast.LENGTH_SHORT).show()
                 loadTable(file)
             } else {
                 file.createNewFile()
@@ -240,7 +246,7 @@ class MainActivity : AppCompatActivity() {
                 currentTable = file
                 saveCurrent()
                 enableScanButton()
-                Toast.makeText(this, "Создана и открыта таблица «$clean»", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Создан и открыт ППК/КС «$clean»", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -550,67 +556,97 @@ class MainActivity : AppCompatActivity() {
     }
 
     // Выбор порядкового номера строки: 1..255, без занятых номеров и дублей HEX
-    private fun askRowNumber(type: String, serial: String) {
-        val input = EditText(this).apply {
-            inputType = android.text.InputType.TYPE_CLASS_NUMBER
-            hint = "1–255"
-            setSingleLine(true)
-        }
-        val container = FrameLayout(this).apply {
-            setPadding(64, 24, 64, 0)
-            addView(input)
-        }
+    // Выбор порядкового номера строки: 1..255, с возможностью замены
+private fun askRowNumber(type: String, serial: String) {
+    val input = EditText(this).apply {
+        inputType = android.text.InputType.TYPE_CLASS_NUMBER
+        hint = "1–255"
+        setSingleLine(true)
+    }
+    val container = FrameLayout(this).apply {
+        setPadding(64, 24, 64, 0)
+        addView(input)
+    }
 
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("Номер строки в таблице")
-            .setMessage("Тип: $type\nСерийный: $serial\n\nВведите порядковый номер (1–255):")
-            .setView(container)
-            .setPositiveButton("Добавить", null)
-            .setNegativeButton("Пропустить", null)
-            .create()
+    val dialog = AlertDialog.Builder(this)
+        .setTitle("Номер слота в ППК/КС")
+        .setMessage("Тип: $type\nСерийный: $serial\n\nВведите порядковый номер (1–255):")
+        .setView(container)
+        .setPositiveButton("Добавить", null)
+        .setNegativeButton("Пропустить", null)
+        .create()
 
-        dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val num = input.text.toString().toIntOrNull()
-                when {
-                    num == null || num < 1 || num > 255 -> {
-                Toast.makeText(this, "Номер должен быть от 1 до 255", Toast.LENGTH_SHORT).show()
-            }
-            rows.any { it.num == num } -> {
-                Toast.makeText(this, "Номер $num уже занят. Выберите другой", Toast.LENGTH_SHORT).show()
-            }
-            rows.any { it.serial == serial } -> {
-                val existingRow = rows.first { it.serial == serial }
-                Toast.makeText(
-                    this,
-            "Серийный номер уже в таблице (строка ${existingRow.num})",
-            Toast.LENGTH_LONG
-                ).show()
-                dialog.dismiss()
-            }
-            else -> {
-                rows.add(DeviceRow(num, type, serial))
-                rows.sortBy { it.num }
-                if (currentTable != null) {
-            saveCurrent()
+    dialog.setOnShowListener {
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val num = input.text.toString().toIntOrNull()
+            when {
+                num == null || num < 1 || num > 255 -> {
+                    Toast.makeText(this, "Номер должен быть от 1 до 255", Toast.LENGTH_SHORT).show()
+                }
+                rows.any { it.serial == serial } -> {
+            val existingRow = rows.first { it.serial == serial }
             Toast.makeText(
                 this,
-                "Записано в строку $num → «${currentTable!!.nameWithoutExtension}»",
-                Toast.LENGTH_SHORT
+                "Серийный номер уже в таблице (строка ${existingRow.num})",
+                Toast.LENGTH_LONG
             ).show()
-                } else {
-            Toast.makeText(this, "Записано в строку $num. Выберите файл таблицы", Toast.LENGTH_LONG).show()
-            showFileManager()
+            dialog.dismiss()
                 }
+                else -> {
+            // Проверяем, занята ли строка
+            val existingDevice = rows.find { it.num == num }
+            if (existingDevice != null) {
+                // Показываем предупреждение о замене
+                AlertDialog.Builder(this)
+                    .setTitle("Строка занята")
+            .setMessage(
+                "Строка $num уже занята:\n" +
+                "Тип: ${existingDevice.type}\n" +
+                "Серийный: ${existingDevice.serial}\n\n" +
+                "Заменить на новое устройство?"
+            )
+            .setPositiveButton("Заменить") { _, _ ->
+                // Удаляем старое устройство
+                rows.remove(existingDevice)
+                // Добавляем новое
+                addNewDevice(num, type, serial)
                 dialog.dismiss()
             }
-                }
+            .setNegativeButton("Оставить") { _, _ ->
+                // Ничего не делаем, оставляем старое
+                dialog.dismiss()
+            }
+            .setNeutralButton("Отмена") { _, _ ->
+                // Возвращаемся к вводу номера
+            }
+            .show()
+            } else {
+                // Строка свободна — просто добавляем
+                addNewDevice(num, type, serial)
+                dialog.dismiss()
             }
         }
-
-        dialog.setOnDismissListener { resumeScanning() }
-        dialog.show()
     }
+}
+
+private fun addNewDevice(num: Int, type: String, serial: String) {
+    rows.add(DeviceRow(num, type, serial))
+    rows.sortBy { it.num }
+    if (currentTable != null) {
+        saveCurrent()
+        Toast.makeText(
+            this,
+            "Записано в слот $num → «${currentTable!!.nameWithoutExtension}»",
+            Toast.LENGTH_SHORT
+        ).show()
+    } else {
+        Toast.makeText(this, "Записано в слот $num. Выберите файл ППК/КС", Toast.LENGTH_LONG).show()
+        showFileManager()
+    }
+}        
+dialog.setOnDismissListener { resumeScanning() }
+dialog.show()
+}
 
     private fun showTable() {
         val header = currentTable?.let { "Таблица «${it.nameWithoutExtension}»" } ?: "Таблица не выбрана"
