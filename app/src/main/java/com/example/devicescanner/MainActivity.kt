@@ -1,5 +1,6 @@
 package com.example.devicescanner
 
+
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -29,7 +30,6 @@ import java.util.concurrent.TimeUnit
 
 class MainActivity : AppCompatActivity() {
 
-
     // Одна строка таблицы: порядковый номер, тип устройства, HEX‑номер
     data class DeviceRow(val num: Int, val type: String, val hex: String)
 
@@ -41,7 +41,6 @@ class MainActivity : AppCompatActivity() {
     private val rows = mutableListOf<DeviceRow>()
     private var lastType = ""
     private var lastHex = ""
-
 
     private val analyzerExecutor = Executors.newSingleThreadExecutor()
     private val http = OkHttpClient.Builder()
@@ -73,6 +72,7 @@ class MainActivity : AppCompatActivity() {
         tableButton.setOnClickListener { showTable() }
         // Менеджер файлов для сохранения и загрузки таблиц
         filesButton.setOnClickListener { showFileManager() }
+
 
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
             == PackageManager.PERMISSION_GRANTED
