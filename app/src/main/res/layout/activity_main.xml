@@ -1,65 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:background="#4A4A4A"
+    android:gravity="center"
+    android:orientation="vertical">
 
-    <androidx.camera.view.PreviewView
-        android:id="@+id/previewView"
+    <ImageView
         android:layout_width="match_parent"
-        android:layout_height="match_parent" />
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:src="@drawable/prime_logo"
+        android:scaleType="centerInside"
+        android:contentDescription="Логотип" />
 
-    <!-- Рамка прицела: размер задаётся кодом — ровно 3 x 3 сантиметра -->
-    <View
-        android:id="@+id/scanFrame"
-        android:layout_width="wrap_content"
+    <Button
+        android:id="@+id/apsButton"
+        android:layout_width="240dp"
         android:layout_height="wrap_content"
-        android:layout_gravity="center"
-        android:background="@drawable/scan_frame"
-        android:visibility="gone" />
-
-    <TextView
-        android:id="@+id/resultText"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_gravity="bottom"
-        android:layout_marginBottom="72dp"
-        android:background="#CC222222"
-        android:gravity="center"
-        android:padding="12dp"
-        android:text="Выберите папку и таблицу, затем начните сканирование"
-        android:textColor="#FFFFFF"
-        android:textSize="14sp" />
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_gravity="bottom"
-        android:background="#E6222222"
-        android:orientation="horizontal"
-        android:padding="8dp">
-
-        <Button
-            android:id="@+id/tableButton"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginEnd="4dp"
-            android:layout_weight="1"
-            android:text="Таблица" />
-
-        <Button
-            android:id="@+id/filesButton"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginEnd="4dp"
-            android:layout_weight="1"
-            android:text="Папки" />
-
-        <Button
-            android:id="@+id/scanButton"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1.6"
-            android:enabled="false"
-            android:text="Начать сканирование УСО" />
-    </LinearLayout>
-</FrameLayout>
+        android:layout_marginBottom="64dp"
+        android:text="АПС Рубетек" />
+</LinearLayout>
