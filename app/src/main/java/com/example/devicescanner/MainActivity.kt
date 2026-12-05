@@ -64,6 +64,7 @@ class MainActivity : AppCompatActivity() {
 
     private val rows = mutableListOf<DeviceRow>()
     private var currentTable: File? = null
+    private var currentFolder: File? = null // ЖК/Дом, в котором мы сейчас находимся
 
     @Volatile private var scanning = false
     @Volatile private var lastScanned: String? = null
@@ -215,6 +216,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showFolderList() {
         hideMainForList()
+        currentFolder = null
 
         val folders = allFolders()
         if (folders.isEmpty()) {
@@ -243,6 +245,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showTableList(folder: File, firstLaunch: Boolean = false) {
         hideMainForList()
+        currentFolder = folder
 
         val tables = tablesIn(folder)
         if (tables.isEmpty()) {
@@ -269,6 +272,10 @@ class MainActivity : AppCompatActivity() {
         }
 
         listContent.removeAllViews()
+        // Кнопка выхода назад в список всех ЖК/Дом
+        listContent.addView(
+            listItemButton("← Назад к списку ЖК/Дом") { showFolderList() }
+        )
         listContent.addView(
             sectionHeader("ЖК/Дом «${folder.name}»: ППК/КС ${tables.size} из $MAX_TABLES")
         )
@@ -277,6 +284,14 @@ class MainActivity : AppCompatActivity() {
                 listItemButton("${t.nameWithoutExtension} — занято слотов: ${countRows(t)} из 255") {
                     loadTable(t)
                     showMainAfterChoice()
+                }
+            )
+        }
+        // Просмотр содержимого выбранной таблицы, если она из этого ЖК/Дома
+        if (currentTable != null && currentTable!!.parentFile == folder) {
+            listContent.addView(
+                listItemButton("Просмотреть содержимое «${currentTable!!.nameWithoutExtension}»") {
+                    showTable()
                 }
             )
         }
@@ -300,7 +315,7 @@ class MainActivity : AppCompatActivity() {
             this.hint = hint
         }
         val container = FrameLayout(this).apply {
-            setPadding(64, 24, 64, 0)
+            setPadding(px(24), px(12), px(24), 0)
             addView(input)
         }
         AlertDialog.Builder(this)
@@ -323,7 +338,7 @@ class MainActivity : AppCompatActivity() {
         askName(
             "Новый ЖК/Дом",
             "Название ЖК/Дом",
-            onCancel = { showFolderList() } // отмена — возвращаемся в список (и снова просим создать, если пусто)
+            onCancel = { showFolderList() }
         ) { name ->
             val clean = name.replace("/", "_").replace("\\", "_")
             val folder = File(filesRoot(), clean)
@@ -413,7 +428,10 @@ class MainActivity : AppCompatActivity() {
         manualInputButton.setOnClickListener {
             showManualInputDialog()
         }
-        tableButton.setOnClickListener { showTable() }
+        tableButton.setOnClickListener {
+            val folder = currentFolder
+            if (folder != null) showTableList(folder) else showFolderList()
+        }
 
         buildListContainer()
         showFolderList()
@@ -435,6 +453,15 @@ class MainActivity : AppCompatActivity() {
                 pendingScan = false
                 Toast.makeText(this, "Нет доступа к камере", Toast.LENGTH_LONG).show()
             }
+        }
+    }
+
+    // Системная кнопка «Назад» ходит по тем же маршрутам, что и экранные кнопки
+    override fun onBackPressed() {
+        if (listScroll.visibility == View.VISIBLE) {
+            if (currentFolder != null) showFolderList() else finish()
+        } else {
+            super.onBackPressed()
         }
     }
 
