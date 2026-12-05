@@ -1,2 +1,2 @@
-tProject.name = "DeviceScanner"
+rootProject.name = "DeviceScanner"
 include ':app'
