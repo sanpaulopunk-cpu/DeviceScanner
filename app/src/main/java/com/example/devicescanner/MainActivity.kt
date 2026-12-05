@@ -47,12 +47,12 @@ class MainActivity : AppCompatActivity() {
     private val rows = mutableListOf<DeviceRow>()
     private var currentTable: File? = null
 
-
     private val analyzerExecutor = Executors.newSingleThreadExecutor()
     private val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .build()
+
     private val scanner = BarcodeScanning.getClient(
         BarcodeScannerOptions.Builder()
             .setBarcodeFormats(Barcode.FORMAT_ALL_FORMATS)
@@ -108,7 +108,6 @@ class MainActivity : AppCompatActivity() {
         val folders = allFolders()
         val options = mutableListOf("＋ Создать папку")
         folders.forEach { options.add(it.name) }
-
 
         AlertDialog.Builder(this)
             .setTitle("Папки таблиц (${folders.size} из $MAX_FOLDERS)")
@@ -294,7 +293,6 @@ provider.bindToLifecycle(
         response.close()
 
         val doc = Jsoup.parse(html, url)
-
 
         // Тип устройства: <h6 class="text-light-gray ...">КС-02-250</h6>
         val deviceType = doc.selectFirst("h6.text-light-gray")?.text().orEmpty()
