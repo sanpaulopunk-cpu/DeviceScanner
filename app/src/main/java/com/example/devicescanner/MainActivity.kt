@@ -29,7 +29,6 @@ import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
-
 class MainActivity : AppCompatActivity() {
 
     data class DeviceRow(val num: Int, val type: String, val serial: String)
@@ -63,7 +62,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun filesRoot(): File = getExternalFilesDir(null) ?: filesDir
 
-
     private fun allFolders(): List<File> =
         filesRoot().listFiles { f -> f.isDirectory }
             ?.sortedBy { it.name.lowercase() } ?: emptyList()
@@ -73,7 +71,6 @@ class MainActivity : AppCompatActivity() {
         allFolders().flatMap { folder ->
             folder.listFiles { f -> f.isFile && f.name.endsWith(".csv") }?.toList() ?: emptyList()
         }
-
 
     private fun saveCurrent() {
         val file = currentTable ?: return
@@ -111,7 +108,6 @@ class MainActivity : AppCompatActivity() {
         val folders = allFolders()
         val options = mutableListOf("＋ Создать папку")
         folders.forEach { options.add(it.name) }
-
 
         AlertDialog.Builder(this)
             .setTitle("Папки таблиц (${folders.size} из $MAX_FOLDERS)")
@@ -292,11 +288,10 @@ provider.bindToLifecycle(
         analyzerExecutor.execute {
             try {
                 val response = http.newCall(
-                    Request.Builder().url(url).build()
+            Request.Builder().url(url).build()
         ).execute()
         val html = response.body?.string().orEmpty()
         response.close()
-
 
         val doc = Jsoup.parse(html, url)
 
@@ -317,7 +312,7 @@ provider.bindToLifecycle(
             resultText.text = buildString {
                 appendLine(url)
                 if (deviceType.isNotEmpty()) {
-                    appendLine("Тип устройства: $deviceType")
+            appendLine("Тип устройства: $deviceType")
         } else {
             appendLine("Тип устройства: не найден")
         }
@@ -359,7 +354,6 @@ provider.bindToLifecycle(
             .setNegativeButton("Пропустить", null)
             .create()
 
-
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val num = input.text.toString().toIntOrNull()
@@ -372,18 +366,18 @@ provider.bindToLifecycle(
             }
             rows.any { it.serial == serial } -> {
                 Toast.makeText(
-                    this,
-            "Серийный номер уже в таблице (строка ${rows.first { it.serial == serial }.num})",
-            Toast.LENGTH_LONG
-        ).show()
-        dialog.dismiss()
-    }
-    else -> {
-        rows.add(DeviceRow(num, type, serial))
-        rows.sortBy { it.num }
-        if (currentTable != null) {
-            saveCurrent()
-            Toast.makeText(
+                this,
+                "Серийный номер уже в таблице (строка ${rows.first { it.serial == serial }.num})",
+                Toast.LENGTH_LONG
+            ).show()
+            dialog.dismiss()
+        }
+        else -> {
+            rows.add(DeviceRow(num, type, serial))
+            rows.sortBy { it.num }
+            if (currentTable != null) {
+                saveCurrent()
+                Toast.makeText(
                 this,
                 "Записано в строку $num → «${currentTable!!.nameWithoutExtension}»",
                 Toast.LENGTH_SHORT
