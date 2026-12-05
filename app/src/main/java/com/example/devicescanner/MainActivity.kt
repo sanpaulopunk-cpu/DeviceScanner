@@ -5,6 +5,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
+import android.util.TypedValue
+import android.view.View
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -36,15 +38,24 @@ class MainActivity : AppCompatActivity() {
     companion object {
         const val MAX_FOLDERS = 10
         const val MAX_TABLES = 255
+        const val CAMERA_REQUEST_CODE = 100
+        const val SCAN_FRAME_SIDE_CM = 3f
     }
 
     private lateinit var previewView: PreviewView
+    private lateinit var scanFrame: View
     private lateinit var resultText: TextView
+    private lateinit var scanButton: Button
     private lateinit var tableButton: Button
     private lateinit var filesButton: Button
 
     private val rows = mutableListOf<DeviceRow>()
     private var currentTable: File? = null
+
+    // Состояние сканирования: анализатор кадров работает только когда scanning == true
+    @Volatile private var scanning = false
+    @Volatile private var lastScanned: String? = null
+    private var cameraBound = false
 
     private val analyzerExecutor = Executors.newSingleThreadExecutor()
     private val http = OkHttpClient.Builder()
@@ -85,15 +96,20 @@ class MainActivity : AppCompatActivity() {
 
     private fun loadTable(file: File) {
         rows.clear()
-        file.readLines().forEach { line ->
-            val parts = line.split(";")
-            if (parts.size >= 3) {
-                val num = parts[0].trim().toIntOrNull() ?: return@forEach
-                rows.add(DeviceRow(num, parts[1].trim(), parts[2].trim()))
+        try {
+            file.readLines().forEach { line ->
+                val parts = line.split(";")
+                if (parts.size >= 3) {
+                    val num = parts[0].trim().toIntOrNull() ?: return@forEach
+                    rows.add(DeviceRow(num, parts[1].trim(), parts[2].trim()))
+                }
             }
+        } catch (e: Exception) {
+            Toast.makeText(this, "Ошибка чтения: ${e.message}", Toast.LENGTH_LONG).show()
         }
         rows.sortBy { it.num }
         currentTable = file
+        enableScanButton()
         Toast.makeText(
             this,
             "Открыта таблица «${file.nameWithoutExtension}»: записей ${rows.size}",
@@ -105,6 +121,16 @@ class MainActivity : AppCompatActivity() {
 
     private fun showFileManager() {
         val folders = allFolders()
+        if (folders.isEmpty()) {
+            // Папок нет — предлагаем создать первую
+            AlertDialog.Builder(this)
+                .setTitle("Папки таблиц")
+                .setMessage("Папок пока нет. Создать новую папку?")
+                .setPositiveButton("Создать") { _, _ -> createFolder() }
+                .setNegativeButton("Отмена", null)
+                .show()
+            return
+        }
         val options = mutableListOf("＋ Создать папку")
         folders.forEach { options.add(it.name) }
 
@@ -148,7 +174,7 @@ class MainActivity : AppCompatActivity() {
             val folder = File(filesRoot(), clean)
             if (folder.exists()) {
                 Toast.makeText(this, "Папка «$clean» уже есть", Toast.LENGTH_SHORT).show()
-                showFileManager()
+                showFolder(folder)
             } else {
                 folder.mkdirs()
                 showFolder(folder)
@@ -159,6 +185,18 @@ class MainActivity : AppCompatActivity() {
     private fun showFolder(folder: File) {
         val tables = folder.listFiles { f -> f.isFile && f.name.endsWith(".csv") }
             ?.sortedBy { it.name.lowercase() } ?: emptyList()
+
+        if (tables.isEmpty()) {
+            // В папке нет таблиц — предлагаем создать новую
+            AlertDialog.Builder(this)
+                .setTitle("Папка «${folder.name}»")
+                .setMessage("В папке нет файлов-таблиц. Создать новую таблицу?")
+                .setPositiveButton("Создать") { _, _ -> createTable(folder) }
+                .setNegativeButton("Назад") { _, _ -> showFileManager() }
+                .show()
+            return
+        }
+
         val options = mutableListOf("＋ Создать таблицу")
         tables.forEach { options.add(it.nameWithoutExtension) }
 
@@ -181,12 +219,14 @@ class MainActivity : AppCompatActivity() {
             val file = File(folder, "$clean.csv")
             if (file.exists()) {
                 Toast.makeText(this, "Таблица «$clean» уже есть", Toast.LENGTH_SHORT).show()
+                loadTable(file)
             } else {
                 file.createNewFile()
                 rows.clear()
                 currentTable = file
                 saveCurrent()
-                Toast.makeText(this, "Создана таблица «$clean»", Toast.LENGTH_SHORT).show()
+                enableScanButton()
+                Toast.makeText(this, "Создана и открыта таблица «$clean»", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -196,10 +236,20 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+
         previewView = findViewById(R.id.previewView)
+        scanFrame = findViewById(R.id.scanFrame)
         resultText = findViewById(R.id.resultText)
+        scanButton = findViewById(R.id.scanButton)
         tableButton = findViewById(R.id.tableButton)
         filesButton = findViewById(R.id.filesButton)
+
+        // Рамка прицела ровно 3 x 3 сантиметра (COMPLEX_UNIT_CM учитывает плотность экрана)
+        val side = TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_CM, SCAN_FRAME_SIDE_CM, resources.displayMetrics
+        ).toInt()
+        scanFrame.layoutParams = FrameLayout.LayoutParams(side, side, Gravity.CENTER)
+        scanFrame.visibility = View.GONE
 
         resultText.setOnClickListener {
             resultText.tag?.let { url ->
@@ -207,16 +257,23 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        scanButton.isEnabled = false
+        scanButton.setOnClickListener {
+            if (scanning) stopScanning() else startScanning()
+        }
         tableButton.setOnClickListener { showTable() }
         filesButton.setOnClickListener { showFileManager() }
 
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
             == PackageManager.PERMISSION_GRANTED
         ) {
-            startCamera()
+            bindCamera()
         } else {
-            requestPermissions(arrayOf(Manifest.permission.CAMERA), 100)
+            requestPermissions(arrayOf(Manifest.permission.CAMERA), CAMERA_REQUEST_CODE)
         }
+
+        // Сразу после входа показываем выбор папки
+        runOnUiThread { showFileManager() }
     }
 
     override fun onRequestPermissionsResult(
@@ -225,16 +282,17 @@ class MainActivity : AppCompatActivity() {
         grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 100) {
+        if (requestCode == CAMERA_REQUEST_CODE) {
             if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                startCamera()
+                bindCamera()
             } else {
                 Toast.makeText(this, "Нет доступа к камере", Toast.LENGTH_LONG).show()
             }
         }
     }
 
-    private fun startCamera() {
+    private fun bindCamera() {
+        if (cameraBound) return
         val providerFuture = ProcessCameraProvider.getInstance(this)
         providerFuture.addListener({
             val provider = providerFuture.get()
@@ -248,6 +306,11 @@ class MainActivity : AppCompatActivity() {
                 .build()
                 .also {
                     it.setAnalyzer(analyzerExecutor) { proxy ->
+                        if (!scanning) {
+                            // Сканирование остановлено — кадры не обрабатываем
+                            proxy.close()
+                            return@setAnalyzer
+                        }
                         val mediaImage = proxy.image
                         if (mediaImage != null) {
                             val input = InputImage.fromMediaImage(
@@ -256,12 +319,12 @@ class MainActivity : AppCompatActivity() {
                             )
                             scanner.process(input)
                                 .addOnSuccessListener { barcodes ->
-                                    barcodes.firstOrNull()?.rawValue?.let { value ->
-                                        runOnUiThread {
-                                            resultText.tag = value
-                                            resultText.text = "Загрузка данных…"
-                                        }
-                                        loadPage(value)
+                                    val value = barcodes.firstOrNull()?.rawValue
+                                    if (value != null && value != lastScanned && scanning) {
+                                        // Код распознан — останавливаем сканирование
+                                        scanning = false
+                                        lastScanned = value
+                                        runOnUiThread { onCodeScanned(value) }
                                     }
                                 }
                                 .addOnCompleteListener { proxy.close() }
@@ -278,13 +341,61 @@ class MainActivity : AppCompatActivity() {
                 preview,
                 analysis
             )
+            cameraBound = true
         }, ContextCompat.getMainExecutor(this))
+    }
+
+    // ---------- управление сканированием ----------
+
+    private fun enableScanButton() {
+        scanButton.isEnabled = true
+        scanButton.text = "Начать сканирование УСО"
+    }
+
+    private fun startScanning() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.CAMERA), CAMERA_REQUEST_CODE)
+            return
+        }
+        bindCamera()
+        scanning = true
+        lastScanned = null
+        scanFrame.visibility = View.VISIBLE
+        resultText.text = "Наведите камеру на QR-код устройства"
+        scanButton.text = "Остановить сканирование"
+    }
+
+    private fun stopScanning() {
+        scanning = false
+        scanFrame.visibility = View.GONE
+        scanButton.text = "Начать сканирование УСО"
+        resultText.text = "Сканирование остановлено"
+    }
+
+    private fun resumeScanning() {
+        // Продолжаем сканирование; последний считанный код остаётся в lastScanned,
+        // чтобы один и тот же QR не перезапускал диалог бесконечно
+        scanning = true
+        scanFrame.visibility = View.VISIBLE
+        resultText.text = "Наведите камеру на следующий QR-код"
+        scanButton.text = "Остановить сканирование"
+    }
+
+    private fun onCodeScanned(value: String) {
+        resultText.tag = value
+        resultText.text = "Загрузка данных…"
+        loadPage(value)
     }
 
     // Скачивание и разбор страницы — выполняется в фоновом потоке
     private fun loadPage(url: String) {
         if (!url.startsWith("http")) {
-            runOnUiThread { resultText.text = url }
+            runOnUiThread {
+                resultText.text = url
+                resumeScanning()
+            }
             return
         }
         analyzerExecutor.execute {
@@ -314,11 +425,15 @@ class MainActivity : AppCompatActivity() {
 
                     if (deviceType.isNotEmpty() && serial.isNotEmpty()) {
                         askRowNumber(deviceType, serial)
+                    } else {
+                        // Данные не распознаны — продолжаем сканирование
+                        resumeScanning()
                     }
                 }
             } catch (e: Exception) {
                 runOnUiThread {
                     resultText.text = "Ошибка загрузки страницы: ${e.message ?: "нет соединения"}"
+                    resumeScanning()
                 }
             }
         }
@@ -382,6 +497,9 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+
+        // После закрытия диалога (добавили, пропустили или отменили) — снова окно сканирования
+        dialog.setOnDismissListener { resumeScanning() }
         dialog.show()
     }
 
@@ -415,6 +533,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        scanning = false
         analyzerExecutor.shutdown()
         scanner.close()
     }
