@@ -33,7 +33,6 @@ class MainActivity : AppCompatActivity() {
 
     data class DeviceRow(val num: Int, val type: String, val serial: String)
 
-
     companion object {
         const val MAX_FOLDERS = 10
         const val MAX_TABLES = 255
@@ -46,6 +45,7 @@ class MainActivity : AppCompatActivity() {
 
     private val rows = mutableListOf<DeviceRow>()
     private var currentTable: File? = null
+
 
     private val analyzerExecutor = Executors.newSingleThreadExecutor()
     private val http = OkHttpClient.Builder()
@@ -66,10 +66,12 @@ class MainActivity : AppCompatActivity() {
         filesRoot().listFiles { f -> f.isDirectory }
             ?.sortedBy { it.name.lowercase() } ?: emptyList()
 
+
     private fun allTables(): List<File> =
         allFolders().flatMap { folder ->
             folder.listFiles { f -> f.isFile && f.name.endsWith(".csv") }?.toList() ?: emptyList()
         }
+
 
     private fun saveCurrent() {
         val file = currentTable ?: return
@@ -198,6 +200,7 @@ class MainActivity : AppCompatActivity() {
         tableButton = findViewById(R.id.tableButton)
         filesButton = findViewById(R.id.filesButton)
 
+
         resultText.setOnClickListener {
             resultText.tag?.let { url ->
                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url as String)))
@@ -295,6 +298,7 @@ provider.bindToLifecycle(
         // Тип устройства: <h6 class="text-light-gray ...">КС-02-250</h6>
         val deviceType = doc.selectFirst("h6.text-light-gray")?.text().orEmpty()
 
+
         // Извлечение серийного номера (HEX) — ищем текст после "HEX:" с игнорированием пробелов
         var serial = ""
         val text = doc.text()
@@ -309,7 +313,7 @@ provider.bindToLifecycle(
             resultText.text = buildString {
                 appendLine(url)
                 if (deviceType.isNotEmpty()) {
-                    appendLine("Тип устройства: $deviceType")
+            appendLine("Тип устройства: $deviceType")
         } else {
             appendLine("Тип устройства: не найден")
         }
@@ -388,7 +392,6 @@ provider.bindToLifecycle(
 }
 dialog.show()
 }
-
 private fun showTable() {
     val header = currentTable?.let { "Таблица «${it.nameWithoutExtension}»" } ?: "Таблица не выбрана"
     if (rows.isEmpty()) {
@@ -399,6 +402,8 @@ private fun showTable() {
             .show()
         return
     }
+
+
     val text = buildString {
         appendLine(" №  | Тип        | Серийный")
         appendLine("----+------------+-----------")
@@ -408,6 +413,7 @@ private fun showTable() {
         appendLine()
         appendLine("Всего записей: ${rows.size} (свободно ${255 - rows.size})")
     }.trimEnd()
+
 
     AlertDialog.Builder(this)
         .setTitle(header)
