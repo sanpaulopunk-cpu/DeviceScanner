@@ -33,6 +33,7 @@ class MainActivity : AppCompatActivity() {
 
     data class DeviceRow(val num: Int, val type: String, val serial: String)
 
+
     companion object {
         const val MAX_FOLDERS = 10
         const val MAX_TABLES = 255
@@ -46,7 +47,6 @@ class MainActivity : AppCompatActivity() {
     private val rows = mutableListOf<DeviceRow>()
     private var currentTable: File? = null
 
-
     private val analyzerExecutor = Executors.newSingleThreadExecutor()
     private val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -59,13 +59,12 @@ class MainActivity : AppCompatActivity() {
     )
 
     // ---------- хранилище ----------
-
     private fun filesRoot(): File = getExternalFilesDir(null) ?: filesDir
+
 
     private fun allFolders(): List<File> =
         filesRoot().listFiles { f -> f.isDirectory }
             ?.sortedBy { it.name.lowercase() } ?: emptyList()
-
 
     private fun allTables(): List<File> =
         allFolders().flatMap { folder ->
@@ -103,7 +102,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ---------- менеджер файлов ----------
-
     private fun showFileManager() {
         val folders = allFolders()
         val options = mutableListOf("＋ Создать папку")
@@ -192,7 +190,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ---------- жизненный цикл и камера ----------
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
@@ -312,7 +309,7 @@ provider.bindToLifecycle(
             resultText.text = buildString {
                 appendLine(url)
                 if (deviceType.isNotEmpty()) {
-            appendLine("Тип устройства: $deviceType")
+                    appendLine("Тип устройства: $deviceType")
         } else {
             appendLine("Тип устройства: не найден")
         }
@@ -411,6 +408,7 @@ private fun showTable() {
         appendLine()
         appendLine("Всего записей: ${rows.size} (свободно ${255 - rows.size})")
     }.trimEnd()
+
     AlertDialog.Builder(this)
         .setTitle(header)
         .setMessage(text)
