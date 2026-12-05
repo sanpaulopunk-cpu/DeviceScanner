@@ -29,6 +29,7 @@ import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
+
 class MainActivity : AppCompatActivity() {
 
     data class DeviceRow(val num: Int, val type: String, val serial: String)
@@ -43,9 +44,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tableButton: Button
     private lateinit var filesButton: Button
 
-
     private val rows = mutableListOf<DeviceRow>()
     private var currentTable: File? = null
+
 
     private val analyzerExecutor = Executors.newSingleThreadExecutor()
     private val http = OkHttpClient.Builder()
@@ -72,6 +73,7 @@ class MainActivity : AppCompatActivity() {
         allFolders().flatMap { folder ->
             folder.listFiles { f -> f.isFile && f.name.endsWith(".csv") }?.toList() ?: emptyList()
         }
+
 
     private fun saveCurrent() {
         val file = currentTable ?: return
@@ -109,6 +111,7 @@ class MainActivity : AppCompatActivity() {
         val folders = allFolders()
         val options = mutableListOf("＋ Создать папку")
         folders.forEach { options.add(it.name) }
+
 
         AlertDialog.Builder(this)
             .setTitle("Папки таблиц (${folders.size} из $MAX_FOLDERS)")
@@ -278,117 +281,119 @@ provider.bindToLifecycle(
     analysis
 )
 }, ContextCompat.getMainExecutor(this))
-}
-
-// Скачивание и разбор страницы — выполняется в фоновом потоке
-private fun loadPage(url: String) {
-    if (!url.startsWith("http")) {
-        runOnUiThread { resultText.text = url }
-        return
     }
-    analyzerExecutor.execute {
-        try {
-            val response = http.newCall(
-                Request.Builder().url(url).build()
-            ).execute()
-            val html = response.body?.string().orEmpty()
-            response.close()
 
-            val doc = Jsoup.parse(html, url)
-
-            // Тип устройства: <h6 class="text-light-gray ...">КС-02-250</h6>
-            val deviceType = doc.selectFirst("h6.text-light-gray")?.text().orEmpty()
-
-            // Извлечение серийного номера (HEX) — ищем текст после "HEX:" с игнорированием пробелов
-            var serial = ""
-            val text = doc.text()
-            // Регулярное выражение: ищем "HEX:", затем любые пробелы, затем HEX‑строку (буквы A–F и цифры 0–9)
-            val hexPattern = "HEX:\\s*([a-fA-F0-9]+)".toRegex()
-            val match = hexPattern.find(text)
-            if (match != null) {
-                serial = match.groupValues[1] // извлекаем только HEX‑часть
-            }
-
-            runOnUiThread {
-                resultText.text = buildString {
-                    appendLine(url)
-            if (deviceType.isNotEmpty()) {
-                appendLine("Тип устройства: $deviceType")
-            } else {
-                appendLine("Тип устройства: не найден")
-            }
-            if (serial.isNotEmpty()) {
-                appendLine("Серийный номер: $serial")
-            } else {
-                appendLine("Серийный номер: не найден")
-            }
-        }.trimEnd()
-
-        if (deviceType.isNotEmpty() && serial.isNotEmpty()) {
-            askRowNumber(deviceType, serial)
+    // Скачивание и разбор страницы — выполняется в фоновом потоке
+    private fun loadPage(url: String) {
+        if (!url.startsWith("http")) {
+            runOnUiThread { resultText.text = url }
+            return
         }
-    } catch (e: Exception) {
+        analyzerExecutor.execute {
+            try {
+                val response = http.newCall(
+                    Request.Builder().url(url).build()
+        ).execute()
+        val html = response.body?.string().orEmpty()
+        response.close()
+
+
+        val doc = Jsoup.parse(html, url)
+
+        // Тип устройства: <h6 class="text-light-gray ...">КС-02-250</h6>
+        val deviceType = doc.selectFirst("h6.text-light-gray")?.text().orEmpty()
+
+        // Извлечение серийного номера (HEX) — ищем текст после "HEX:" с игнорированием пробелов
+        var serial = ""
+        val text = doc.text()
+        // Регулярное выражение: ищем "HEX:", затем любые пробелы, затем HEX‑строку (буквы A–F и цифры 0–9)
+        val hexPattern = "HEX:\\s*([a-fA-F0-9]+)".toRegex()
+        val match = hexPattern.find(text)
+        if (match != null) {
+            serial = match.groupValues[1] // извлекаем только HEX‑часть
+        }
+
         runOnUiThread {
-            resultText.text = "Ошибка загрузки страницы: ${e.message ?: "нет соединения"}"
+            resultText.text = buildString {
+                appendLine(url)
+                if (deviceType.isNotEmpty()) {
+                    appendLine("Тип устройства: $deviceType")
+        } else {
+            appendLine("Тип устройства: не найден")
         }
+        if (serial.isNotEmpty()) {
+            appendLine("Серийный номер: $serial")
+        } else {
+            appendLine("Серийный номер: не найден")
+        }
+    }.trimEnd()
+
+    if (deviceType.isNotEmpty() && serial.isNotEmpty()) {
+        askRowNumber(deviceType, serial)
+    }
+} catch (e: Exception) {
+    runOnUiThread {
+        resultText.text = "Ошибка загрузки страницы: ${e.message ?: "нет соединения"}"
     }
 }
 }
-
-// Выбор порядкового номера строки: 1..255, без занятых номеров и дублей HEX
-private fun askRowNumber(type: String, serial: String) {
-    val input = EditText(this).apply {
-        inputType = android.text.InputType.TYPE_CLASS_NUMBER
-        hint = "1–255"
-        setSingleLine(true)
-    }
-    val container = FrameLayout(this).apply {
-        setPadding(64, 24, 64, 0)
-        addView(input)
     }
 
-    val dialog = AlertDialog.Builder(this)
-        .setTitle("Номер строки в таблице")
-        .setMessage("Тип: $type\nСерийный: $serial\n\nВведите порядковый номер (1–255):")
-        .setView(container)
-        .setPositiveButton("Добавить", null)
-        .setNegativeButton("Пропустить", null)
-        .create()
+    // Выбор порядкового номера строки: 1..255, без занятых номеров и дублей HEX
+    private fun askRowNumber(type: String, serial: String) {
+        val input = EditText(this).apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            hint = "1–255"
+            setSingleLine(true)
+        }
+        val container = FrameLayout(this).apply {
+            setPadding(64, 24, 64, 0)
+            addView(input)
+        }
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Номер строки в таблице")
+            .setMessage("Тип: $type\nСерийный: $serial\n\nВведите порядковый номер (1–255):")
+            .setView(container)
+            .setPositiveButton("Добавить", null)
+            .setNegativeButton("Пропустить", null)
+            .create()
 
 
-    dialog.setOnShowListener {
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-            val num = input.text.toString().toIntOrNull()
-            when {
-                num == null || num < 1 || num > 255 -> {
-            Toast.makeText(this, "Номер должен быть от 1 до 255", Toast.LENGTH_SHORT).show()
-        }
-        rows.any { it.num == num } -> {
-            Toast.makeText(this, "Номер $num уже занят. Выберите другой", Toast.LENGTH_SHORT).show()
-        }
-        rows.any { it.serial == serial } -> {
-            Toast.makeText(
-                this,
-                "Серийный номер уже в таблице (строка ${rows.first { it.serial == serial }.num})",
-                Toast.LENGTH_LONG
-            ).show()
-            dialog.dismiss()
-        }
-        else -> {
-            rows.add(DeviceRow(num, type, serial))
-            rows.sortBy { it.num }
-            if (currentTable != null) {
-                saveCurrent()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val num = input.text.toString().toIntOrNull()
+                when {
+                    num == null || num < 1 || num > 255 -> {
+                Toast.makeText(this, "Номер должен быть от 1 до 255", Toast.LENGTH_SHORT).show()
+            }
+            rows.any { it.num == num } -> {
+                Toast.makeText(this, "Номер $num уже занят. Выберите другой", Toast.LENGTH_SHORT).show()
+            }
+            rows.any { it.serial == serial } -> {
                 Toast.makeText(
                     this,
-            "Записано в строку $num → «${currentTable!!.nameWithoutExtension}»",
-            Toast.LENGTH_SHORT
+            "Серийный номер уже в таблице (строка ${rows.first { it.serial == serial }.num})",
+            Toast.LENGTH_LONG
         ).show()
-    } else {
-        Toast.makeText(this, "Записано в строку $num. Выберите файл таблицы", Toast.LENGTH_LONG).show()
-        showFileManager()
+        dialog.dismiss()
     }
-    dialog.dismiss()
+    else -> {
+        rows.add(DeviceRow(num, type, serial))
+        rows.sortBy { it.num }
+        if (currentTable != null) {
+            saveCurrent()
+            Toast.makeText(
+                this,
+                "Записано в строку $num → «${currentTable!!.nameWithoutExtension}»",
+                Toast.LENGTH_SHORT
+            ).show()
+        } else {
+            Toast.makeText(this, "Записано в строку $num. Выберите файл таблицы", Toast.LENGTH_LONG).show()
+            showFileManager()
+        }
+        dialog.dismiss()
+    }
 }
 dialog.show()
 }
