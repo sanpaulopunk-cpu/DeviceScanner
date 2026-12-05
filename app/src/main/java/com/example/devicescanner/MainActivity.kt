@@ -121,7 +121,7 @@ class MainActivity : AppCompatActivity() {
 
         if (onMenu != null) {
             val menu = Button(this).apply {
-                text = "⋯"
+                this.text = "⋯"
                 isAllCaps = false
                 setTextColor(Color.WHITE)
                 textSize = 20f
