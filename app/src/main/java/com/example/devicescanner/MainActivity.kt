@@ -26,6 +26,7 @@ import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
@@ -33,9 +34,13 @@ import com.google.mlkit.vision.common.InputImage
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.jsoup.Jsoup
+import java.io.BufferedOutputStream
 import java.io.File
+import java.io.FileOutputStream
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 class MainActivity : AppCompatActivity() {
 
@@ -238,16 +243,22 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    // Меню для ППК/КС: переименовать / переместить / удалить
+    // Меню для ППК/КС: переименовать / переместить / экспорт / удалить
     private fun showTableMenu(folder: File, table: File) {
-        val items = arrayOf("✏ Переименовать", "📦 Переместить в другой ЖК/Дом", "🗑 Удалить ППК/КС")
+        val items = arrayOf(
+            "✏ Переименовать",
+            "📦 Переместить в другой ЖК/Дом",
+            "📤 Экспорт в Excel",
+            "🗑 Удалить ППК/КС"
+        )
         AlertDialog.Builder(this)
             .setTitle("ППК/КС «${table.nameWithoutExtension}»")
             .setItems(items) { _, which ->
                 when (which) {
                     0 -> renameTable(folder, table)
                     1 -> moveTable(folder, table)
-                    2 -> deleteTable(folder, table)
+                    2 -> exportToExcel(table)
+                    3 -> deleteTable(folder, table)
                 }
             }
             .setNegativeButton("Отмена", null)
@@ -270,7 +281,6 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, "ЖК/Дом «$clean» уже есть", Toast.LENGTH_SHORT).show()
                 showFolderList()
             } else if (folder.renameTo(target)) {
-                // Обновляем ссылки на переименованные объекты
                 if (currentFolder == folder) currentFolder = target
                 currentTable?.let { t ->
                     if (t.parentFile == folder) currentTable = File(target, t.name)
@@ -318,7 +328,6 @@ class MainActivity : AppCompatActivity() {
         confirmDelete(
             "Удалить ЖК/Дом «${folder.name}»?$extra"
         ) {
-            // Если открытая ППК/КС принадлежит этому дому — закрываем её
             if (currentTable?.parentFile == folder) {
                 currentTable = null
                 rows.clear()
@@ -384,6 +393,128 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton("Отмена", null)
             .show()
+    }
+
+    // ---------- экспорт в Excel ----------
+
+    private fun xmlEsc(s: String) = s
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace("\"", "&quot;")
+
+    // Номер колонки 0-based в буквенный вид: 0 -> A, 25 -> Z, 26 -> AA
+    private fun colLetter(index: Int): String {
+        var n = index
+        val sb = StringBuilder()
+        while (n >= 0) {
+            sb.insert(0, ('A' + n % 26))
+            n = n / 26 - 1
+        }
+        return sb.toString()
+    }
+
+    private fun writeXlsx(out: File, data: List<Triple<Int, String, String>>) {
+        ZipOutputStream(BufferedOutputStream(FileOutputStream(out))).use { zip ->
+            fun put(path: String, content: String) {
+                zip.putNextEntry(ZipEntry(path))
+                zip.write(content.toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+            }
+
+            put("[Content_Types].xml", """
+                <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+                <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+                <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+                <Default Extension="xml" ContentType="application/xml"/>
+                <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+                <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+                </Types>
+            """.trimIndent())
+
+            put("_rels/.rels", """
+                <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+                <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+                <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+                </Relationships>
+            """.trimIndent())
+
+            put("xl/workbook.xml", """
+                <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+                <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+                <sheets><sheet name="${xmlEsc("Данные")}" sheetId="1" r:id="rId1"/></sheets>
+                </workbook>
+            """.trimIndent())
+
+            put("xl/_rels/workbook.xml.rels", """
+                <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+                <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+                <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+                </Relationships>
+            """.trimIndent())
+
+            val sb = StringBuilder()
+            sb.append("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>""")
+            fun row(r: Int, values: List<Pair<Any, Boolean>>) {
+                sb.append("<row r=\"$r\">")
+                values.forEachIndexed { i, (v, numeric) ->
+                    val ref = "${colLetter(i)}$r"
+                    if (numeric) sb.append("<c r=\"$ref\"><v>$v</v></c>")
+                    else sb.append("<c r=\"$ref\" t=\"inlineStr\"><is><t>${xmlEsc(v.toString())}</t></is></c>")
+                }
+                sb.append("</row>")
+            }
+            row(1, listOf("№" to false, "Тип" to false, "Серийный номер" to false))
+            data.sortedBy { it.first }.forEachIndexed { idx, (num, type, serial) ->
+                row(idx + 2, listOf(num to true, type to false, serial to false))
+            }
+            sb.append("</sheetData></worksheet>")
+            put("xl/worksheets/sheet1.xml", sb.toString())
+        }
+    }
+
+    private fun exportToExcel(table: File) {
+        val data = mutableListOf<Triple<Int, String, String>>()
+        try {
+            table.readLines().forEach { line ->
+                val parts = line.split(";")
+                if (parts.size >= 3) {
+                    val num = parts[0].trim().toIntOrNull() ?: return@forEach
+                    data.add(Triple(num, parts[1].trim(), parts[2].trim()))
+                }
+            }
+        } catch (e: Exception) {
+            Toast.makeText(this, "Ошибка чтения: ${e.message}", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (data.isEmpty()) {
+            Toast.makeText(this, "ППК/КС пуста — экспортировать нечего", Toast.LENGTH_SHORT).show()
+            return
+        }
+        analyzerExecutor.execute {
+            try {
+                val exportDir = File(filesRoot(), "export").apply { mkdirs() }
+                val out = File(exportDir, "${table.nameWithoutExtension}.xlsx")
+                writeXlsx(out, data)
+                runOnUiThread { shareFile(out) }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    Toast.makeText(this, "Ошибка экспорта: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    private fun shareFile(file: File) {
+        val uri = FileProvider.getUriForFile(
+            this, "$packageName.fileprovider", file
+        )
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        startActivity(Intent.createChooser(intent, "Отправить ППК/КС"))
     }
 
     // ---------- экран списков ----------
@@ -537,7 +668,6 @@ class MainActivity : AppCompatActivity() {
             setSingleLine(true)
             this.hint = hint
             if (prefill.isNotEmpty()) setText(prefill)
-            // Ставим курсор в конец предзаполненного текста
             setSelection(text.length)
         }
         val container = FrameLayout(this).apply {
