@@ -47,6 +47,7 @@ class MainActivity : AppCompatActivity() {
     private val rows = mutableListOf<DeviceRow>()
     private var currentTable: File? = null
 
+
     private val analyzerExecutor = Executors.newSingleThreadExecutor()
     private val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -335,7 +336,7 @@ provider.bindToLifecycle(
     }
 
     // Выбор порядкового номера строки: 1..255, без занятых номеров и дублей HEX
-    private fun askRowNumber(type: String, serial: String) {
+      private fun askRowNumber(type: String, serial: String) {
         val input = EditText(this).apply {
             inputType = android.text.InputType.TYPE_CLASS_NUMBER
             hint = "1–255"
@@ -354,30 +355,32 @@ provider.bindToLifecycle(
             .setNegativeButton("Пропустить", null)
             .create()
 
+
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val num = input.text.toString().toIntOrNull()
                 when {
-            num == null || num < 1 || num > 255 -> {
+                    num == null || num < 1 || num > 255 -> {
                 Toast.makeText(this, "Номер должен быть от 1 до 255", Toast.LENGTH_SHORT).show()
             }
             rows.any { it.num == num } -> {
                 Toast.makeText(this, "Номер $num уже занят. Выберите другой", Toast.LENGTH_SHORT).show()
             }
             rows.any { it.serial == serial } -> {
+                val existingRow = rows.first { it.serial == serial }
                 Toast.makeText(
-                this,
-                "Серийный номер уже в таблице (строка ${rows.first { it.serial == serial }.num})",
-                Toast.LENGTH_LONG
-            ).show()
-            dialog.dismiss()
-        }
-        else -> {
-            rows.add(DeviceRow(num, type, serial))
-            rows.sortBy { it.num }
-            if (currentTable != null) {
-                saveCurrent()
-                Toast.makeText(
+                    this,
+            "Серийный номер уже в таблице (строка ${existingRow.num})",
+            Toast.LENGTH_LONG
+        ).show()
+        dialog.dismiss()
+    }
+    else -> {
+        rows.add(DeviceRow(num, type, serial))
+        rows.sortBy { it.num }
+        if (currentTable != null) {
+            saveCurrent()
+            Toast.makeText(
                 this,
                 "Записано в строку $num → «${currentTable!!.nameWithoutExtension}»",
                 Toast.LENGTH_SHORT
@@ -389,9 +392,10 @@ provider.bindToLifecycle(
         dialog.dismiss()
     }
 }
+}
 dialog.show()
 }
-            
+
 private fun showTable() {
     val header = currentTable?.let { "Таблица «${it.nameWithoutExtension}»" } ?: "Таблица не выбрана"
     if (rows.isEmpty()) {
@@ -402,7 +406,6 @@ private fun showTable() {
             .show()
         return
     }
-
 
     val text = buildString {
         appendLine(" №  | Тип        | Серийный")
