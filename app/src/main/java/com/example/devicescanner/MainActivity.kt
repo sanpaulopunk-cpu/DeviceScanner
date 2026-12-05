@@ -29,7 +29,6 @@ import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
-
 class MainActivity : AppCompatActivity() {
 
     data class DeviceRow(val num: Int, val type: String, val serial: String)
@@ -44,8 +43,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tableButton: Button
     private lateinit var filesButton: Button
 
+
     private val rows = mutableListOf<DeviceRow>()
     private var currentTable: File? = null
+
     private val analyzerExecutor = Executors.newSingleThreadExecutor()
     private val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -295,7 +296,6 @@ private fun loadPage(url: String) {
 
             val doc = Jsoup.parse(html, url)
 
-
             // Тип устройства: <h6 class="text-light-gray ...">КС-02-250</h6>
             val deviceType = doc.selectFirst("h6.text-light-gray")?.text().orEmpty()
 
@@ -355,6 +355,7 @@ private fun askRowNumber(type: String, serial: String) {
         .setNegativeButton("Пропустить", null)
         .create()
 
+
     dialog.setOnShowListener {
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             val num = input.text.toString().toIntOrNull()
@@ -388,7 +389,6 @@ private fun askRowNumber(type: String, serial: String) {
         showFileManager()
     }
     dialog.dismiss()
-}
 }
 dialog.show()
 }
