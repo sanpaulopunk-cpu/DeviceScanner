@@ -162,8 +162,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun filesRoot(): File = getExternalFilesDir(null) ?: filesDir
 
+    // Служебные папки, которые не являются ЖК/Дом
+    private val serviceDirs = setOf("export")
+
     private fun allFolders(): List<File> =
-        filesRoot().listFiles { f -> f.isDirectory }
+        filesRoot().listFiles { f -> f.isDirectory && f.name !in serviceDirs }
             ?.sortedBy { it.name.lowercase() } ?: emptyList()
 
     private fun tablesIn(folder: File): List<File> =
