@@ -506,15 +506,23 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun shareFile(file: File) {
-        val uri = FileProvider.getUriForFile(
-            this, "$packageName.fileprovider", file
-        )
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        try {
+            val uri = FileProvider.getUriForFile(
+                this, "$packageName.fileprovider", file
+            )
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(intent, "Отправить ППК/КС"))
+        } catch (e: Exception) {
+            Toast.makeText(
+                this,
+                "Не удалось открыть файл для отправки: ${e.message}",
+                Toast.LENGTH_LONG
+            ).show()
         }
-        startActivity(Intent.createChooser(intent, "Отправить ППК/КС"))
     }
 
     // ---------- экран списков ----------
