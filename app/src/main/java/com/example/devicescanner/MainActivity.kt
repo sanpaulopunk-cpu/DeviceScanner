@@ -277,52 +277,60 @@ class MainActivity : AppCompatActivity() {
         }, ContextCompat.getMainExecutor(this))
     }
 
-    private fun loadPage(url: String) {
-        if (!url.startsWith("http")) {
-            runOnUiThread { resultText.text = url }
-            return
-        }
-        analyzerExecutor.execute {
-            try {
-                val response = http.newCall(
-                    Request.Builder().url(url).build()
-                ).execute()
-                val html = response.body?.string().orEmpty()
-                response.close()
+   private fun loadPage(url: String) {
+    if (!url.startsWith("http")) {
+        runOnUiThread { resultText.text = url }
+        return
+    }
+    analyzerExecutor.execute {
+        try {
+            val response = http.newCall(
+                Request.Builder().url(url).build()
+            ).execute()
+            val html = response.body?.string().orEmpty()
+            response.close()
 
-                val doc = Jsoup.parse(html, url)
+            val doc = Jsoup.parse(html, url)
 
-                val deviceType = doc.selectFirst("h6.text-light-gray")?.text().orEmpty()
-                val serial = doc.selectFirst("div.text-light-gray")?.text().orEmpty()
-                    .removePrefix("HEX: ")
-                    .trim()
+            // Тип устройства: <h6 class="text-light-gray ...">КС-02-250</h6>
+            val deviceType = doc.selectFirst("h6.text-light-gray")?.text().orEmpty()
 
-                runOnUiThread {
-                    resultText.text = buildString {
-                        appendLine(url)
-                        if (deviceType.isNotEmpty()) {
-                            appendLine("Тип устройства: $deviceType")
-                        } else {
-                            appendLine("Тип устройства: не найден")
-                        }
-                        if (serial.isNotEmpty()) {
-                            appendLine("Серийный номер: $serial")
-                        } else {
-                            appendLine("Серийный номер: не найден")
-                        }
-                    }.trimEnd()
 
-                    if (deviceType.isNotEmpty() && serial.isNotEmpty()) {
-                        askRowNumber(deviceType, serial)
-                    }
-                }
-            } catch (e: Exception) {
-                runOnUiThread {
-                    resultText.text = "Ошибка загрузки страницы: ${e.message ?: "нет соединения"}"
-                }
+            // Извлечение серийного номера (HEX) — ищем текст после "HEX:" с игнорированием пробелов
+            var serial = ""
+            val text = doc.text()
+            // Регулярное выражение: ищем "HEX:", затем любые пробелы, затем HEX‑строку (буквы A–F и цифры 0–9)
+            val hexPattern = "HEX:\\s*([a-fA-F0-9]+)".toRegex()
+            val match = hexPattern.find(text)
+            if (match != null) {
+                serial = match.groupValues[1] // извлекаем только HEX‑часть
             }
+
+            runOnUiThread {
+                resultText.text = buildString {
+                    appendLine(url)
+                    if (deviceType.isNotEmpty()) {
+                appendLine("Тип устройства: $deviceType")
+            } else {
+                appendLine("Тип устройства: не найден")
+            }
+            if (serial.isNotEmpty()) {
+                appendLine("Серийный номер: $serial")
+            } else {
+                appendLine("Серийный номер: не найден")
+            }
+        }.trimEnd()
+
+        if (deviceType.isNotEmpty() && serial.isNotEmpty()) {
+            askRowNumber(deviceType, serial)
+        }
+    } catch (e: Exception) {
+        runOnUiThread {
+            resultText.text = "Ошибка загрузки страницы: ${e.message ?: "нет соединения"}"
         }
     }
+}
+}
 
     private fun askRowNumber(type: String, serial: String) {
         val input = EditText(this).apply {
