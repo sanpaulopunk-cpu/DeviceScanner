@@ -48,7 +48,8 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         const val MAX_FOLDERS = 10
-        const val MAX_TABLES = 255
+        const val MAX_TABLES = 250
+        const val MAX_ROWS = 250     // <-- новое: максимум УСО в одной ППК/КС
         const val CAMERA_REQUEST_CODE = 100
         const val SCAN_FRAME_SIDE_CM = 4f // Размер 4×4 см
     }
@@ -642,7 +643,7 @@ class MainActivity : AppCompatActivity() {
         tables.forEach { t ->
             listContent.addView(
                 listItemRow(
-                    "${t.nameWithoutExtension} — занято слотов: ${countRows(t)} из 255",
+                    "${t.nameWithoutExtension} — занято слотов: ${countRows(t)} из 250",
                     onClick = {
                         loadTable(t)
                         showMainAfterChoice()
@@ -1069,11 +1070,11 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // Выбор порядкового номера строки: 1..255, с возможностью замены
+    // Выбор порядкового номера строки: 1..250, с возможностью замены
     private fun askRowNumber(type: String, serial: String) {
         val input = EditText(this).apply {
             inputType = android.text.InputType.TYPE_CLASS_NUMBER
-            hint = "1–255"
+            hint = "1–250"
             setSingleLine(true)
         }
         val container = FrameLayout(this).apply {
@@ -1083,7 +1084,7 @@ class MainActivity : AppCompatActivity() {
 
         val dialog = AlertDialog.Builder(this)
             .setTitle("Номер слота в ППК/КС")
-            .setMessage("Тип: $type\nСерийный: $serial\n\nВведите порядковый номер (1–255):")
+            .setMessage("Тип: $type\nСерийный: $serial\n\nВведите порядковый номер (1–250):")
             .setView(container)
             .setPositiveButton("Добавить", null)
             .setNegativeButton("Пропустить", null)
@@ -1093,10 +1094,10 @@ class MainActivity : AppCompatActivity() {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val num = input.text.toString().toIntOrNull()
                 when {
-                    num == null || num < 1 || num > 255 -> {
+                    num == null || num < 1 || num > 250 -> {
                         Toast.makeText(
                             this,
-                            "Номер должен быть от 1 до 255",
+                            "Номер должен быть от 1 до 250",
                             Toast.LENGTH_SHORT
                         ).show()
                     }
@@ -1182,7 +1183,7 @@ class MainActivity : AppCompatActivity() {
                 appendLine("%3d | %-10s | %s".format(r.num, r.type, r.serial))
             }
             appendLine()
-            appendLine("Всего записей: ${rows.size} (свободно ${255 - rows.size})")
+            appendLine("Всего записей: ${rows.size} (свободно ${250 - rows.size})")
         }.trimEnd()
 
         AlertDialog.Builder(this)
