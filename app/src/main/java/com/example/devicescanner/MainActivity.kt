@@ -123,21 +123,41 @@ class MainActivity : AppCompatActivity() {
         ).show()
     }
 
-    // ---------- менеджер файлов ----------
+     // ---------- менеджер файлов ----------
 
+    // Список ППК/КС внутри ЖК/Дома
+    private fun tablesIn(folder: File): List<File> =
+        folder.listFiles { f -> f.isFile && f.name.endsWith(".csv") }
+            ?.sortedBy { it.name.lowercase() } ?: emptyList()
+
+    // Количество занятых слотов в ППК/КС (валидные строки CSV)
+    private fun countRows(file: File): Int =
+        try {
+            file.readLines().count { line ->
+                val parts = line.split(";")
+                parts.size >= 3 && parts[0].trim().toIntOrNull() != null
+            }
+        } catch (e: Exception) {
+            0
+        }
+
+    // Главный список ЖК/Дом
     private fun showFileManager() {
         val folders = allFolders()
         if (folders.isEmpty()) {
+            // Первый запуск: минимум один ЖК/Дом обязателен
             AlertDialog.Builder(this)
                 .setTitle("ЖК/Дом")
-                .setMessage("ЖК/Домов пока нет. Создать новый ЖК/Дом?")
+                .setMessage("ЖК/Домов пока нет. Создайте новый ЖК/Дом.")
+                .setCancelable(false)
                 .setPositiveButton("Создать") { _, _ -> createFolder() }
-                .setNegativeButton("Отмена", null)
                 .show()
             return
         }
         val options = mutableListOf("＋ Создать ЖК/Дом")
-        folders.forEach { options.add(it.name) }
+        folders.forEach {
+            options.add("${it.name} — ППК/КС: ${tablesIn(it).size} из $MAX_TABLES")
+        }
 
         AlertDialog.Builder(this)
             .setTitle("ЖК/Дом (${folders.size} из $MAX_FOLDERS)")
@@ -148,30 +168,10 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun askName(title: String, hint: String, onOk: (String) -> Unit) {
-        val input = EditText(this).apply {
-            setSingleLine(true)
-            this.hint = hint
-        }
-        val container = FrameLayout(this).apply {
-            setPadding(64, 24, 64, 0)
-            addView(input)
-        }
-        AlertDialog.Builder(this)
-            .setTitle(title)
-            .setView(container)
-            .setPositiveButton("ОК") { _, _ ->
-                val name = input.text.toString().trim()
-                if (name.isNotEmpty()) onOk(name)
-                else Toast.makeText(this, "Пустое имя", Toast.LENGTH_SHORT).show()
-            }
-            .setNegativeButton("Отмена", null)
-            .show()
-    }
-
     private fun createFolder() {
         if (allFolders().size >= MAX_FOLDERS) {
             Toast.makeText(this, "Максимум $MAX_FOLDERS ЖК/Дом", Toast.LENGTH_LONG).show()
+            showFileManager()
             return
         }
         askName("Новый ЖК/Дом", "Название ЖК/Дом") { name ->
@@ -182,42 +182,66 @@ class MainActivity : AppCompatActivity() {
                 showFolder(folder)
             } else {
                 folder.mkdirs()
-                showFolder(folder)
+                // Только что созданный ЖК/Дом — сразу просим создать ППК/КС
+                showFolder(folder, firstLaunch = true)
             }
         }
     }
 
-    private fun showFolder(folder: File) {
-        val tables = folder.listFiles { f -> f.isFile && f.name.endsWith(".csv") }
-            ?.sortedBy { it.name.lowercase() } ?: emptyList()
+    // Список ППК/КС внутри выбранного ЖК/Дома
+    private fun showFolder(folder: File, firstLaunch: Boolean = false) {
+        val tables = tablesIn(folder)
 
         if (tables.isEmpty()) {
-            AlertDialog.Builder(this)
-                .setTitle("ЖК/Дом «${folder.name}»")
-                .setMessage("В ЖК/Доме нет файлов-ППК/КС. Создать новую ППК/КС?")
-                .setPositiveButton("Создать") { _, _ -> createTable(folder) }
-                .setNegativeButton("Назад") { _, _ -> showFileManager() }
-                .show()
+            if (firstLaunch) {
+                // Минимум одна ППК/КС обязательна
+                AlertDialog.Builder(this)
+                    .setTitle("ЖК/Дом «${folder.name}»")
+                    .setMessage("Создайте первую ППК/КС в этом ЖК/Доме.")
+                    .setCancelable(false)
+                    .setPositiveButton("Создать") { _, _ ->
+                        createTable(folder) { showFileManager() }
+                    }
+                    .show()
+            } else {
+                AlertDialog.Builder(this)
+                    .setTitle("ЖК/Дом «${folder.name}»")
+                    .setMessage("В ЖК/Доме нет ППК/КС. Создать новую ППК/КС?")
+                    .setPositiveButton("Создать") { _, _ ->
+                        createTable(folder) { showFileManager() }
+                    }
+                    .setNegativeButton("Назад") { _, _ -> showFileManager() }
+                    .show()
+            }
             return
         }
 
         val options = mutableListOf("＋ Создать ППК/КС")
-        tables.forEach { options.add(it.nameWithoutExtension) }
+        tables.forEach {
+            options.add("${it.nameWithoutExtension} — занято слотов: ${countRows(it)} из 255")
+        }
 
         AlertDialog.Builder(this)
-            .setTitle("ЖК/Дом «${folder.name}»: ППК/КС ${tables.size} из $MAX_TABLES всего")
+            .setTitle("ЖК/Дом «${folder.name}»: ППК/КС ${tables.size} из $MAX_TABLES")
             .setItems(options.toTypedArray()) { _, which ->
-                if (which == 0) createTable(folder) else loadTable(tables[which - 1])
+                if (which == 0) {
+                    createTable(folder) { showFolder(folder) }
+                } else {
+                    loadTable(tables[which - 1])
+                }
             }
-            .setNegativeButton("Назад") { _, _ -> showFileManager() }
             .show()
     }
 
-    private fun createTable(folder: File) {
-        if (allTables().size >= MAX_TABLES) {
-            Toast.makeText(this, "Достигнут максимум $MAX_TABLES ППК/КС", Toast.LENGTH_LONG).show()
-            return
-        }
+    private fun createTable(folder: File, onDone: () -> Unit) {
+    if (tablesIn(folder).size >= MAX_TABLES) {
+        Toast.makeText(
+            this,
+            "В ЖК/Доме «${folder.name}» достигнут максимум $MAX_TABLES ППК/КС",
+            Toast.LENGTH_LONG
+        ).show()
+        return
+    }
         askName("Новый ППК/КС", "Название ППК/КС") { name ->
             val clean = name.replace("/", "_").replace("\\", "_")
             val file = File(folder, "$clean.csv")
@@ -231,6 +255,7 @@ class MainActivity : AppCompatActivity() {
                 saveCurrent()
                 enableScanButton()
                 Toast.makeText(this, "Создан и открыт ППК/КС «$clean»", Toast.LENGTH_SHORT).show()
+                onDone()
             }
         }
     }
