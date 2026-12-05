@@ -1,6 +1,5 @@
 package com.example.devicescanner
 
-
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -28,6 +27,7 @@ import org.jsoup.Jsoup
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
+
 class MainActivity : AppCompatActivity() {
 
     // Одна строка таблицы: порядковый номер, тип устройства, HEX‑номер
@@ -38,7 +38,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var resultText: TextView
     private lateinit var tableButton: Button
     private lateinit var filesButton: Button
-
 
     private val rows = mutableListOf<DeviceRow>()
     private var lastType = ""
@@ -64,7 +63,6 @@ class MainActivity : AppCompatActivity() {
         tableButton = findViewById(R.id.tableButton)
         filesButton = findViewById(R.id.filesButton)
 
-
         // Клик по плашке открывает отсканированную ссылку в браузере
         resultText.setOnClickListener {
             resultText.tag?.let { url ->
@@ -76,7 +74,6 @@ class MainActivity : AppCompatActivity() {
         tableButton.setOnClickListener { showTable() }
         // Менеджер файлов для сохранения и загрузки таблиц
         filesButton.setOnClickListener { showFileManager() }
-
 
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
             == PackageManager.PERMISSION_GRANTED
