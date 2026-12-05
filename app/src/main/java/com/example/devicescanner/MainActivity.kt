@@ -248,9 +248,7 @@ class MainActivity : AppCompatActivity() {
         filesButton = findViewById(R.id.filesButton)
 
         // Рамка прицела ровно 3 x 3 сантиметра
-        val side = TypedValue.applyDimension(
-            TypedValue.COMPLEX_UNIT_CM, SCAN_FRAME_SIDE_CM, resources.displayMetrics
-        ).toInt()
+        val side = (SCAN_FRAME_SIDE_CM * resources.displayMetrics.xdpi / 2.54f).toInt()
         scanFrame.layoutParams = FrameLayout.LayoutParams(side, side, Gravity.CENTER)
         scanFrame.visibility = View.GONE
         previewView.visibility = View.GONE
@@ -357,9 +355,7 @@ class MainActivity : AppCompatActivity() {
         val vw = previewView.width
         val vh = previewView.height
         if (vw == 0 || vh == 0) return true
-        val sidePx = TypedValue.applyDimension(
-            TypedValue.COMPLEX_UNIT_CM, SCAN_FRAME_SIDE_CM, resources.displayMetrics
-        )
+        val sidePx = (SCAN_FRAME_SIDE_CM * resources.displayMetrics.xdpi / 2.54f)
         val halfFracX = sidePx / vw / 2f
         val halfFracY = sidePx / vh / 2f
         // При повороте на 90/270 размеры изображения меняются местами
