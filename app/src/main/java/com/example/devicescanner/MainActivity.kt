@@ -3,13 +3,16 @@ package com.example.devicescanner
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Rect
 import android.net.Uri
 import android.os.Bundle
 import android.util.TypedValue
+import android.view.Gravity
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
@@ -30,7 +33,6 @@ import org.jsoup.Jsoup
 import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
-import android.view.Gravity
 
 class MainActivity : AppCompatActivity() {
 
@@ -44,6 +46,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private lateinit var previewView: PreviewView
+    private lateinit var logoView: ImageView
     private lateinit var scanFrame: View
     private lateinit var resultText: TextView
     private lateinit var scanButton: Button
@@ -53,10 +56,10 @@ class MainActivity : AppCompatActivity() {
     private val rows = mutableListOf<DeviceRow>()
     private var currentTable: File? = null
 
-    // Состояние сканирования: анализатор кадров работает только когда scanning == true
     @Volatile private var scanning = false
     @Volatile private var lastScanned: String? = null
     private var cameraBound = false
+    private var pendingScan = false
 
     private val analyzerExecutor = Executors.newSingleThreadExecutor()
     private val http = OkHttpClient.Builder()
@@ -123,7 +126,6 @@ class MainActivity : AppCompatActivity() {
     private fun showFileManager() {
         val folders = allFolders()
         if (folders.isEmpty()) {
-            // Папок нет — предлагаем создать первую
             AlertDialog.Builder(this)
                 .setTitle("Папки таблиц")
                 .setMessage("Папок пока нет. Создать новую папку?")
@@ -188,7 +190,6 @@ class MainActivity : AppCompatActivity() {
             ?.sortedBy { it.name.lowercase() } ?: emptyList()
 
         if (tables.isEmpty()) {
-            // В папке нет таблиц — предлагаем создать новую
             AlertDialog.Builder(this)
                 .setTitle("Папка «${folder.name}»")
                 .setMessage("В папке нет файлов-таблиц. Создать новую таблицу?")
@@ -232,24 +233,27 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ---------- жизненный цикл и камера ----------
+    // ---------- жизненный цикл ----------
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
         previewView = findViewById(R.id.previewView)
+        logoView = findViewById(R.id.logoView)
         scanFrame = findViewById(R.id.scanFrame)
         resultText = findViewById(R.id.resultText)
         scanButton = findViewById(R.id.scanButton)
         tableButton = findViewById(R.id.tableButton)
         filesButton = findViewById(R.id.filesButton)
 
-        // Рамка прицела ровно 3 x 3 сантиметра (COMPLEX_UNIT_CM учитывает плотность экрана)
-       // 3 см в пикселях: xdpi — физических точек на дюйм экрана
-         val side = (SCAN_FRAME_SIDE_CM * resources.displayMetrics.xdpi / 2.54f).toInt()
+        // Рамка прицела ровно 3 x 3 сантиметра
+        val side = TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_CM, SCAN_FRAME_SIDE_CM, resources.displayMetrics
+        ).toInt()
         scanFrame.layoutParams = FrameLayout.LayoutParams(side, side, Gravity.CENTER)
         scanFrame.visibility = View.GONE
+        previewView.visibility = View.GONE
 
         resultText.setOnClickListener {
             resultText.tag?.let { url ->
@@ -264,16 +268,8 @@ class MainActivity : AppCompatActivity() {
         tableButton.setOnClickListener { showTable() }
         filesButton.setOnClickListener { showFileManager() }
 
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
-            == PackageManager.PERMISSION_GRANTED
-        ) {
-            bindCamera()
-        } else {
-            requestPermissions(arrayOf(Manifest.permission.CAMERA), CAMERA_REQUEST_CODE)
-        }
-
-        // Сразу после входа показываем выбор папки
-        runOnUiThread { showFileManager() }
+        // Камера НЕ запускается здесь — только по кнопке сканирования
+        showFileManager()
     }
 
     override fun onRequestPermissionsResult(
@@ -284,12 +280,18 @@ class MainActivity : AppCompatActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == CAMERA_REQUEST_CODE) {
             if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                bindCamera()
+                if (pendingScan) {
+                    pendingScan = false
+                    proceedScan()
+                }
             } else {
+                pendingScan = false
                 Toast.makeText(this, "Нет доступа к камере", Toast.LENGTH_LONG).show()
             }
         }
     }
+
+    // ---------- камера ----------
 
     private fun bindCamera() {
         if (cameraBound) return
@@ -307,7 +309,6 @@ class MainActivity : AppCompatActivity() {
                 .also {
                     it.setAnalyzer(analyzerExecutor) { proxy ->
                         if (!scanning) {
-                            // Сканирование остановлено — кадры не обрабатываем
                             proxy.close()
                             return@setAnalyzer
                         }
@@ -317,11 +318,16 @@ class MainActivity : AppCompatActivity() {
                                 mediaImage,
                                 proxy.imageInfo.rotationDegrees
                             )
+                            val imgW = mediaImage.width
+                            val imgH = mediaImage.height
+                            val rotation = proxy.imageInfo.rotationDegrees
                             scanner.process(input)
                                 .addOnSuccessListener { barcodes ->
-                                    val value = barcodes.firstOrNull()?.rawValue
-                                    if (value != null && value != lastScanned && scanning) {
-                                        // Код распознан — останавливаем сканирование
+                                    val bc = barcodes.firstOrNull()
+                                    val value = bc?.rawValue
+                                    if (value != null && scanning && value != lastScanned &&
+                                        isInsideFrame(bc.boundingBox, imgW, imgH, rotation)
+                                    ) {
                                         scanning = false
                                         lastScanned = value
                                         runOnUiThread { onCodeScanned(value) }
@@ -345,6 +351,32 @@ class MainActivity : AppCompatActivity() {
         }, ContextCompat.getMainExecutor(this))
     }
 
+    // Проверка: центр QR-кода попадает в квадрат прицела 3x3 см
+    private fun isInsideFrame(box: Rect?, imgW: Int, imgH: Int, rotation: Int): Boolean {
+        if (box == null) return true
+        val vw = previewView.width
+        val vh = previewView.height
+        if (vw == 0 || vh == 0) return true
+        val sidePx = TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_CM, SCAN_FRAME_SIDE_CM, resources.displayMetrics
+        )
+        val halfFracX = sidePx / vw / 2f
+        val halfFracY = sidePx / vh / 2f
+        // При повороте на 90/270 размеры изображения меняются местами
+        val iw: Int
+        val ih: Int
+        if (rotation == 90 || rotation == 270) {
+            iw = imgH; ih = imgW
+        } else {
+            iw = imgW; ih = imgH
+        }
+        if (iw == 0 || ih == 0) return true
+        val cx = box.exactCenterX() / iw
+        val cy = box.exactCenterY() / ih
+        return cx in 0.5f - halfFracX..0.5f + halfFracX &&
+                cy in 0.5f - halfFracY..0.5f + halfFracY
+    }
+
     // ---------- управление сканированием ----------
 
     private fun enableScanButton() {
@@ -356,12 +388,19 @@ class MainActivity : AppCompatActivity() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
             != PackageManager.PERMISSION_GRANTED
         ) {
+            pendingScan = true
             requestPermissions(arrayOf(Manifest.permission.CAMERA), CAMERA_REQUEST_CODE)
             return
         }
+        proceedScan()
+    }
+
+    private fun proceedScan() {
         bindCamera()
         scanning = true
         lastScanned = null
+        logoView.visibility = View.GONE      // фон-логотип убираем
+        previewView.visibility = View.VISIBLE // включаем камеру
         scanFrame.visibility = View.VISIBLE
         resultText.text = "Наведите камеру на QR-код устройства"
         scanButton.text = "Остановить сканирование"
@@ -369,15 +408,18 @@ class MainActivity : AppCompatActivity() {
 
     private fun stopScanning() {
         scanning = false
+        previewView.visibility = View.GONE   // камера выключается с экрана
+        logoView.visibility = View.VISIBLE   // возвращаем логотип
         scanFrame.visibility = View.GONE
         scanButton.text = "Начать сканирование УСО"
         resultText.text = "Сканирование остановлено"
     }
 
     private fun resumeScanning() {
-        // Продолжаем сканирование; последний считанный код остаётся в lastScanned,
-        // чтобы один и тот же QR не перезапускал диалог бесконечно
         scanning = true
+        lastScanned = null
+        previewView.visibility = View.VISIBLE
+        logoView.visibility = View.GONE
         scanFrame.visibility = View.VISIBLE
         resultText.text = "Наведите камеру на следующий QR-код"
         scanButton.text = "Остановить сканирование"
@@ -408,10 +450,8 @@ class MainActivity : AppCompatActivity() {
 
                 val doc = Jsoup.parse(html, url)
 
-                // Тип устройства: <h6 class="text-light-gray ...">КС-02-250</h6>
                 val deviceType = doc.selectFirst("h6.text-light-gray")?.text().orEmpty()
 
-                // Серийный номер (HEX): текст после "HEX:" без пробелов
                 val hexPattern = "HEX:\\s*([a-fA-F0-9]+)".toRegex()
                 val match = hexPattern.find(doc.text())
                 val serial = match?.groupValues?.get(1).orEmpty()
@@ -426,7 +466,6 @@ class MainActivity : AppCompatActivity() {
                     if (deviceType.isNotEmpty() && serial.isNotEmpty()) {
                         askRowNumber(deviceType, serial)
                     } else {
-                        // Данные не распознаны — продолжаем сканирование
                         resumeScanning()
                     }
                 }
@@ -498,7 +537,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // После закрытия диалога (добавили, пропустили или отменили) — снова окно сканирования
         dialog.setOnDismissListener { resumeScanning() }
         dialog.show()
     }
