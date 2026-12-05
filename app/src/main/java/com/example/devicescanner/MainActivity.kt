@@ -81,9 +81,18 @@ class MainActivity : AppCompatActivity() {
         filesRoot().listFiles { f -> f.isDirectory }
             ?.sortedBy { it.name.lowercase() } ?: emptyList()
 
-    private fun allTables(): List<File> =
-        allFolders().flatMap { folder ->
-            folder.listFiles { f -> f.isFile && f.name.endsWith(".csv") }?.toList() ?: emptyList()
+    private fun tablesIn(folder: File): List<File> =
+        folder.listFiles { f -> f.isFile && f.name.endsWith(".csv") }
+            ?.sortedBy { it.name.lowercase() } ?: emptyList()
+
+    private fun countRows(file: File): Int =
+        try {
+            file.readLines().count { line ->
+                val parts = line.split(";")
+                parts.size >= 3 && parts[0].trim().toIntOrNull() != null
+            }
+        } catch (e: Exception) {
+            0
         }
 
     private fun saveCurrent() {
@@ -123,29 +132,11 @@ class MainActivity : AppCompatActivity() {
         ).show()
     }
 
-     // ---------- менеджер файлов ----------
+    // ---------- менеджер файлов ----------
 
-    // Список ППК/КС внутри ЖК/Дома
-    private fun tablesIn(folder: File): List<File> =
-        folder.listFiles { f -> f.isFile && f.name.endsWith(".csv") }
-            ?.sortedBy { it.name.lowercase() } ?: emptyList()
-
-    // Количество занятых слотов в ППК/КС (валидные строки CSV)
-    private fun countRows(file: File): Int =
-        try {
-            file.readLines().count { line ->
-                val parts = line.split(";")
-                parts.size >= 3 && parts[0].trim().toIntOrNull() != null
-            }
-        } catch (e: Exception) {
-            0
-        }
-
-    // Главный список ЖК/Дом
     private fun showFileManager() {
         val folders = allFolders()
         if (folders.isEmpty()) {
-            // Первый запуск: минимум один ЖК/Дом обязателен
             AlertDialog.Builder(this)
                 .setTitle("ЖК/Дом")
                 .setMessage("ЖК/Домов пока нет. Создайте новый ЖК/Дом.")
@@ -168,6 +159,27 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun askName(title: String, hint: String, onOk: (String) -> Unit) {
+        val input = EditText(this).apply {
+            setSingleLine(true)
+            this.hint = hint
+        }
+        val container = FrameLayout(this).apply {
+            setPadding(64, 24, 64, 0)
+            addView(input)
+        }
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setView(container)
+            .setPositiveButton("ОК") { _, _ ->
+                val name = input.text.toString().trim()
+                if (name.isNotEmpty()) onOk(name)
+                else Toast.makeText(this, "Пустое имя", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
     private fun createFolder() {
         if (allFolders().size >= MAX_FOLDERS) {
             Toast.makeText(this, "Максимум $MAX_FOLDERS ЖК/Дом", Toast.LENGTH_LONG).show()
@@ -182,19 +194,16 @@ class MainActivity : AppCompatActivity() {
                 showFolder(folder)
             } else {
                 folder.mkdirs()
-                // Только что созданный ЖК/Дом — сразу просим создать ППК/КС
                 showFolder(folder, firstLaunch = true)
             }
         }
     }
 
-    // Список ППК/КС внутри выбранного ЖК/Дома
     private fun showFolder(folder: File, firstLaunch: Boolean = false) {
         val tables = tablesIn(folder)
 
         if (tables.isEmpty()) {
             if (firstLaunch) {
-                // Минимум одна ППК/КС обязательна
                 AlertDialog.Builder(this)
                     .setTitle("ЖК/Дом «${folder.name}»")
                     .setMessage("Создайте первую ППК/КС в этом ЖК/Доме.")
@@ -234,14 +243,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun createTable(folder: File, onDone: () -> Unit) {
-    if (tablesIn(folder).size >= MAX_TABLES) {
-        Toast.makeText(
-            this,
-            "В ЖК/Доме «${folder.name}» достигнут максимум $MAX_TABLES ППК/КС",
-            Toast.LENGTH_LONG
-        ).show()
-        return
-    }
+        if (tablesIn(folder).size >= MAX_TABLES) {
+            Toast.makeText(
+                this,
+                "В ЖК/Доме «${folder.name}» достигнут максимум $MAX_TABLES ППК/КС",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
         askName("Новый ППК/КС", "Название ППК/КС") { name ->
             val clean = name.replace("/", "_").replace("\\", "_")
             val file = File(folder, "$clean.csv")
@@ -430,12 +439,11 @@ class MainActivity : AppCompatActivity() {
         scanning = true
         lastScanned = null
 
-        // Включаем видимость элементов прицела
         previewView.visibility = View.VISIBLE
         logoView.visibility = View.GONE
-        overlayBackground.visibility = View.VISIBLE  // Затемнение по краям
-        scanFrame.visibility = View.VISIBLE          // Квадрат прицела (прозрачный внутри)
-        manualInputButton.visibility = View.VISIBLE  // Кнопка ручного ввода
+        overlayBackground.visibility = View.VISIBLE
+        scanFrame.visibility = View.VISIBLE
+        manualInputButton.visibility = View.VISIBLE
 
         resultText.text = "Наведите камеру на QR-код устройства"
         scanButton.text = "Остановить сканирование"
@@ -444,7 +452,6 @@ class MainActivity : AppCompatActivity() {
     private fun stopScanning() {
         scanning = false
 
-        // Скрываем элементы прицела
         previewView.visibility = View.GONE
         logoView.visibility = View.VISIBLE
         overlayBackground.visibility = View.GONE
@@ -459,7 +466,6 @@ class MainActivity : AppCompatActivity() {
         scanning = true
         lastScanned = null
 
-        // Восстанавливаем видимость элементов прицела
         previewView.visibility = View.VISIBLE
         logoView.visibility = View.GONE
         overlayBackground.visibility = View.VISIBLE
@@ -577,7 +583,11 @@ class MainActivity : AppCompatActivity() {
                 val num = input.text.toString().toIntOrNull()
                 when {
                     num == null || num < 1 || num > 255 -> {
-                        Toast.makeText(this, "Номер должен быть от 1 до 255", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(
+                            this,
+                            "Номер должен быть от 1 до 255",
+                            Toast.LENGTH_SHORT
+                        ).show()
                     }
                     rows.any { it.serial == serial } -> {
                         val existingRow = rows.first { it.serial == serial }
@@ -589,10 +599,8 @@ class MainActivity : AppCompatActivity() {
                         dialog.dismiss()
                     }
                     else -> {
-                        // Проверяем, занята ли строка
                         val existingDevice = rows.find { it.num == num }
                         if (existingDevice != null) {
-                            // Показываем предупреждение о замене
                             AlertDialog.Builder(this)
                                 .setTitle("Строка занята")
                                 .setMessage(
@@ -612,7 +620,6 @@ class MainActivity : AppCompatActivity() {
                                 .setNeutralButton("Отмена", null)
                                 .show()
                         } else {
-                            // Строка свободна — просто добавляем
                             addNewDevice(num, type, serial)
                             dialog.dismiss()
                         }
@@ -636,13 +643,18 @@ class MainActivity : AppCompatActivity() {
                 Toast.LENGTH_SHORT
             ).show()
         } else {
-            Toast.makeText(this, "Записано в слот $num. Выберите файл ППК/КС", Toast.LENGTH_LONG).show()
+            Toast.makeText(
+                this,
+                "Записано в слот $num. Выберите файл ППК/КС",
+                Toast.LENGTH_LONG
+            ).show()
             showFileManager()
         }
     }
 
     private fun showTable() {
-        val header = currentTable?.let { "Таблица «${it.nameWithoutExtension}»" } ?: "Таблица не выбрана"
+        val header = currentTable?.let { "Таблица «${it.nameWithoutExtension}»" }
+            ?: "Таблица не выбрана"
         if (rows.isEmpty()) {
             AlertDialog.Builder(this)
                 .setTitle(header)
