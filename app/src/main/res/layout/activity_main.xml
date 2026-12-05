@@ -4,6 +4,7 @@
     android:layout_height="match_parent"
     android:background="#4A4A4A">
 
+
     <!-- Логотип как фон, пока камера выключена -->
     <ImageView
         android:id="@+id/logoView"
@@ -20,24 +21,32 @@
         android:layout_height="match_parent"
         android:visibility="gone" />
 
-    <!-- Затемнение по краям (полупрозрачный чёрный) -->
-    <View
-        android:id="@+id/overlayBackground"
+
+    <!-- Контейнер для прицела и затемнения -->
+    <FrameLayout
+        android:id="@+id/scanContainer"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:background="#AA000000"
-        android:visibility="gone" />
+        android:layout_height="match_parent">
 
-    <!-- Квадрат 3x3 см (рамка прицела) -->
-    <View
-        android:id="@+id/scanFrame"
-        android:layout_width="200dp"
-        android:layout_height="200dp"
-        android:layout_gravity="center"
-        android:background="@drawable/scan_frame"
-        android:visibility="gone" />
+        <!-- Затемнение по краям (полупрозрачный чёрный) -->
+        <View
+            android:id="@+id/overlayBackground"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="#AA000000"
+            android:visibility="gone" />
 
-    <!-- Кнопка «Ввести вручную» — поверх камеры, сверху -->
+        <!-- Квадрат 4x4 см (рамка прицела) -->
+        <View
+            android:id="@+id/scanFrame"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:background="@drawable/scan_frame"
+            android:visibility="gone" />
+    </FrameLayout>
+
+    <!-- Кнопка «Ввести вручную» — поверх всего, сверху -->
     <Button
         android:id="@+id/manualInputButton"
         android:layout_width="wrap_content"
@@ -72,6 +81,7 @@
         android:orientation="horizontal"
         android:padding="8dp">
 
+
         <Button
             android:id="@+id/scanButton"
             android:layout_width="0dp"
@@ -79,6 +89,7 @@
             android:layout_weight="1"
             android:layout_marginEnd="4dp"
             android:text="Начать сканирование УСО" />
+
 
         <Button
             android:id="@+id/tableButton"
@@ -90,10 +101,10 @@
             android:text="Таблица" />
 
         <Button
-    android:id="@+id/filesButton"
-    android:layout_width="0dp"
-    android:layout_height="wrap_content"
-    android:layout_marginStart="4dp"
-    android:text="Файлы" />
+            android:id="@+id/filesButton"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
+            android:text="Файлы" />
     </LinearLayout>
 </FrameLayout>
