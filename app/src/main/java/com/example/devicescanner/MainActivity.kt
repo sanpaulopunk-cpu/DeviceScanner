@@ -1,5 +1,6 @@
 package com.example.devicescanner
 
+
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -27,10 +28,12 @@ import org.jsoup.Jsoup
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
+
 class MainActivity : AppCompatActivity() {
 
     // Одна строка таблицы: порядковый номер, тип устройства, HEX‑номер
     data class DeviceRow(val num: Int, val type: String, val hex: String)
+
 
     private lateinit var previewView: PreviewView
     private lateinit var resultText: TextView
@@ -40,6 +43,7 @@ class MainActivity : AppCompatActivity() {
     private val rows = mutableListOf<DeviceRow>()
     private var lastType = ""
     private var lastHex = ""
+
 
     private val analyzerExecutor = Executors.newSingleThreadExecutor()
     private val http = OkHttpClient.Builder()
@@ -69,9 +73,9 @@ class MainActivity : AppCompatActivity() {
 
         // Просмотр накопленной таблицы
         tableButton.setOnClickListener { showTable() }
-
         // Менеджер файлов для сохранения и загрузки таблиц
         filesButton.setOnClickListener { showFileManager() }
+
 
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
             == PackageManager.PERMISSION_GRANTED
@@ -102,6 +106,7 @@ class MainActivity : AppCompatActivity() {
         providerFuture.addListener({
             val provider = providerFuture.get()
 
+
             val preview = Preview.Builder().build().also {
                 it.setSurfaceProvider(previewView.surfaceProvider)
             }
@@ -119,7 +124,7 @@ class MainActivity : AppCompatActivity() {
         scanner.process(input)
             .addOnSuccessListener { barcodes ->
                 barcodes.firstOrNull()?.rawValue?.let { value ->
-                    runOnUiThread {
+            runOnUiThread {
                 resultText.tag = value
                 resultText.text = "Загрузка данных…"
             }
@@ -275,7 +280,6 @@ private fun showTable() {
 
 // Менеджер файлов — папки и таблицы
 private fun showFileManager() {
-    // Здесь будет логика работы с папками и таблицами (как в предыдущем ответе)
     Toast.makeText(this, "Менеджер файлов пока не реализован", Toast.LENGTH_SHORT).show()
 }
 
