@@ -1,5 +1,6 @@
 package com.example.devicescanner
 
+
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -42,7 +43,7 @@ class MainActivity : AppCompatActivity() {
         const val MAX_FOLDERS = 10
         const val MAX_TABLES = 255
         const val CAMERA_REQUEST_CODE = 100
-        const val SCAN_FRAME_SIDE_CM = 3f
+        const val SCAN_FRAME_SIDE_CM = 4f // Размер 4×4 см
     }
 
     private lateinit var previewView: PreviewView
@@ -54,6 +55,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var scanButton: Button
     private lateinit var tableButton: Button
     private lateinit var filesButton: Button
+
 
     private val rows = mutableListOf<DeviceRow>()
     private var currentTable: File? = null
@@ -79,7 +81,9 @@ class MainActivity : AppCompatActivity() {
 
     // ---------- хранилище ----------
 
+
     private fun filesRoot(): File = getExternalFilesDir(null) ?: filesDir
+
 
     private fun allFolders(): List<File> =
         filesRoot().listFiles { f -> f.isDirectory }
@@ -257,13 +261,16 @@ class MainActivity : AppCompatActivity() {
         tableButton = findViewById(R.id.tableButton)
         filesButton = findViewById(R.id.filesButton)
 
-        // Рамка прицела ровно 3 x 3 сантиметра (через xdpi)
-        val side = (SCAN_FRAME_SIDE_CM * resources.displayMetrics.xdpi / 4f).toInt()
-        scanFrame.layoutParams = FrameLayout.LayoutParams(side, side, Gravity.CENTER)
-        scanFrame.visibility = View.GONE
-        previewView.visibility = View.GONE
-        overlayBackground.visibility = View.GONE
-        manualInputButton.visibility = View.GONE
+        // Расчёт размера квадрата в пикселях (4 см)
+        val sidePx = (SCAN_FRAME_SIDE_CM * resources.displayMetrics.xdpi / 2.54f).toInt()
+
+
+        // Устанавливаем размер квадрата прицела
+        val layoutParams = scanFrame.layoutParams as FrameLayout.LayoutParams
+        layoutParams.width = sidePx
+        layoutParams.height = sidePx
+        scanFrame.layoutParams = layoutParams
+
 
         resultText.setOnClickListener {
             resultText.tag?.let { url ->
@@ -364,7 +371,7 @@ class MainActivity : AppCompatActivity() {
     }, ContextCompat.getMainExecutor(this))
     }
 
-    // Проверка: центр QR-кода попадает в квадрат прицела 3x3 см
+    // Проверка: центр QR‑кода попадает в квадрат прицела 4×4 см
     private fun isInsideFrame(box: Rect?, imgW: Int, imgH: Int, rotation: Int): Boolean {
         if (box == null) return true
         val vw = previewView.width
