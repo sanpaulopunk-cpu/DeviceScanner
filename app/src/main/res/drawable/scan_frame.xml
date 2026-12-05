@@ -1,13 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android"
-    android:shape="rectangle">
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
     <stroke
-        android:width="4dp"
-        android:color="#FFFFFF" />
-    <solid android:color="@android:color/transparent" />
-    <padding
-        android:left="0dp"
-        android:top="0dp"
-        android:right="0dp"
-        android:bottom="0dp" />
+        android:width="3dp"
+        android:color="#FF00FF00" /> <!-- Зелёный цвет рамки -->
+    <solid android:color="@android:color/transparent" /> <!-- Полная прозрачность внутри -->
+    <size
+        android:width="400dp"
+        android:height="400dp" /> <!-- Явно задаём 400×400 dp (примерно 4×4 см) -->
 </shape>
