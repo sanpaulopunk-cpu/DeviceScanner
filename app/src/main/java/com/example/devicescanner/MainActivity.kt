@@ -1,7 +1,9 @@
 package com.example.devicescanner
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Bundle
 import android.widget.TextView
 import android.widget.Toast
@@ -16,13 +18,21 @@ import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.jsoup.Jsoup
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var previewView: PreviewView
     private lateinit var resultText: TextView
     private val analyzerExecutor = Executors.newSingleThreadExecutor()
+    private val http = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
+        .build()
     private val scanner = BarcodeScanning.getClient(
         BarcodeScannerOptions.Builder()
             .setBarcodeFormats(Barcode.FORMAT_ALL_FORMATS)
@@ -34,6 +44,13 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
         previewView = findViewById(R.id.previewView)
         resultText = findViewById(R.id.resultText)
+
+        // клик по плашке открывает отсканированную ссылку в браузере
+        resultText.setOnClickListener {
+            resultText.tag?.let { url ->
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url as String)))
+            }
+        }
 
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
             == PackageManager.PERMISSION_GRANTED
@@ -81,7 +98,11 @@ class MainActivity : AppCompatActivity() {
                         scanner.process(input)
                             .addOnSuccessListener { barcodes ->
                                 barcodes.firstOrNull()?.rawValue?.let { value ->
-                                    runOnUiThread { resultText.text = value }
+                                    runOnUiThread {
+                                        resultText.tag = value
+                                        resultText.text = "Загрузка данных…"
+                                    }
+                                    loadPage(value)
                                 }
                             }
                             .addOnCompleteListener { proxy.close() }
@@ -98,6 +119,53 @@ class MainActivity : AppCompatActivity() {
                 analysis
             )
         }, ContextCompat.getMainExecutor(this))
+    }
+
+    // скачивание и разбор страницы — выполняется в фоновом потоке
+    private fun loadPage(url: String) {
+        if (!url.startsWith("http")) {
+            runOnUiThread { resultText.text = url }
+            return
+        }
+        analyzerExecutor.execute {
+            try {
+                val response = http.newCall(
+                    Request.Builder().url(url).build()
+                ).execute()
+                val html = response.body?.string().orEmpty()
+                response.close()
+
+                val doc = Jsoup.parse(html, url)
+
+                // тип устройства: <h6 class="text-light-gray font-weight-normal ...">КС-02-250</h6>
+                val deviceType = doc.selectFirst("h6.text-light-gray")?.text().orEmpty()
+
+                // серийный номер: <div class="div text-light-gray">HEX: ff88bf8b</div>
+                val serial = doc.selectFirst("div.text-light-gray")?.text().orEmpty()
+                    .removePrefix("HEX: ")
+                    .trim()
+
+                val text = buildString {
+                    appendLine(url)
+                    if (deviceType.isNotEmpty()) {
+                        appendLine("Тип устройства: $deviceType")
+                    } else {
+                        appendLine("Тип устройства: не найден")
+                    }
+                    if (serial.isNotEmpty()) {
+                        appendLine("Серийный номер: $serial")
+                    } else {
+                        appendLine("Серийный номер: не найден")
+                    }
+                }.trimEnd()
+
+                runOnUiThread { resultText.text = text }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    resultText.text = "Ошибка загрузки страницы: ${e.message ?: "нет соединения"}"
+                }
+            }
+        }
     }
 
     override fun onDestroy() {
