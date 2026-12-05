@@ -247,6 +247,13 @@ class MainActivity : AppCompatActivity() {
         hideMainForList()
         currentFolder = folder
 
+        // Кнопка «Назад» добавляется всегда, ДО любых проверок на пустоту,
+        // поэтому она видна и сразу после создания ЖК/Дома и первой ППК/КС
+        listContent.removeAllViews()
+        listContent.addView(
+            listItemButton("← Назад к списку ЖК/Дом") { showFolderList() }
+        )
+
         val tables = tablesIn(folder)
         if (tables.isEmpty()) {
             if (firstLaunch) {
@@ -255,7 +262,7 @@ class MainActivity : AppCompatActivity() {
                     .setMessage("Создайте первую ППК/КС в этом ЖК/Доме.")
                     .setCancelable(false)
                     .setPositiveButton("Создать") { _, _ ->
-                        createTable(folder, firstLaunch = true) { showFolderList() }
+                        createTable(folder, firstLaunch = true) { showTableList(folder) }
                     }
                     .show()
             } else {
@@ -268,14 +275,11 @@ class MainActivity : AppCompatActivity() {
                     .setNegativeButton("Назад") { _, _ -> showFolderList() }
                     .show()
             }
+            // Кнопка «Назад» на фоне видна и под диалогом
+            listScroll.visibility = View.VISIBLE
             return
         }
 
-        listContent.removeAllViews()
-        // Кнопка выхода назад в список всех ЖК/Дом
-        listContent.addView(
-            listItemButton("← Назад к списку ЖК/Дом") { showFolderList() }
-        )
         listContent.addView(
             sectionHeader("ЖК/Дом «${folder.name}»: ППК/КС ${tables.size} из $MAX_TABLES")
         )
@@ -287,7 +291,6 @@ class MainActivity : AppCompatActivity() {
                 }
             )
         }
-        // Просмотр содержимого выбранной таблицы, если она из этого ЖК/Дома
         if (currentTable != null && currentTable!!.parentFile == folder) {
             listContent.addView(
                 listItemButton("Просмотреть содержимое «${currentTable!!.nameWithoutExtension}»") {
@@ -379,6 +382,7 @@ class MainActivity : AppCompatActivity() {
                 file.createNewFile()
                 rows.clear()
                 currentTable = file
+                currentFolder = folder
                 saveCurrent()
                 enableScanButton()
                 Toast.makeText(this, "Создан и открыт ППК/КС «$clean»", Toast.LENGTH_SHORT).show()
