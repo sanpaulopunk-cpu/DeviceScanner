@@ -1316,10 +1316,24 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun onCodeScanned(value: String) {
-        resultText.tag = value
-        resultText.text = "Загрузка данных…"
-        loadPage(value)
+    resultText.tag = value
+    resultText.text = "Идентификация устройства…"
+
+
+    // Шаг 1: идентифицируем тип по серийнику
+    val deviceType = DeviceTypes.identify(value)
+
+
+    if (deviceType != null) {
+        // Тип найден локально — не обращаемся к серверу
+        resultText.text = "Тип устройства: $deviceType\nСерийный номер: $value"
+        askRowNumber(deviceType, value)
+    } else {
+        // Тип не найден — используем запасной путь (загрузка с сайта)
+        resultText.text = "Тип не опознан локально. Загрузка данных…"
+        loadPage(value) // старый код: запрос на сервер
     }
+}
 
     // Ручной ввод серийного номера (последние 16 символов)
     private fun showManualInputDialog() {
@@ -1617,12 +1631,11 @@ class MainActivity : AppCompatActivity() {
             appendLine(" №  | Название датчика            | Тип       | Группа | Hex")
             appendLine("----+-----------------------------+-----------+--------+-----------------")
             occupied.forEach { r ->
-                val model = DeviceTypes.modelOf(r.serial)
-                    ?: "неизв. (${DeviceTypes.codeOf(r.serial) ?: "—"})"
+                val model = DeviceTypes.modelOf(r.serial) ?: "неизв. (${DeviceTypes.codeOf(r.serial) ?: "—"})"
                 val typeShort = DeviceTypes.shortType(r.serial) ?: "—"
                 val group = r.group.ifBlank { "—" }
                 // Название датчика = № слота + тип датчика + группа
-                val name = "${r.num} $model $group"
+                val name = "${r.num} $typeShort ${r.group.ifBlank { "—" }}"
                 appendLine(
                     "%3d | %-27s | %-9s | %-6s | %s".format(
                         r.num,
