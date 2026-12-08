@@ -1529,7 +1529,7 @@ class MainActivity : AppCompatActivity() {
                 "Записано в слот $num → «${currentTable!!.nameWithoutExtension}»",
                 Toast.LENGTH_SHORT
             ).show()
-            if (autoOn) printAutomated(num, type, serial, hex, label)
+            if (autoOn) printAutomated(num, type, serial, custom)
         } else {
             Toast.makeText(
                 this,
@@ -1550,10 +1550,10 @@ class MainActivity : AppCompatActivity() {
 }
 
 
-    private fun printAutomated(num: Int, type: String, serial: String, hex: String, label: String) {
+    private fun printAutomated(num: Int, type: String, serial: String, custom: String) {
     val doPrint = {
         val size = LabelSettings.size(this)
-        val (texts, qr) = composedLabel(num, type, serial, hex, label)
+        val (texts, qr) = composedLabel(num, type, serial, custom)
         if (texts.isEmpty() && qr == null) {
             Toast.makeText(this, "Состав наклейки пуст — проверьте настройки", Toast.LENGTH_LONG).show()
         } else {
@@ -1585,25 +1585,25 @@ class MainActivity : AppCompatActivity() {
 
     // Сборка состава по порядку 4 строк из настроек
     private fun composedLabel(
-        num: Int, type: String, serial: String, custom: String
-    ): Pair<List<String>, String?> {
-        val textParts = mutableListOf<String>()
-        var qr: String? = null
-        for (p in LabelSettings.parts(this)) when (p) {
-            LabelPart.SLOT -> textParts.add("Слот $num")
-            LabelPart.TYPE -> if (type.isNotBlank()) textParts.add(type)
-            LabelPart.GROUP -> findGroup(num)?.let { textParts.add(it) }
-            LabelPart.PPK -> currentTable?.let { textParts.add(it.nameWithoutExtension) }
-            LabelPart.QR_SERIAL -> if (qr == null) qr = serial
-            LabelPart.QR_HEX -> if (qr == null) {
-                qr = serial.toLongOrNull()?.toString(16)?.uppercase() ?: serial
-            }
-            LabelPart.SERIAL -> textParts.add(serial)
-            LabelPart.CUSTOM -> if (custom.isNotBlank()) textParts.add(custom)
-            null -> {}
-        }
-        return textParts to qr
+    num: Int, type: String, serial: String, custom: String
+): Pair<List<String>, String?> {
+    val textParts = mutableListOf<String>()
+    var qr: String? = null
+    for (p in LabelSettings.parts(this)) when (p) {
+        LabelPart.SLOT -> textParts.add("Слот $num")
+        LabelPart.TYPE -> if (type.isNotBlank()) textParts.add(type)
+        LabelPart.GROUP -> findGroup(num)?.let { textParts.add(it) }
+        LabelPart.PPK -> currentTable?.let { textParts.add(it.nameWithoutExtension) }
+        LabelPart.QR_SERIAL -> if (qr == null) qr = serial
+        // serial теперь уже HEX — преобразование не требуется
+        LabelPart.QR_HEX -> if (qr == null) qr = serial.uppercase()
+        LabelPart.SERIAL -> textParts.add(serial)
+        LabelPart.CUSTOM -> if (custom.isNotBlank()) textParts.add(custom)
+        null -> {}
     }
+    return textParts to qr
+}
+
 
     // Группа УСО: сначала из текущей таблицы-раскладки,
     // потом из файла раскладки рядом (старые таблицы)
