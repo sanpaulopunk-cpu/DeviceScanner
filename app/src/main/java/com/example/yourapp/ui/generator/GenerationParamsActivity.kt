@@ -2,10 +2,9 @@ package com.example.yourapp.ui.generator
 
 import android.content.Intent
 import android.os.Bundle
-import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
-import android.widget.Spinner
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import com.example.devicescanner.R
 import com.example.yourapp.data.models.GenerationParams
@@ -18,29 +17,36 @@ class GenerationParamsActivity : AppCompatActivity() {
 
         val etFloors = findViewById<EditText>(R.id.etFloors)
         val etExclusions = findViewById<EditText>(R.id.etExclusions)
-        val etGroups = findViewById<EditText>(R.id.etGroups)
+        val etFlatsTypical = findViewById<EditText>(R.id.etFlatsTypical)
+        val etFlatsException = findViewById<EditText>(R.id.etFlatsException)
+        val etTypicalGroups = findViewById<EditText>(R.id.etTypicalGroups)
         val etFirstFlat = findViewById<EditText>(R.id.etFirstFlat)
-        val spinner = findViewById<Spinner>(R.id.spinnerZoneDistribution)
-
-        val adapter = ArrayAdapter(
-            this,
-            android.R.layout.simple_spinner_item,
-            listOf("равномерное", "по шаблону")
-        )
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-        spinner.adapter = adapter
 
         findViewById<Button>(R.id.btnNext).setOnClickListener {
-            val params = GenerationParams(
+            val typical = etTypicalGroups.text.toString().toIntOrNull() ?: 0
+            val flats = etFlatsTypical.text.toString().toIntOrNull() ?: 0
+            if (typical <= 0 || flats <= 0) {
+                Toast.makeText(this, "Заполните типовые группы и квартиры на этаже", Toast.LENGTH_LONG).show()
+                return@setOnClickListener
+            }
+            if (typical + flats > 32) {
+                Toast.makeText(
+                    this,
+                    "Типовые группы ($typical) + квартир на этаже ($flats) = ${typical + flats}. Максимум 32",
+                    Toast.LENGTH_LONG
+                ).show()
+                return@setOnClickListener
+            }
+            WizardState.jkName = intent.getStringExtra("JK_NAME") ?: ""
+            WizardState.params = GenerationParams(
                 floors = etFloors.text.toString(),
                 exclusions = etExclusions.text.toString(),
-                groups = etGroups.text.toString().toIntOrNull() ?: 32,
-                firstFlat = etFirstFlat.text.toString().toIntOrNull() ?: 1,
-                zoneDistribution = spinner.selectedItem.toString()
+                flatsPerTypicalFloor = flats,
+                flatsPerExceptionFloors = etFlatsException.text.toString(),
+                typicalGroups = typical,
+                firstFlat = etFirstFlat.text.toString().toIntOrNull() ?: 1
             )
-            val intent = Intent(this, GenerationNamesActivity::class.java)
-            intent.putExtra("GENERATION_PARAMS", params)
-            startActivity(intent)
+            startActivity(Intent(this, GenerationNamesActivity::class.java))
         }
     }
 }
