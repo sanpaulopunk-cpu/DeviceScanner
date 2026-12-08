@@ -1110,6 +1110,12 @@ class MainActivity : AppCompatActivity() {
             val folder = currentFolder
             if (folder != null) showTableList(folder) else showFolderList()
         }
+        
+        buildListContainer()
+        showFolderList()
+        openJkFromIntent()
+        showVersionLabel()
+    }
         private fun showVersionLabel() {
     val root = findViewById<ViewGroup>(android.R.id.content)
     val versionView = TextView(this).apply {
@@ -1132,11 +1138,6 @@ class MainActivity : AppCompatActivity() {
     }
     root.addView(versionView)
 }
-        buildListContainer()
-        showFolderList()
-        openJkFromIntent()
-        showVersionLabel()
-    }
     
 
     // После генерации ППК: открываем список ППК/КС созданного ЖК/Дома
