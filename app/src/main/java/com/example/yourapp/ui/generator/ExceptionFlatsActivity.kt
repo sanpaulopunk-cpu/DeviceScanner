@@ -15,6 +15,7 @@ import com.example.devicescanner.R
 
 // Второй шаг исключений: показывает ТОЛЬКО этажи, добавленные на предыдущем
 // экране, напротив каждого — поле «квартир». Пустое поле = 0.
+// Добавление/удаление этажей — на предыдущем экране, здесь только количества.
 class ExceptionFlatsActivity : AppCompatActivity() {
 
     private class Row(val floor: Int, val etCount: EditText)
@@ -26,10 +27,12 @@ class ExceptionFlatsActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val floors = WizardState.exceptionFloorList
+        val floors: List<Int> = WizardState.exceptionFloorList
         if (floors.isEmpty()) {
             // Исключений нет — сразу к типовым группам
-            startActivity(Intent(this@ExceptionFlatsActivity, TypicalGroupsActivity::class.java))
+            startActivity(
+                Intent(this@ExceptionFlatsActivity, TypicalGroupsActivity::class.java)
+            )
             finish()
             return
         }
