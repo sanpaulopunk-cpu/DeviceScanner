@@ -1631,8 +1631,7 @@ class MainActivity : AppCompatActivity() {
             appendLine(" №  | Название датчика            | Тип       | Группа | Hex")
             appendLine("----+-----------------------------+-----------+--------+-----------------")
             occupied.forEach { r ->
-                val model = DeviceTypes.modelOf(r.serial) ?: "неизв. (${DeviceTypes.codeOf(r.serial) ?: "—"})"
-                val typeShort = DeviceTypes.shortType(r.serial) ?: "—"
+                val typeShort = DeviceTypes.shortType(r.serial) ?: "неизв."
                 val group = r.group.ifBlank { "—" }
                 // Название датчика = № слота + тип датчика + группа
                 val name = "${r.num} $typeShort ${r.group.ifBlank { "—" }}"
