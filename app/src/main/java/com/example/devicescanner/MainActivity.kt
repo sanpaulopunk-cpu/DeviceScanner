@@ -1609,56 +1609,61 @@ class MainActivity : AppCompatActivity() {
 
     // Просмотр содержимого ППК/КС: только занятые слоты,
     // с названием датчика, типом, группой и HEX серийника
-    private fun showTable() {
-        val header = currentTable?.let { "ППК/КС «${it.nameWithoutExtension}»" }
-            ?: "ППК/КС не выбрана"
-        if (rows.isEmpty()) {
-            AlertDialog.Builder(this)
-                .setTitle(header)
-                .setMessage("Пока пусто — отсканируйте устройство")
-                .setPositiveButton("Закрыть", null)
-                .show()
-            return
-        }
-
-        val occupied = rows.filter { it.serial.isNotBlank() }.sortedBy { it.num }
-        if (occupied.isEmpty()) {
-            AlertDialog.Builder(this)
-                .setTitle(header)
-                .setMessage("Запланировано слотов: ${rows.size}\nЗаполнено устройствами: 0")
-                .setPositiveButton("Закрыть", null)
-                .show()
-            return
-        }
-
-        val text = buildString {
-            appendLine(" №  | Название датчика            | Тип       | Группа | Hex")
-            appendLine("----+-----------------------------+-----------+--------+-----------------")
-            occupied.forEach { r ->
-                val typeShort = DeviceTypes.shortType(r.serial) ?: "неизв."
-                val group = r.group.ifBlank { "—" }
-                // Название датчика = № слота + тип датчика + группа
-                val name = "${r.num} $typeShort ${r.group.ifBlank { "—" }}"
-                appendLine(
-                    "%3d | %-27s | %-9s | %-6s | %s".format(
-                        r.num,
-                        name.take(27),
-                        typeShort.take(9),
-                        group.take(6),
-                        DeviceTypes.hexOf(r.serial)
-                    )
-                )
-            }
-            appendLine()
-            appendLine("Заполнено: ${occupied.size} из ${rows.size} слотов")
-        }.trimEnd()
-
+   private fun showTable() {
+    val header = currentTable?.let { "ППК/КС «${it.nameWithoutExtension}»" }
+        ?: "ППК/КС не выбрана"
+    if (rows.isEmpty()) {
         AlertDialog.Builder(this)
             .setTitle(header)
-            .setMessage(text)
+            .setMessage("Пока пусто — отсканируйте устройство")
             .setPositiveButton("Закрыть", null)
             .show()
+        return
     }
+
+    val occupied = rows.filter { it.serial.isNotBlank() }.sortedBy { it.num }
+    if (occupied.isEmpty()) {
+        AlertDialog.Builder(this)
+            .setTitle(header)
+            .setMessage("Запланировано слотов: ${rows.size}\nЗаполнено устройствами: 0")
+            .setPositiveButton("Закрыть", null)
+            .show()
+        return
+    }
+
+
+    val text = buildString {
+        appendLine(" №  | Название датчика            | Тип       | Группа | Hex")
+        appendLine("----+-----------------------------+-----------+--------+-----------------")
+        occupied.forEach { r ->
+            // Замена начинается здесь:
+            // Тип берём из сохранённого значения r.type, а не вычисляем заново
+            val typeShort = r.type.ifBlank { "неизв." }
+            val zone = r.group.ifBlank { "—" }
+            // Формируем имя датчика: номер слота + тип + зона
+            val name = "${r.num} $typeShort $zone"
+            // Замена заканчивается здесь
+            appendLine(
+                "%3d | %-27s | %-9s | %-6s | %s".format(
+                    r.num,
+            name.take(27),
+            typeShort.take(9),
+            zone.take(6),
+            DeviceTypes.hexOf(r.serial)
+        )
+    )
+}
+appendLine()
+appendLine("Заполнено: ${occupied.size} из ${rows.size} слотов")
+}.trimEnd()
+
+
+AlertDialog.Builder(this)
+    .setTitle(header)
+    .setMessage(text)
+    .setPositiveButton("Закрыть", null)
+    .show()
+}
 
     override fun onDestroy() {
         super.onDestroy()
