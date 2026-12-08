@@ -55,11 +55,17 @@ import com.example.devicescanner.data.DeviceTypes
 
 class MainActivity : AppCompatActivity() {
 
-     data class DeviceRow(
-        val num: Int, val type: String, val serial: String, val label: String = "",
-        val floor: String = "", val flat: String = "", val group: String = "",
-        val isLayout: Boolean = false
-    )
+    data class DeviceRow(
+    val num: Int,
+    val type: String,
+    val serial: String,   // теперь здесь 16-значный серийник
+    val hex: String = "", // радио-ID с сайта — для привязки ППК
+    val label: String = "",
+    val floor: String = "",
+    val flat: String = "",
+    val group: String = "",
+    val isLayout: Boolean = false
+)
 
     companion object {
         const val MAX_FOLDERS = 10
@@ -1317,16 +1323,17 @@ class MainActivity : AppCompatActivity() {
 
     private fun onCodeScanned(value: String) {
     val raw = value.trim()
-    // Из QR-ссылки devices.rubetek.com/sn/110129… берём сам серийник
+    // Серийник: из URL devices.rubetek.com/sn/110129… или как есть
     val sn = if (raw.startsWith("http")) raw.substringAfterLast("/").trim() else raw
-
     val localType = DeviceTypes.identify(sn)
-    resultText.text = if (localType != null)
-        "Тип: $localType (локально)\nПолучаю HEX с сайта…"
-    else
-        "Тип не опознан локально.\nЗагрузка данных с сайта…"
-
-    loadPage(raw, localType)
+    if (localType != null) {
+        resultText.text = "Тип: $localType (локально)\nПолучаю HEX с сайта..."
+        val url = if (raw.startsWith("http")) raw else "https://devices.rubetek.com/sn/$sn"
+        loadPage(url, localType, sn)
+    } else {
+        resultText.text = "Тип не опознан локально.\nЗагрузка данных с сайта..."
+        loadPage(raw)
+    }
 }
     // Ручной ввод серийного номера (последние 16 символов)
     private fun showManualInputDialog() {
@@ -1360,60 +1367,57 @@ class MainActivity : AppCompatActivity() {
     }
 
     // Скачивание и разбор страницы — выполняется в фоновом потоке
-    private fun loadPage(url: String) {
-        if (!url.startsWith("http")) {
-            resultText.text = url
-            resumeScanning()
-            return
-        }
-        analyzerExecutor.execute {
-            try {
-                val response = http.newCall(
-                    Request.Builder().url(url).build()
-                ).execute()
-                val html = response.body?.string().orEmpty()
-                response.close()
-
-                val doc = Jsoup.parse(html, url)
-
-                val deviceType = doc.selectFirst("h6.text-light-gray")?.text().orEmpty()
-
-                val hexPattern = "HEX:\\s*([a-fA-F0-9]+)".toRegex()
-                val match = hexPattern.find(doc.text())
-                val serial = match?.groupValues?.get(1).orEmpty()
-
-                runOnUiThread {
-    // Ваш существующий код для извлечения HEX оставляем без изменений
-    val hex = "HEX:\\s*([a-fA-F0-9]+)".toRegex()
-        .find(doc.text())?.groupValues?.get(1).orEmpty()
-
-
-    // Определяем тип: сначала локальный словарь, затем сайт, затем «неизв.»
-    val type = localType
-        ?: doc.selectFirst("h6.text-light-gray")?.text()?.takeIf { it.isNotBlank() }
-        ?: "неизв."
-
-    if (hex.isNotEmpty()) {
-        askRowNumber(type, hex)
-    } else {
+    private fun loadPage(url: String, localType: String? = null, sn: String? = null) {
+    if (!url.startsWith("http")) {
+        resultText.text = url
         resumeScanning()
+        return
     }
-}
-
-                    if (deviceType.isNotEmpty() && serial.isNotEmpty()) {
-                        askRowNumber(deviceType, serial)
+    analyzerExecutor.execute {
+        try {
+            val response = http.newCall(Request.Builder().url(url).build()).execute()
+            val html = response.body?.string().orEmpty()
+            response.close()
+            val doc = Jsoup.parse(html, url)
+            val hex = "HEX:\\s*([a-fA-F0-9]+)".toRegex()
+                .find(doc.text())?.groupValues?.get(1).orEmpty()
+            runOnUiThread {
+                if (localType != null && sn != null) {
+                    // Тип уже знаем локально — с сайта берём только HEX
+                    if (hex.isNotEmpty()) {
+                        askRowNumber(localType, sn, hex)
+                    } else {
+                        Toast.makeText(this, "HEX не найден на странице", Toast.LENGTH_LONG).show()
+                        askRowNumber(localType, sn, "")
+                    }
+                } else {
+                    val siteType = doc.selectFirst("h6.text-light-gray")?.text().orEmpty()
+                    resultText.text = buildString {
+                        append("Тип устройства: ${siteType.ifEmpty { "не найден" }}")
+                        appendLine()
+                        append("HEX: ${hex.ifEmpty { "не найден" }}")
+                    }
+                    if (siteType.isNotEmpty() && hex.isNotEmpty()) {
+                        askRowNumber(siteType, hex, hex)
                     } else {
                         resumeScanning()
                     }
                 }
-            } catch (e: Exception) {
-                runOnUiThread {
+            }
+        } catch (e: Exception) {
+            runOnUiThread {
+                if (localType != null && sn != null) {
+                    // Сети нет, но тип опознан локально — записываем без HEX
+                    Toast.makeText(this, "Нет сети: HEX не получен, УСО записано без него", Toast.LENGTH_LONG).show()
+                    askRowNumber(localType, sn, "")
+                } else {
                     resultText.text = "Ошибка загрузки страницы: ${e.message ?: "нет соединения"}"
                     resumeScanning()
                 }
             }
         }
     }
+}
 
     // Выбор порядкового номера строки: 1..250, с возможностью замены
     private fun askRowNumber(type: String, serial: String) {
@@ -1491,45 +1495,60 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
 
-    private fun addNewDevice(num: Int, type: String, serial: String) {
-        val autoOn = LabelSettings.autoMode(this) != "never" && NiimbotPrinter.get().connected
-        val customNeeded = autoOn && LabelSettings.parts(this).contains(LabelPart.CUSTOM)
+    private fun addNewDevice(num: Int, type: String, serial: String, hex: String, label: String) {
+    val autoOn = LabelSettings.autoMode(this) != "never" && NiimbotPrinter.get().connected
+    val customNeeded = autoOn && LabelSettings.parts(this).contains(LabelPart.CUSTOM)
 
-        fun finish(custom: String) {
-            val planned = rows.find {
-                it.num == num && it.isLayout && it.serial.isBlank()
-            }
-            if (planned != null) {
-                val idx = rows.indexOf(planned)
-                rows[idx] = planned.copy(type = type, serial = serial, label = custom)
-            } else {
-                rows.add(DeviceRow(num, type, serial, custom))
-            }
-            rows.sortBy { it.num }
-            if (currentTable != null) {
-                saveCurrent()
-                Toast.makeText(
-                    this,
-                    "Записано в слот $num → «${currentTable!!.nameWithoutExtension}»",
-                    Toast.LENGTH_SHORT
-                ).show()
-                if (autoOn) printAutomated(num, type, serial, custom)
-            } else {
-                Toast.makeText(
-                    this,
-                    "Записано в слот $num. Выберите ППК/КС",
-                    Toast.LENGTH_LONG
-                ).show()
-                showFolderList()
-            }
+    fun finish() {
+        val planned = rows.find {
+            it.num == num && it.isLayout && it.serial.isBlank()
         }
-
-        if (customNeeded) {
-            askName("Подпись на наклейке", "Ваша надпись (напр. ВТН)") { finish(it) }
+        if (planned != null) {
+            val idx = rows.indexOf(planned)
+            rows[idx] = planned.copy(
+                type = type,
+                serial = serial,
+                hex = hex,
+                label = label
+            )
         } else {
-            finish("")
+            rows.add(DeviceRow(
+                num = num,
+                type = type,
+                serial = serial,
+                hex = hex,
+                label = label
+            ))
+        }
+        rows.sortBy { it.num }
+
+        if (currentTable != null) {
+            saveCurrent()
+            Toast.makeText(
+                this,
+                "Записано в слот $num → «${currentTable!!.nameWithoutExtension}»",
+                Toast.LENGTH_SHORT
+            ).show()
+            if (autoOn) printAutomated(num, type, serial, hex, label)
+        } else {
+            Toast.makeText(
+                this,
+                "Записано в слот $num. Выберите ППК/КС",
+                Toast.LENGTH_LONG
+            ).show()
+            showFolderList()
         }
     }
+
+    if (customNeeded) {
+        askName("Подпись на наклейке", "Ваша надпись (напр. ВТН)") { customLabel ->
+            finish()
+        }
+    } else {
+        finish()
+    }
+}
+
 
     private fun printAutomated(num: Int, type: String, serial: String, custom: String) {
         val doPrint = {
