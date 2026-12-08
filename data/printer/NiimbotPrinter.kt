@@ -1,7 +1,12 @@
 package com.example.devicescanner.data.printer
 
 import android.annotation.SuppressLint
-import android.bluetooth.*
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothGatt
+import android.bluetooth.BluetoothGattCallback
+import android.bluetooth.BluetoothGattCharacteristic
+import android.bluetooth.BluetoothGattDescriptor
+import android.bluetooth.BluetoothProfile
 import android.content.Context
 import android.graphics.Bitmap
 import android.os.Handler
@@ -11,12 +16,12 @@ import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicReference
 
-// BLE-драйвер Niimbot. Протокол по вики niim.blue и реверс-инжинирингу сообщества:
+// BLE-драйвер Niimbot. Протокол по вики niim.blue:
 // кадр 55 55 | cmd | len | data | XOR-контрольная сумма | aa aa
 class NiimbotPrinter private constructor() {
 
     companion object {
-        // UUIDs официального BLE-сервиса Niimbot
+        // UUID официального BLE-сервиса Niimbot
         private val SERVICE_UUID = UUID.fromString("e7810a71-73ae-499d-8c15-faa9aef0c3f2")
         private val CHAR_UUID = UUID.fromString("bef8d6c9-9c21-4c9e-b632-bd58c1009f9f")
 
@@ -101,6 +106,8 @@ class NiimbotPrinter private constructor() {
                 handler.post { listener?.onDisconnected("GATT: ошибка сервисов") }
                 return
             }
+            // Сначала пробуем официальные UUID Niimbot,
+            // иначе ищем любую характеристику NOTIFY + WRITE_NO_RESPONSE
             var ch = g.getService(SERVICE_UUID)?.getCharacteristic(CHAR_UUID)
             if (ch == null) {
                 outer@ for (svc in g.services) {
@@ -126,7 +133,6 @@ class NiimbotPrinter private constructor() {
             handler.post { listener?.onConnected(deviceName) }
         }
 
-        @Suppress("DEPRECATION")
         override fun onCharacteristicChanged(
             g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray
         ) {
@@ -165,7 +171,7 @@ class NiimbotPrinter private constructor() {
     }
 
     private fun onFrame(cmd: Int, data: ByteArray) {
-        if (cmd == 0xD3) return // незатребованный прогресс строки — только в лог, не трогаем
+        if (cmd == 0xD3) return // незатребованный прогресс строки — игнорируем
         lastResponse.set(Pair(cmd, data))
     }
 
@@ -240,7 +246,7 @@ class NiimbotPrinter private constructor() {
                 if (w > 384) throw IllegalStateException("ширина этикетки превышает печатающую головку")
                 val mono = LabelRenderer.toMonochrome(bmp)
 
-                // 1. RFID рулона — опционально
+                // 1. RFID рулона — опционально, печатаем и без него
                 try {
                     transceive(CMD_GET_RFID, byteArrayOf(0x01), intArrayOf(0x1B), 1500)
                 } catch (e: Exception) { /* без RFID печатаем дальше */ }
@@ -267,7 +273,7 @@ class NiimbotPrinter private constructor() {
                 encodeAndSend(mono, w, h)
                 // 9. PageEnd
                 transceive(CMD_PAGE_END, byteArrayOf(0x01), intArrayOf(0xE4), 3000)
-                // 10. Опрос: печатано ли — только счётчик страниц, не прогресс
+                // 10. Ждём подтверждение по счётчику напечатанных страниц
                 val deadline = System.currentTimeMillis() + 30_000
                 var done = false
                 while (System.currentTimeMillis() < deadline) {
@@ -296,6 +302,7 @@ class NiimbotPrinter private constructor() {
             for (x in 0 until w) bits[x] = mono[r * w + x]
             val black = bits.count { it }
             if (black == 0) {
+                // Пустые строки посылаем командой пропуска с счётчиком
                 var cnt = 1
                 while (r + cnt < h && cnt < 255) {
                     var any = false
@@ -308,6 +315,7 @@ class NiimbotPrinter private constructor() {
                 )))
                 r += cnt
             } else if (black <= 5) {
+                // Мало чёрных точек — индексированные координаты
                 val d = ByteArrayOutputStream()
                 d.write((r shr 8) and 0xFF); d.write(r and 0xFF)
                 val (c1, c2, c3) = popcounts(bits, w)
@@ -319,6 +327,7 @@ class NiimbotPrinter private constructor() {
                 writeBytes(frame(CMD_ROW_INDEXED, d.toByteArray()))
                 r++
             } else {
+                // Обычная растровая строка
                 val d = ByteArrayOutputStream()
                 d.write((r shr 8) and 0xFF); d.write(r and 0xFF)
                 val (c1, c2, c3) = popcounts(bits, w)
