@@ -18,7 +18,6 @@ class GenerationParamsActivity : AppCompatActivity() {
         val etFloors = findViewById<EditText>(R.id.etFloors)
         val etExclusions = findViewById<EditText>(R.id.etExclusions)
         val etFlatsTypical = findViewById<EditText>(R.id.etFlatsTypical)
-        val etFlatsException = findViewById<EditText>(R.id.etFlatsException)
         val etTypicalGroups = findViewById<EditText>(R.id.etTypicalGroups)
         val etFirstFlat = findViewById<EditText>(R.id.etFirstFlat)
 
@@ -37,16 +36,39 @@ class GenerationParamsActivity : AppCompatActivity() {
                 ).show()
                 return@setOnClickListener
             }
+
             WizardState.jkName = intent.getStringExtra("JK_NAME") ?: ""
             WizardState.params = GenerationParams(
                 floors = etFloors.text.toString(),
                 exclusions = etExclusions.text.toString(),
                 flatsPerTypicalFloor = flats,
-                flatsPerExceptionFloors = etFlatsException.text.toString(),
+                flatsPerExceptionFloors = "",
                 typicalGroups = typical,
                 firstFlat = etFirstFlat.text.toString().toIntOrNull() ?: 1
             )
-            startActivity(Intent(this, ExceptionFlatsActivity::class.java))
+
+            // Список этажей-исключений для второго окна:
+            // количества вводятся в ExceptionFlatsActivity, не здесь
+            WizardState.exceptionFloorList.clear()
+            WizardState.exceptionFloorList.addAll(parseFloors(etExclusions.text.toString()))
+
+            startActivity(Intent(this@GenerationParamsActivity, ExceptionFlatsActivity::class.java))
         }
+    }
+
+    // Разбор строки этажей: "3, 7, 10-12" → [3, 7, 10, 11, 12]
+    private fun parseFloors(raw: String): List<Int> {
+        val result = mutableListOf<Int>()
+        raw.split(",", ";", " ").map { it.trim() }.filter { it.isNotEmpty() }.forEach { token ->
+            val range = token.split("-")
+            if (range.size == 2) {
+                val a = range[0].trim().toIntOrNull()
+                val b = range[1].trim().toIntOrNull()
+                if (a != null && b != null) for (f in a..b) result.add(f)
+            } else {
+                token.toIntOrNull()?.let { result.add(it) }
+            }
+        }
+        return result.distinct().sorted()
     }
 }
