@@ -1472,61 +1472,58 @@ class MainActivity : AppCompatActivity() {
             .create()
 
         dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val num = input.text.toString().toIntOrNull()
-                when {
-                    num == null || num < 1 || num > 250 -> {
-                        Toast.makeText(this, "Номер должен быть от 1 до 250", Toast.LENGTH_SHORT).show()
-                    }
-                    rows.any { it.serial == hex } -> {
-                        val existingRow = rows.first { it.serial == hex }
-                        Toast.makeText(
-                            this,
-                            "Устройство уже в таблице (строка ${existingRow.num})",
-                            Toast.LENGTH_LONG
-                        ).show()
-                        dialog.dismiss()
-                    }
-                    else -> {
-                        val existingDevice = rows.find { it.num == num }
-                        val planned = existingDevice != null &&
-                                existingDevice.isLayout && existingDevice.serial.isBlank()
-                        if (existingDevice != null && !planned) {
-                            AlertDialog.Builder(this)
-                                .setTitle("Строка занята")
-                                .setMessage(
-                                    "Строка $num уже занята:\n" +
-                                            "Тип: ${existingDevice.type}\n" +
-                                            "HEX: ${existingDevice.serial}\n\n" +
-                                            "Заменить на новое устройство?"
-                                )
-                                .setPositiveButton("Заменить") { _, _ ->
-                                    rows.remove(existingDevice)
-                                    addNewDevice(num, type, hex)  // теперь `custom` не обязателен
-                                    dialog.dismiss()
-                                }
-                                .setNegativeButton("Оставить") { _, _ -> dialog.dismiss() }
-                                .setNeutralButton("Отмена", null)
-                                .show()
-                        } else {
-                            addNewDevice(num, type, hex)  // теперь `custom` не обязателен
-                            dialog.dismiss()
-                        }
-                    }
-                }
-            }
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val num = input.text.toString().toIntOrNull()
+            when {
+                num == null || num < 1 || num > 250 -> {
+                    Toast.makeText(this, "Номер должен быть от 1 до 250", Toast.LENGTH_SHORT).show()
         }
-
-        dialog.setOnDismissListener { resumeScanning() }
-        dialog.show()
+            rows.any { it.serial == hex } -> {
+                val existingRow = rows.first { it.serial == hex }
+                Toast.makeText(
+                    this,
+            "Устройство уже в таблице (строка ${existingRow.num})",
+            Toast.LENGTH_LONG
+        ).show()
+        dialog.dismiss()
     }
+    else -> {
+        val existingDevice = rows.find { it.num == num }
+        val planned = existingDevice != null &&
+                existingDevice.isLayout && existingDevice.serial.isBlank()
+        if (existingDevice != null && !planned) {
+            AlertDialog.Builder(this)
+                .setTitle("Строка занята")
+                .setMessage(
+                    "Строка $num уже занята:\n" +
+                "Тип: ${existingDevice.type}\n" +
+                "HEX: ${existingDevice.serial}\n\n" +
+                "Заменить на новое устройство?"
+            )
+            .setPositiveButton("Заменить") { _, _ ->
+                rows.remove(existingDevice)
+                addNewDevice(num, type, hex)  // ← исправленный вызов
+                dialog.dismiss()
+            }
+            .setNegativeButton("Оставить") { _, _ -> dialog.dismiss() }
+            .setNeutralButton("Отмена", null)
+            .show()
+        } else {
+            addNewDevice(num, type, hex)  // ← исправленный вызов
+            dialog.dismiss()
+        }
+    }
+}
+}
+
+dialog.setOnDismissListener { resumeScanning() }
+dialog.show()
+}
 
     // serial здесь — HEX устройства (радио-ID)
 private fun addNewDevice(num: Int, type: String, serial: String, custom: String = "") {
-    // остальной код без изменений
     val autoOn = LabelSettings.autoMode(this) != "never" && NiimbotPrinter.get().connected
     val customNeeded = autoOn && LabelSettings.parts(this).contains(LabelPart.CUSTOM)
-
 
     fun finish(customLabel: String) {
         val planned = rows.find {
