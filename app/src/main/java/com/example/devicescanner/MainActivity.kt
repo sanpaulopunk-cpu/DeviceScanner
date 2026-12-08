@@ -1110,9 +1110,33 @@ class MainActivity : AppCompatActivity() {
             if (folder != null) showTableList(folder) else showFolderList()
         }
         buildListContainer()
+        private fun showVersionLabel() {
+    val root = findViewById<ViewGroup>(android.R.id.content)
+    val versionView = TextView(this).apply {
+        text = "v${BuildConfig.VERSION_NAME}"
+        setTextColor(Color.WHITE)
+        textSize = 12f
+        setPadding(px(8), px(4), px(8), px(4))
+        // Полупрозрачная плашка, чтобы читалась и на светлой камере, и на тёмном фоне
+        background = GradientDrawable().apply {
+            setColor(Color.argb(90, 0, 0, 0))
+            cornerRadius = px(8).toFloat()
+        }
+        layoutParams = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT
+        ).apply {
+            gravity = android.view.Gravity.TOP or android.view.Gravity.END
+            setMargins(0, px(8), px(8), 0)
+        }
+    }
+    root.addView(versionView)
+}
         showFolderList()
         openJkFromIntent()
+        showVersionLabel()
     }
+    
 
     // После генерации ППК: открываем список ППК/КС созданного ЖК/Дома
     private fun openJkFromIntent() {
