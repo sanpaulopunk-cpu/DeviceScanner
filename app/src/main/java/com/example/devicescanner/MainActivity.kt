@@ -964,7 +964,7 @@ class MainActivity : AppCompatActivity() {
             }
         )
         listContent.addView(
-            listItemButton("+++ Мастер генерации ППК") {
+            listItemButton("+++ Мастер генерации ППК/КС") {
                 val intent = Intent(this, GenerationParamsActivity::class.java)
                 intent.putExtra("JK_NAME", folder.name)
                 startActivity(intent)
