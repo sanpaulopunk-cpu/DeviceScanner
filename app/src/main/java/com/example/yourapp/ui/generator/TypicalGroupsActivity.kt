@@ -56,31 +56,30 @@ class TypicalGroupsActivity : AppCompatActivity() {
     }
 
     // Последовательные диалоги: для каждой типовой группы вводим слоты датчиков
+    // Последовательно показываем пикер для каждой типовой группы.
+    // Занятые слоты (другие группы) тёмно-серые и некликабельные —
+    // пересечения физически невозможны
     private fun askSlotsForGroups(index: Int, total: Int) {
         if (index >= total) {
             startActivity(Intent(this, UniqueGroupsActivity::class.java))
             return
         }
-        val input = EditText(this).apply {
-            hint = "Слоты через запятую, например 3,7,12"
-            setSingleLine(true)
-        }
+        val occupied = WizardState.typicalSlots
+            .filterKeys { it != index + 1 }
+            .values.flatten()
+            .toSet()
+        // Если группа уже сохранялась — возвращаем её выбор для правки
+        val current = WizardState.typicalSlots[index + 1]
+            ?.toMutableSet() ?: mutableSetOf()
+
+        val picker = SlotPicker.build(this, occupied, current)
         AlertDialog.Builder(this)
-            .setTitle("Группа ${index + 1}: ${WizardState.typicalNames[index]}")
-            .setMessage("Введите номера слотов УСО, входящих в группу:")
-            .setView(input)
+            .setTitle("Группа ${index + 1}: ${WizardState.typicalNames[index]} — назначение слотов")
+            .setView(picker)
             .setPositiveButton("Сохранить") { _, _ ->
-                val slots = input.text.toString().split(",")
-                    .mapNotNull { it.trim().toIntOrNull() }
-                    .filter { it in 1..250 }
-                    .toSet()
-                WizardState.typicalSlots[index + 1] = slots
+                WizardState.typicalSlots[index + 1] = current.toSet()
                 askSlotsForGroups(index + 1, total)
             }
-            .setNegativeButton("Пропустить") { _, _ ->
-                WizardState.typicalSlots[index + 1] = emptySet()
-                askSlotsForGroups(index + 1, total)
-            }
+            .setNegativeButton("Отмена", null)
             .show()
     }
-}
