@@ -1,7 +1,8 @@
-app/src/main/java/com/example/yourapp/ui/generator/GenerationNamesActivity.ktclass GenerationNamesActivity : AppCompatActivity() {
+class GenerationNamesActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityGenerationNamesBinding
     private lateinit var adapter: PPCAdapter
+    private val viewModel: GenerationViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -11,11 +12,10 @@ app/src/main/java/com/example/yourapp/ui/generator/GenerationNamesActivity.ktcla
         // Получаем параметры с предыдущего экрана
         val params = intent.getSerializableExtra("GENERATION_PARAMS") as GenerationParams
 
-        // Инициализируем таблицу ППК
+        // Инициализируем таблицу ППК (как раньше)
         adapter = PPCAdapter()
         binding.rvPPCs.layoutManager = LinearLayoutManager(this)
         binding.rvPPCs.adapter = adapter
-        // Добавляем 5 пустых ППК для начала
         val ppcList = mutableListOf<PPC>()
         for (i in 1..5) {
             ppcList.add(PPC(id = "PPC_$i", name = ""))
@@ -26,13 +26,17 @@ app/src/main/java/com/example/yourapp/ui/generator/GenerationNamesActivity.ktcla
         binding.btnGenerate.setOnClickListener {
             val zoneTemplate = binding.etZoneTemplate.text.toString()
             val ppcNames = adapter.currentList.map { it.name }
-            // Вызываем генератор
-            val result = SectionGenerator.generate(params, zoneTemplate, ppcNames)
-            // Сохраняем результат в ViewModel
-            // TODO: реализация ViewModel
-            // Переходим к таблице слотов
-            val intent = Intent(this, SlotTableActivity::class.java)
-            startActivity(intent)
-        }
+            // Запускаем генерацию через ViewModel
+            viewModel.startGeneration(params, zoneTemplate, ppcNames)
+            // Наблюдаем за результатом
+            lifecycleScope.launch {
+                viewModel.generatedSection.collect { section ->
+                    if (section != null) {
+                        // Переходим к таблице слотов с результатом
+                        val intent = Intent(this@GenerationNamesActivity, SlotTableActivity::class.java)
+        intent.putExtra("SECTION_DATA", section as Serializable)
+        startActivity(intent)
     }
+}
+}
 }
