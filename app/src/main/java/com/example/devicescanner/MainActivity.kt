@@ -1,6 +1,7 @@
 package com.example.devicescanner
 
 import android.Manifest
+import com.example.yourapp.ui.generator.GenerationParamsActivity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
