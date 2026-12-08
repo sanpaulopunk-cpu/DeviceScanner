@@ -45,10 +45,16 @@ import java.util.zip.ZipOutputStream
 import java.util.zip.ZipInputStream
 import org.json.JSONArray
 import org.json.JSONObject
+import com.example.devicescanner.ui.printer.PrinterActivity
+import com.example.devicescanner.data.printer.LabelPart
+import com.example.devicescanner.data.printer.LabelRenderer
+import com.example.devicescanner.data.printer.LabelSettings
+import com.example.devicescanner.data.printer.LabelSize
+import com.example.devicescanner.data.printer.NiimbotPrinter
 
 class MainActivity : AppCompatActivity() {
 
-    data class DeviceRow(val num: Int, val type: String, val serial: String)
+     data class DeviceRow(val num: Int, val type: String, val serial: String, val label: String = "")
 
     companion object {
         const val MAX_FOLDERS = 10
@@ -84,6 +90,7 @@ class MainActivity : AppCompatActivity() {
     private var pendingScan = false
 
     private val analyzerExecutor = Executors.newSingleThreadExecutor()
+    private val printExecutor = Executors.newSingleThreadExecutor()
     private val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
@@ -195,7 +202,10 @@ class MainActivity : AppCompatActivity() {
         try {
             file.writeText(
                 rows.sortedBy { it.num }
-                    .joinToString("\n") { "${it.num};${it.type};${it.serial}" }
+                    .joinToString("\n") { r ->
+                        if (r.label.isBlank()) "${r.num};${r.type};${r.serial}"
+                        else "${r.num};${r.type};${r.serial};${r.label}"
+                    }
             )
         } catch (e: Exception) {
             Toast.makeText(this, "Ошибка сохранения: ${e.message}", Toast.LENGTH_LONG).show()
@@ -204,6 +214,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun loadTable(file: File) {
         rows.clear()
+        rows.add(DeviceRow(num, type, serial, parts.getOrNull(3)?.trim() ?: ""))
         try {
             file.readLines().forEach { line ->
                 val parts = line.split(";")
@@ -889,6 +900,9 @@ class MainActivity : AppCompatActivity() {
             listScroll.visibility = View.VISIBLE
             return
         }
+        listContent.addView(listItemButton("🖨 Принтер") {
+            startActivity(Intent(this, PrinterActivity::class.java))
+        })
 
         listContent.addView(
             sectionHeader("ЖК/Дом «${folder.name}»: ППК/КС ${tables.size} из $MAX_TABLES")
@@ -1415,25 +1429,112 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
 
-    private fun addNewDevice(num: Int, type: String, serial: String) {
-        rows.add(DeviceRow(num, type, serial))
-        rows.sortBy { it.num }
-        if (currentTable != null) {
-            saveCurrent()
-            Toast.makeText(
-                this,
-                "Записано в слот $num → «${currentTable!!.nameWithoutExtension}»",
-                Toast.LENGTH_SHORT
-            ).show()
+        private fun addNewDevice(num: Int, type: String, serial: String) {
+        val autoOn = LabelSettings.autoMode(this) != "never" && NiimbotPrinter.get().connected
+        val customNeeded = autoOn && LabelSettings.parts(this).contains(LabelPart.CUSTOM)
+
+        fun finish(custom: String) {
+            rows.add(DeviceRow(num, type, serial, custom))
+            rows.sortBy { it.num }
+            if (currentTable != null) {
+                saveCurrent()
+                Toast.makeText(
+                    this,
+                    "Записано в слот $num → «${currentTable!!.nameWithoutExtension}»",
+                    Toast.LENGTH_SHORT
+                ).show()
+                if (autoOn) printAutomated(num, type, serial, custom)
+            } else {
+                Toast.makeText(
+                    this,
+                    "Записано в слот $num. Выберите ППК/КС",
+                    Toast.LENGTH_LONG
+                ).show()
+                showFolderList()
+            }
+        }
+
+        if (customNeeded) {
+            askName("Подпись на наклейке", "Ваша надпись (напр. ВТН)") { finish(it) }
         } else {
-            Toast.makeText(
-                this,
-                "Записано в слот $num. Выберите ППК/КС",
-                Toast.LENGTH_LONG
-            ).show()
-            showFolderList()
+            finish("")
         }
     }
+
+    private fun printAutomated(num: Int, type: String, serial: String, custom: String) {
+        val doPrint = {
+            val size = LabelSettings.size(this)
+            val (texts, qr) = composedLabel(num, type, serial, custom)
+            if (texts.isEmpty() && qr == null) {
+                Toast.makeText(this, "Состав наклейки пуст — проверьте настройки", Toast.LENGTH_LONG).show()
+            } else {
+                val bmp = LabelRenderer.render(size, texts, qr)
+                printExecutor.execute {
+                    NiimbotPrinter.get().printBitmap(bmp, 1, LabelSettings.density(this)) { err ->
+                        runOnUiThread {
+                            Toast.makeText(
+                                this,
+                                if (err != null) "Печать: $err" else "Наклейка напечатана",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                }
+            }
+        }
+        if (LabelSettings.autoMode(this) == "always") {
+            doPrint()
+        } else {
+            AlertDialog.Builder(this)
+                .setTitle("Печать наклейки")
+                .setMessage("Напечатать этикетку для слота $num?")
+                .setPositiveButton("Печатать") { _, _ -> doPrint() }
+                .setNegativeButton("Нет", null)
+                .show()
+        }
+    }
+
+    // Сборка состава по порядку 4 строк из настроек
+    private fun composedLabel(
+        num: Int, type: String, serial: String, custom: String
+    ): Pair<List<String>, String?> {
+        val textParts = mutableListOf<String>()
+        var qr: String? = null
+        for (p in LabelSettings.parts(this)) when (p) {
+            LabelPart.SLOT -> textParts.add("Слот $num")
+            LabelPart.TYPE -> if (type.isNotBlank()) textParts.add(type)
+            LabelPart.GROUP -> findGroup(num)?.let { textParts.add(it) }
+            LabelPart.PPK -> currentTable?.let { textParts.add(it.nameWithoutExtension) }
+            LabelPart.QR_SERIAL -> if (qr == null) qr = serial
+            LabelPart.QR_HEX -> if (qr == null) {
+                qr = serial.toLongOrNull()?.toString(16)?.uppercase() ?: serial
+            }
+            LabelPart.SERIAL -> textParts.add(serial)
+            LabelPart.CUSTOM -> if (custom.isNotBlank()) textParts.add(custom)
+            null -> {}
+        }
+        return textParts to qr
+    }
+
+    // Группа УСО из файла раскладки (если он есть рядом с таблицей)
+    private fun findGroup(slot: Int): String? {
+        val table = currentTable ?: return null
+        val folder = table.parentFile ?: return null
+        val base = table.nameWithoutExtension
+        val candidates = listOf("$base.layout.csv", "${base}_layout.csv", "$base-раскладка.csv")
+        for (c in candidates) {
+            val f = File(folder, c)
+            if (!f.exists()) continue
+            try {
+                f.readLines().forEach { line ->
+                    val p = line.split(";")
+                    if (p.size >= 4 && p[0].trim().toIntOrNull() == slot) return p[3].trim()
+                }
+            } catch (e: Exception) {}
+        }
+        return null
+    }
+
 
     private fun showTable() {
         val header = currentTable?.let { "ППК/КС «${it.nameWithoutExtension}»" }
