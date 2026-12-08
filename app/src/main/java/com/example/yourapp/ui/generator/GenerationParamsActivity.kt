@@ -49,9 +49,8 @@ class GenerationParamsActivity : AppCompatActivity() {
 
             // Список этажей-исключений для второго окна:
             // количества вводятся в ExceptionFlatsActivity, не здесь
-            WizardState.exceptionFloorList.clear()
+           WizardState.exceptionFloorList.clear()
             WizardState.exceptionFloorList.addAll(parseFloors(etExclusions.text.toString()))
-
             startActivity(Intent(this@GenerationParamsActivity, ExceptionFlatsActivity::class.java))
         }
     }
