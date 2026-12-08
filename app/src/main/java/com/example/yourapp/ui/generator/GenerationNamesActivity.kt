@@ -18,6 +18,8 @@ object WizardState {
     var typicalSlots: MutableMap<Int, Set<Int>> = mutableMapOf()
     var uniqueSuffix: String = "кв"
     var uniqueSlots: MutableMap<Int, Set<Int>> = mutableMapOf()
+    // Квартиры на этажах-исключениях: ключ = этаж, значение = количество квартир
+    var exceptionFlats: MutableMap<Int, Int> = mutableMapOf()
 }
 
 class GenerationNamesActivity : AppCompatActivity() {
