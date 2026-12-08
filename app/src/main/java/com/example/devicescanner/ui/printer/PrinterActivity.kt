@@ -284,9 +284,10 @@ class PrinterActivity : AppCompatActivity(), NiimbotPrinter.Listener {
         box.addView(TextView(this).apply { text = "Размер этикетки" })
         val sizeGroup = RadioGroup(this)
         val current = LabelSettings.size(this)
-        val sizeBtns = LabelSize.values().associateWith { rb ->
-            RadioButton(this).apply { text = it.shortName; isChecked = it == current }
+        val sizeBtns = LabelSize.values().associateWith { s ->
+            RadioButton(this).apply { text = s.shortName; isChecked = s == current }
         }
+
         sizeBtns.forEach { (_, rb) -> sizeGroup.addView(rb) }
         box.addView(sizeGroup)
 
