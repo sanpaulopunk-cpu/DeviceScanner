@@ -3,7 +3,6 @@ package com.example.yourapp.ui.generator
 import android.content.Intent
 import android.os.Bundle
 import android.widget.Button
-import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
@@ -55,7 +54,6 @@ class TypicalGroupsActivity : AppCompatActivity() {
         }
     }
 
-    // Последовательные диалоги: для каждой типовой группы вводим слоты датчиков
     // Последовательно показываем пикер для каждой типовой группы.
     // Занятые слоты (другие группы) тёмно-серые и некликабельные —
     // пересечения физически невозможны
@@ -83,3 +81,4 @@ class TypicalGroupsActivity : AppCompatActivity() {
             .setNegativeButton("Отмена", null)
             .show()
     }
+}
