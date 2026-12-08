@@ -4,85 +4,91 @@
     android:layout_height="match_parent"
     android:padding="16dp">
 
-
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical">
 
-        <!-- Этажи -->
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Этажи"
-            android:textSize="16sp"
+            android:text="Этажи (диапазон)"
             android:textStyle="bold" />
+
         <EditText
             android:id="@+id/etFloors"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:hint="1-25" />
 
-        <!-- Исключения -->
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Исключения (номера этажей)"
-            android:textSize="16sp"
+            android:text="Исключения (этажи через запятую)"
             android:textStyle="bold" />
+
         <EditText
             android:id="@+id/etExclusions"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:hint="2,13" />
 
-        <!-- Группы -->
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Группы (≤32)"
-            android:textSize="16sp"
+            android:text="Квартир на типовом этаже"
             android:textStyle="bold" />
+
         <EditText
-            android:id="@+id/etGroups"
+            android:id="@+id/etFlatsTypical"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:inputType="number"
-            android:hint="32" />
+            android:hint="16" />
 
-        <!-- Первая квартира -->
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Первая квартира"
-            android:textSize="16sp"
+            android:text="Квартир на этажах-исключениях (этаж:количество)"
             android:textStyle="bold" />
+
+        <EditText
+            android:id="@+id/etFlatsException"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="2:15,13:3" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Типовые группы"
+            android:textStyle="bold" />
+
+        <EditText
+            android:id="@+id/etTypicalGroups"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:inputType="number"
+            android:hint="8" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="№ первой квартиры типового этажа"
+            android:textStyle="bold" />
+
         <EditText
             android:id="@+id/etFirstFlat"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:inputType="number"
-            android:hint="1" />
+            android:hint="241" />
 
-        <!-- Расстановка зон -->
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Расстановка зон"
-            android:textSize="16sp"
-            android:textStyle="bold" />
-        <Spinner
-            android:id="@+id/spinnerZoneDistribution"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content" />
-
-        <!-- Кнопка Далее -->
         <Button
             android:id="@+id/btnNext"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Далее"
-            android:background="@color/colorPrimary"
-            android:textColor="@android:color/white" />
+            android:text="Далее" />
+
     </LinearLayout>
 </ScrollView>
