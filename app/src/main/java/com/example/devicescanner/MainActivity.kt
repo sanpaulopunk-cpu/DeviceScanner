@@ -56,17 +56,18 @@ import com.example.devicescanner.BuildConfig
 
 class MainActivity : AppCompatActivity() {
 
+    // serial — HEX устройства (радио-ID), он нужен для привязки к ППК.
+    // Производственный серийник 1101… используется только при сканировании
     data class DeviceRow(
-    val num: Int,
-    val type: String,
-    val serial: String,   // теперь здесь 16-значный серийник
-    val hex: String = "", // радио-ID с сайта — для привязки ППК
-    val label: String = "",
-    val floor: String = "",
-    val flat: String = "",
-    val group: String = "",
-    val isLayout: Boolean = false
-)
+        val num: Int,
+        val type: String,
+        val serial: String,
+        val label: String = "",
+        val floor: String = "",
+        val flat: String = "",
+        val group: String = "",
+        val isLayout: Boolean = false
+    )
 
     companion object {
         const val MAX_FOLDERS = 10
@@ -1110,35 +1111,36 @@ class MainActivity : AppCompatActivity() {
             val folder = currentFolder
             if (folder != null) showTableList(folder) else showFolderList()
         }
-        
+
         buildListContainer()
         showFolderList()
         openJkFromIntent()
         showVersionLabel()
     }
-        private fun showVersionLabel() {
-    val root = findViewById<ViewGroup>(android.R.id.content)
-    val versionView = TextView(this).apply {
-        text = "v${BuildConfig.VERSION_NAME}"
-        setTextColor(Color.WHITE)
-        textSize = 12f
-        setPadding(px(8), px(4), px(8), px(4))
-        // Полупрозрачная плашка, чтобы читалась и на светлой камере, и на тёмном фоне
-        background = GradientDrawable().apply {
-            setColor(Color.argb(90, 0, 0, 0))
-            cornerRadius = px(8).toFloat()
+
+    // Плашка с версией сборки в правом верхнем углу главного экрана
+    private fun showVersionLabel() {
+        val root = findViewById<ViewGroup>(android.R.id.content)
+        val versionView = TextView(this).apply {
+            text = "v${BuildConfig.VERSION_NAME}"
+            setTextColor(Color.WHITE)
+            textSize = 12f
+            setPadding(px(8), px(4), px(8), px(4))
+            // Полупрозрачная плашка, чтобы читалась и на светлой камере, и на тёмном фоне
+            background = GradientDrawable().apply {
+                setColor(Color.argb(90, 0, 0, 0))
+                cornerRadius = px(8).toFloat()
+            }
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                gravity = android.view.Gravity.TOP or android.view.Gravity.END
+                setMargins(0, px(8), px(8), 0)
+            }
         }
-        layoutParams = FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.WRAP_CONTENT,
-            FrameLayout.LayoutParams.WRAP_CONTENT
-        ).apply {
-            gravity = android.view.Gravity.TOP or android.view.Gravity.END
-            setMargins(0, px(8), px(8), 0)
-        }
+        root.addView(versionView)
     }
-    root.addView(versionView)
-}
-    
 
     // После генерации ППК: открываем список ППК/КС созданного ЖК/Дома
     private fun openJkFromIntent() {
@@ -1347,20 +1349,22 @@ class MainActivity : AppCompatActivity() {
         scanButton.text = "Остановить сканирование"
     }
 
+    // Единая точка входа: и скан камеры, и ручной ввод.
+    // Из QR-ссылки devices.rubetek.com/sn/110129… берём сам серийник,
+    // определяем тип локально, затем тянем HEX с сайта
     private fun onCodeScanned(value: String) {
-    val raw = value.trim()
-    // Серийник: из URL devices.rubetek.com/sn/110129… или как есть
-    val sn = if (raw.startsWith("http")) raw.substringAfterLast("/").trim() else raw
-    val localType = DeviceTypes.identify(sn)
-    if (localType != null) {
-        resultText.text = "Тип: $localType (локально)\nПолучаю HEX с сайта..."
+        val raw = value.trim()
+        val sn = if (raw.startsWith("http")) raw.substringAfterLast("/").trim() else raw
         val url = if (raw.startsWith("http")) raw else "https://devices.rubetek.com/sn/$sn"
+        val localType = DeviceTypes.identify(sn)
+        if (localType != null) {
+            resultText.text = "Тип: $localType (локально)\nПолучаю HEX с сайта…"
+        } else {
+            resultText.text = "Тип не опознан локально.\nЗагрузка данных с сайта…"
+        }
         loadPage(url, localType, sn)
-    } else {
-        resultText.text = "Тип не опознан локально.\nЗагрузка данных с сайта..."
-        loadPage(raw)
     }
-}
+
     // Ручной ввод серийного номера (последние 16 символов)
     private fun showManualInputDialog() {
         val input = EditText(this).apply {
@@ -1383,70 +1387,68 @@ class MainActivity : AppCompatActivity() {
                     Toast.makeText(this, "Нужно ровно 16 символов", Toast.LENGTH_SHORT).show()
                     return@setPositiveButton
                 }
-                val url = "https://devices.rubetek.com/sn/$raw"
-                resultText.tag = url
-                resultText.text = "Загрузка данных…"
-                loadPage(url)
+                onCodeScanned(raw)
             }
             .setNegativeButton("Отмена", null)
             .show()
     }
 
-    // Скачивание и разбор страницы — выполняется в фоновом потоке
+    // Скачивание и разбор страницы — выполняется в фоновом потоке.
+    // Если сеть недоступна или HEX не найден — записываем без HEX,
+    // тип берём локально, если он опознан
     private fun loadPage(url: String, localType: String? = null, sn: String? = null) {
-    if (!url.startsWith("http")) {
-        resultText.text = url
-        resumeScanning()
-        return
-    }
-    analyzerExecutor.execute {
-        try {
-            val response = http.newCall(Request.Builder().url(url).build()).execute()
-            val html = response.body?.string().orEmpty()
-            response.close()
-            val doc = Jsoup.parse(html, url)
-            val hex = "HEX:\\s*([a-fA-F0-9]+)".toRegex()
-                .find(doc.text())?.groupValues?.get(1).orEmpty()
-            runOnUiThread {
-                if (localType != null && sn != null) {
-                    // Тип уже знаем локально — с сайта берём только HEX
-                    if (hex.isNotEmpty()) {
-                        askRowNumber(localType, sn, hex)
+        if (!url.startsWith("http")) {
+            resultText.text = url
+            resumeScanning()
+            return
+        }
+        analyzerExecutor.execute {
+            try {
+                val response = http.newCall(Request.Builder().url(url).build()).execute()
+                val html = response.body?.string().orEmpty()
+                response.close()
+                val doc = Jsoup.parse(html, url)
+                val hex = "HEX:\\s*([a-fA-F0-9]+)".toRegex()
+                    .find(doc.text())?.groupValues?.get(1).orEmpty()
+                runOnUiThread {
+                    if (localType != null && sn != null) {
+                        // Тип уже знаем локально — с сайта берём только HEX
+                        if (hex.isNotEmpty()) {
+                            askRowNumber(localType, sn, hex)
+                        } else {
+                            Toast.makeText(this, "HEX не найден на странице", Toast.LENGTH_LONG).show()
+                            askRowNumber(localType, sn, "")
+                        }
                     } else {
-                        Toast.makeText(this, "HEX не найден на странице", Toast.LENGTH_LONG).show()
+                        val siteType = doc.selectFirst("h6.text-light-gray")?.text().orEmpty()
+                        resultText.text = buildString {
+                            append("Тип устройства: ${siteType.ifEmpty { "не найден" }}")
+                            appendLine()
+                            append("HEX: ${hex.ifEmpty { "не найден" }}")
+                        }
+                        if (siteType.isNotEmpty() && hex.isNotEmpty()) {
+                            askRowNumber(siteType, hex, hex)
+                        } else {
+                            resumeScanning()
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    if (localType != null && sn != null) {
+                        // Сети нет, но тип опознан локально — записываем без HEX
+                        Toast.makeText(this, "Нет сети: HEX не получен, УСО записано без него", Toast.LENGTH_LONG).show()
                         askRowNumber(localType, sn, "")
-                    }
-                } else {
-                    val siteType = doc.selectFirst("h6.text-light-gray")?.text().orEmpty()
-                    resultText.text = buildString {
-                        append("Тип устройства: ${siteType.ifEmpty { "не найден" }}")
-                        appendLine()
-                        append("HEX: ${hex.ifEmpty { "не найден" }}")
-                    }
-                    if (siteType.isNotEmpty() && hex.isNotEmpty()) {
-                        askRowNumber(siteType, hex, hex)
                     } else {
+                        resultText.text = "Ошибка загрузки страницы: ${e.message ?: "нет соединения"}"
                         resumeScanning()
                     }
                 }
             }
-        } catch (e: Exception) {
-            runOnUiThread {
-                if (localType != null && sn != null) {
-                    // Сети нет, но тип опознан локально — записываем без HEX
-                    Toast.makeText(this, "Нет сети: HEX не получен, УСО записано без него", Toast.LENGTH_LONG).show()
-                    askRowNumber(localType, sn, "")
-                } else {
-                    resultText.text = "Ошибка загрузки страницы: ${e.message ?: "нет соединения"}"
-                    resumeScanning()
-                }
-            }
         }
     }
-}
 
-    // Выбор порядкового номера строки: 1..250, с возможностью замены
-        // Выбор порядкового номера строки: 1..250, с возможностью замены.
+    // Выбор порядкового номера строки: 1..250, с возможностью замены.
     // prodSn — производственный серийник (только для показа в диалоге),
     // hex — радио-ID, именно он записывается в таблицу
     private fun askRowNumber(type: String, prodSn: String, hex: String) {
@@ -1466,154 +1468,155 @@ class MainActivity : AppCompatActivity() {
                 "Тип: $type\nСерийник: $prodSn\nHEX: $hex\n\n" +
                         "Введите порядковый номер (1–250):"
             )
-            .setView(container)   // ← поле ввода снова на месте
+            .setView(container)
             .setPositiveButton("Добавить", null)
             .setNegativeButton("Пропустить", null)
             .create()
 
         dialog.setOnShowListener {
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-            val num = input.text.toString().toIntOrNull()
-            when {
-                num == null || num < 1 || num > 250 -> {
-                    Toast.makeText(this, "Номер должен быть от 1 до 250", Toast.LENGTH_SHORT).show()
-        }
-            rows.any { it.serial == hex } -> {
-                val existingRow = rows.first { it.serial == hex }
-                Toast.makeText(
-                    this,
-            "Устройство уже в таблице (строка ${existingRow.num})",
-            Toast.LENGTH_LONG
-        ).show()
-        dialog.dismiss()
-    }
-    else -> {
-        val existingDevice = rows.find { it.num == num }
-        val planned = existingDevice != null &&
-                existingDevice.isLayout && existingDevice.serial.isBlank()
-        if (existingDevice != null && !planned) {
-            AlertDialog.Builder(this)
-                .setTitle("Строка занята")
-                .setMessage(
-                    "Строка $num уже занята:\n" +
-                "Тип: ${existingDevice.type}\n" +
-                "HEX: ${existingDevice.serial}\n\n" +
-                "Заменить на новое устройство?"
-            )
-            .setPositiveButton("Заменить") { _, _ ->
-                rows.remove(existingDevice)
-                addNewDevice(num, type, hex)  // ← исправленный вызов
-                dialog.dismiss()
-            }
-            .setNegativeButton("Оставить") { _, _ -> dialog.dismiss() }
-            .setNeutralButton("Отмена", null)
-            .show()
-        } else {
-            addNewDevice(num, type, hex)  // ← исправленный вызов
-            dialog.dismiss()
-        }
-    }
-}
-}
-
-dialog.setOnDismissListener { resumeScanning() }
-dialog.show()
-}
-
-    // serial здесь — HEX устройства (радио-ID)
-private fun addNewDevice(num: Int, type: String, serial: String, custom: String = "") {
-    val autoOn = LabelSettings.autoMode(this) != "never" && NiimbotPrinter.get().connected
-    val customNeeded = autoOn && LabelSettings.parts(this).contains(LabelPart.CUSTOM)
-
-    fun finish(customLabel: String) {
-        val planned = rows.find {
-            it.num == num && it.isLayout && it.serial.isBlank()
-        }
-        if (planned != null) {
-            val idx = rows.indexOf(planned)
-            rows[idx] = planned.copy(type = type, serial = serial, label = customLabel)
-        } else {
-            rows.add(DeviceRow(num, type, serial, customLabel))
-        }
-        rows.sortBy { it.num }
-        if (currentTable != null) {
-            saveCurrent()
-            Toast.makeText(
-                this,
-                "Записано в слот $num → «${currentTable!!.nameWithoutExtension}»",
-                Toast.LENGTH_SHORT
-            ).show()
-            if (autoOn) printAutomated(num, type, serial, customLabel)
-        } else {
-            Toast.makeText(
-                this,
-                "Записано в слот $num. Выберите ППК/КС",
-                Toast.LENGTH_LONG
-            ).show()
-            showFolderList()
-        }
-    }
-
-    if (customNeeded) {
-        askName("Подпись на наклейке", "Ваша надпись (напр. ВТН)") { finish(it) }
-    } else {
-        finish(custom)
-    }
-}
-
-    private fun printAutomated(num: Int, type: String, serial: String, hex: String, custom: String) {
-    val doPrint = {
-        val size = LabelSettings.size(this)
-        val (texts, qr) = composedLabel(num, type, serial, custom)
-        if (texts.isEmpty() && qr == null) {
-            Toast.makeText(this, "Состав наклейки пуст — проверьте настройки", Toast.LENGTH_LONG).show()
-        } else {
-            val bmp = LabelRenderer.render(size, texts, qr)
-            printExecutor.execute {
-                NiimbotPrinter.get().printBitmap(bmp, 1, LabelSettings.density(this)) { err ->
-                    runOnUiThread {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val num = input.text.toString().toIntOrNull()
+                when {
+                    num == null || num < 1 || num > 250 -> {
+                        Toast.makeText(this, "Номер должен быть от 1 до 250", Toast.LENGTH_SHORT).show()
+                    }
+                    rows.any { it.serial == hex } -> {
+                        val existingRow = rows.first { it.serial == hex }
                         Toast.makeText(
                             this,
-                            if (err != null) "Печать: $err" else "Наклейка напечатана",
-                            Toast.LENGTH_SHORT
+                            "Устройство уже в таблице (строка ${existingRow.num})",
+                            Toast.LENGTH_LONG
                         ).show()
+                        dialog.dismiss()
+                    }
+                    else -> {
+                        val existingDevice = rows.find { it.num == num }
+                        val planned = existingDevice != null &&
+                                existingDevice.isLayout && existingDevice.serial.isBlank()
+                        if (existingDevice != null && !planned) {
+                            AlertDialog.Builder(this)
+                                .setTitle("Строка занята")
+                                .setMessage(
+                                    "Строка $num уже занята:\n" +
+                                            "Тип: ${existingDevice.type}\n" +
+                                            "HEX: ${existingDevice.serial}\n\n" +
+                                            "Заменить на новое устройство?"
+                                )
+                                .setPositiveButton("Заменить") { _, _ ->
+                                    rows.remove(existingDevice)
+                                    addNewDevice(num, type, hex)
+                                    dialog.dismiss()
+                                }
+                                .setNegativeButton("Оставить") { _, _ -> dialog.dismiss() }
+                                .setNeutralButton("Отмена", null)
+                                .show()
+                        } else {
+                            addNewDevice(num, type, hex)
+                            dialog.dismiss()
+                        }
                     }
                 }
             }
         }
-    }
-    if (LabelSettings.autoMode(this) == "always") {
-        doPrint()
-    } else {
-        AlertDialog.Builder(this)
-            .setTitle("Печать наклейки")
-            .setMessage("Напечатать этикетку для слота $num?")
-            .setPositiveButton("Печатать") { _, _ -> doPrint() }
-            .setNegativeButton("Нет", null)
-            .show()
-    }
-}
 
-    // Сборка состава по порядку 4 строк из настроек
+        dialog.setOnDismissListener { resumeScanning() }
+        dialog.show()
+    }
+
+    // serial здесь — HEX устройства (радио-ID)
+    private fun addNewDevice(num: Int, type: String, serial: String, custom: String = "") {
+        val autoOn = LabelSettings.autoMode(this) != "never" && NiimbotPrinter.get().connected
+        val customNeeded = autoOn && LabelSettings.parts(this).contains(LabelPart.CUSTOM)
+
+        fun finish(customLabel: String) {
+            val planned = rows.find {
+                it.num == num && it.isLayout && it.serial.isBlank()
+            }
+            if (planned != null) {
+                val idx = rows.indexOf(planned)
+                rows[idx] = planned.copy(type = type, serial = serial, label = customLabel)
+            } else {
+                rows.add(DeviceRow(num, type, serial, customLabel))
+            }
+            rows.sortBy { it.num }
+            if (currentTable != null) {
+                saveCurrent()
+                Toast.makeText(
+                    this,
+                    "Записано в слот $num → «${currentTable!!.nameWithoutExtension}»",
+                    Toast.LENGTH_SHORT
+                ).show()
+                if (autoOn) printAutomated(num, type, serial, customLabel)
+            } else {
+                Toast.makeText(
+                    this,
+                    "Записано в слот $num. Выберите ППК/КС",
+                    Toast.LENGTH_LONG
+                ).show()
+                showFolderList()
+            }
+        }
+
+        if (customNeeded) {
+            askName("Подпись на наклейке", "Ваша надпись (напр. ВТН)") { finish(it) }
+        } else {
+            finish(custom)
+        }
+    }
+
+    private fun printAutomated(num: Int, type: String, serial: String, custom: String) {
+        val doPrint = {
+            val size = LabelSettings.size(this)
+            val (texts, qr) = composedLabel(num, type, serial, custom)
+            if (texts.isEmpty() && qr == null) {
+                Toast.makeText(this, "Состав наклейки пуст — проверьте настройки", Toast.LENGTH_LONG).show()
+            } else {
+                val bmp = LabelRenderer.render(size, texts, qr)
+                printExecutor.execute {
+                    NiimbotPrinter.get().printBitmap(bmp, 1, LabelSettings.density(this)) { err ->
+                        runOnUiThread {
+                            Toast.makeText(
+                                this,
+                                if (err != null) "Печать: $err" else "Наклейка напечатана",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                }
+            }
+        }
+        if (LabelSettings.autoMode(this) == "always") {
+            doPrint()
+        } else {
+            AlertDialog.Builder(this)
+                .setTitle("Печать наклейки")
+                .setMessage("Напечатать этикетку для слота $num?")
+                .setPositiveButton("Печатать") { _, _ -> doPrint() }
+                .setNegativeButton("Нет", null)
+                .show()
+        }
+    }
+
+    // Сборка состава по порядку 4 строк из настроек.
+    // serial здесь — HEX, поэтому для QR_HEX достаточно привести к верхнему регистру
     private fun composedLabel(
-    num: Int, type: String, serial: String, custom: String
-): Pair<List<String>, String?> {
-    val textParts = mutableListOf<String>()
-    var qr: String? = null
-    for (p in LabelSettings.parts(this)) when (p) {
-        LabelPart.SLOT -> textParts.add("Слот $num")
-        LabelPart.TYPE -> if (type.isNotBlank()) textParts.add(type)
-        LabelPart.GROUP -> findGroup(num)?.let { textParts.add(it) }
-        LabelPart.PPK -> currentTable?.let { textParts.add(it.nameWithoutExtension) }
-        LabelPart.QR_SERIAL -> if (qr == null) qr = serial
-        LabelPart.QR_HEX -> if (qr == null) qr = serial.uppercase()
-        LabelPart.SERIAL -> textParts.add(serial)
-        LabelPart.CUSTOM -> if (custom.isNotBlank()) textParts.add(custom)
-        null -> {}
+        num: Int, type: String, serial: String, custom: String
+    ): Pair<List<String>, String?> {
+        val textParts = mutableListOf<String>()
+        var qr: String? = null
+        for (p in LabelSettings.parts(this)) when (p) {
+            LabelPart.SLOT -> textParts.add("Слот $num")
+            LabelPart.TYPE -> if (type.isNotBlank()) textParts.add(type)
+            LabelPart.GROUP -> findGroup(num)?.let { textParts.add(it) }
+            LabelPart.PPK -> currentTable?.let { textParts.add(it.nameWithoutExtension) }
+            LabelPart.QR_SERIAL -> if (qr == null) qr = serial
+            LabelPart.QR_HEX -> if (qr == null) qr = serial.uppercase()
+            LabelPart.SERIAL -> textParts.add(serial)
+            LabelPart.CUSTOM -> if (custom.isNotBlank()) textParts.add(custom)
+            null -> {}
+        }
+        return textParts to qr
     }
-    return textParts to qr
-}
-
 
     // Группа УСО: сначала из текущей таблицы-раскладки,
     // потом из файла раскладки рядом (старые таблицы)
@@ -1637,62 +1640,58 @@ private fun addNewDevice(num: Int, type: String, serial: String, custom: String 
     }
 
     // Просмотр содержимого ППК/КС: только занятые слоты,
-    // с названием датчика, типом, группой и HEX серийника
-   private fun showTable() {
-    val header = currentTable?.let { "ППК/КС «${it.nameWithoutExtension}»" }
-        ?: "ППК/КС не выбрана"
-    if (rows.isEmpty()) {
+    // с названием датчика «№ + тип + группа», типом, группой и HEX
+    private fun showTable() {
+        val header = currentTable?.let { "ППК/КС «${it.nameWithoutExtension}»" }
+            ?: "ППК/КС не выбрана"
+        if (rows.isEmpty()) {
+            AlertDialog.Builder(this)
+                .setTitle(header)
+                .setMessage("Пока пусто — отсканируйте устройство")
+                .setPositiveButton("Закрыть", null)
+                .show()
+            return
+        }
+
+        val occupied = rows.filter { it.serial.isNotBlank() }.sortedBy { it.num }
+        if (occupied.isEmpty()) {
+            AlertDialog.Builder(this)
+                .setTitle(header)
+                .setMessage("Запланировано слотов: ${rows.size}\nЗаполнено устройствами: 0")
+                .setPositiveButton("Закрыть", null)
+                .show()
+            return
+        }
+
+        val text = buildString {
+            appendLine(" №  | Название датчика            | Тип       | Группа | Hex")
+            appendLine("----+-----------------------------+-----------+--------+-----------------")
+            occupied.forEach { r ->
+                // Тип берём из сохранённого значения r.type, а не вычисляем заново
+                val typeShort = r.type.ifBlank { "неизв." }
+                val zone = r.group.ifBlank { "—" }
+                // Формируем имя датчика: номер слота + тип + зона
+                val name = "${r.num}$typeShort$zone"
+                appendLine(
+                    "%3d | %-27s | %-9s | %-6s | %s".format(
+                        r.num,
+                        name.take(27),
+                        typeShort.take(9),
+                        zone.take(6),
+                        DeviceTypes.hexOf(r.serial).ifBlank { r.serial }
+                    )
+                )
+            }
+            appendLine()
+            appendLine("Заполнено: ${occupied.size} из ${rows.size} слотов")
+        }.trimEnd()
+
         AlertDialog.Builder(this)
             .setTitle(header)
-            .setMessage("Пока пусто — отсканируйте устройство")
+            .setMessage(text)
             .setPositiveButton("Закрыть", null)
             .show()
-        return
     }
-
-    val occupied = rows.filter { it.serial.isNotBlank() }.sortedBy { it.num }
-    if (occupied.isEmpty()) {
-        AlertDialog.Builder(this)
-            .setTitle(header)
-            .setMessage("Запланировано слотов: ${rows.size}\nЗаполнено устройствами: 0")
-            .setPositiveButton("Закрыть", null)
-            .show()
-        return
-    }
-
-
-    val text = buildString {
-        appendLine(" №  | Название датчика            | Тип       | Группа | Hex")
-        appendLine("----+-----------------------------+-----------+--------+-----------------")
-        occupied.forEach { r ->
-            // Замена начинается здесь:
-            // Тип берём из сохранённого значения r.type, а не вычисляем заново
-            val typeShort = r.type.ifBlank { "неизв." }
-            val zone = r.group.ifBlank { "—" }
-            // Формируем имя датчика: номер слота + тип + зона
-            val name = "${r.num} $typeShort $zone"
-            // Замена заканчивается здесь
-            appendLine(
-                "%3d | %-27s | %-9s | %-6s | %s".format(
-                    r.num,
-            name.take(27),
-            typeShort.take(9),
-            zone.take(6),
-            DeviceTypes.hexOf(r.serial)
-        )
-    )
-}
-appendLine()
-appendLine("Заполнено: ${occupied.size} из ${rows.size} слотов")
-}.trimEnd()
-
-
-AlertDialog.Builder(this)
-    .setTitle(header)
-    .setMessage(text)
-    .setPositiveButton("Закрыть", null)
-    .show()
-}
 
     override fun onDestroy() {
         super.onDestroy()
