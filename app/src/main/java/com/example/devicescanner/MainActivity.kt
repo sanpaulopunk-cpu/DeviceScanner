@@ -1502,14 +1502,14 @@ class MainActivity : AppCompatActivity() {
                                 )
                                 .setPositiveButton("Заменить") { _, _ ->
                                     rows.remove(existingDevice)
-                                    addNewDevice(num, type, hex, "")
+                                    addNewDevice(num, type, hex)  // теперь `custom` не обязателен
                                     dialog.dismiss()
                                 }
                                 .setNegativeButton("Оставить") { _, _ -> dialog.dismiss() }
                                 .setNeutralButton("Отмена", null)
                                 .show()
                         } else {
-                            addNewDevice(num, type, hex, "")
+                            addNewDevice(num, type, hex)  // теперь `custom` не обязателен
                             dialog.dismiss()
                         }
                     }
@@ -1523,8 +1523,10 @@ class MainActivity : AppCompatActivity() {
 
     // serial здесь — HEX устройства (радио-ID)
 private fun addNewDevice(num: Int, type: String, serial: String, custom: String = "") {
+    // остальной код без изменений
     val autoOn = LabelSettings.autoMode(this) != "never" && NiimbotPrinter.get().connected
     val customNeeded = autoOn && LabelSettings.parts(this).contains(LabelPart.CUSTOM)
+
 
     fun finish(customLabel: String) {
         val planned = rows.find {
@@ -1561,7 +1563,6 @@ private fun addNewDevice(num: Int, type: String, serial: String, custom: String 
         finish(custom)
     }
 }
-
 
     private fun printAutomated(num: Int, type: String, serial: String, hex: String, custom: String) {
     val doPrint = {
