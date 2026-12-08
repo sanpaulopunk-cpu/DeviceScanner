@@ -12,20 +12,7 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Шаблон зоны"
-            android:textSize="16sp"
-            android:textStyle="bold" />
-
-        <EditText
-            android:id="@+id/etZoneTemplate"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="{N}кв" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Названия ППК (через запятую)"
+            android:text="Названия ППК/КС (через запятую)"
             android:textSize="16sp"
             android:textStyle="bold" />
 
@@ -36,10 +23,10 @@
             android:hint="ППК-1, ППК-2" />
 
         <Button
-            android:id="@+id/btnGenerate"
+            android:id="@+id/btnNextNames"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Сгенерировать" />
+            android:text="Далее" />
 
     </LinearLayout>
 </ScrollView>
