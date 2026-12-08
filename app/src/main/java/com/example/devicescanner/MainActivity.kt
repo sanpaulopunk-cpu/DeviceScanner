@@ -1550,38 +1550,38 @@ class MainActivity : AppCompatActivity() {
 }
 
 
-    private fun printAutomated(num: Int, type: String, serial: String, custom: String) {
-        val doPrint = {
-            val size = LabelSettings.size(this)
-            val (texts, qr) = composedLabel(num, type, serial, custom)
-            if (texts.isEmpty() && qr == null) {
-                Toast.makeText(this, "Состав наклейки пуст — проверьте настройки", Toast.LENGTH_LONG).show()
-            } else {
-                val bmp = LabelRenderer.render(size, texts, qr)
-                printExecutor.execute {
-                    NiimbotPrinter.get().printBitmap(bmp, 1, LabelSettings.density(this)) { err ->
-                        runOnUiThread {
-                            Toast.makeText(
-                                this,
-                                if (err != null) "Печать: $err" else "Наклейка напечатана",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        }
+    private fun printAutomated(num: Int, type: String, serial: String, hex: String, label: String) {
+    val doPrint = {
+        val size = LabelSettings.size(this)
+        val (texts, qr) = composedLabel(num, type, serial, hex, label)
+        if (texts.isEmpty() && qr == null) {
+            Toast.makeText(this, "Состав наклейки пуст — проверьте настройки", Toast.LENGTH_LONG).show()
+        } else {
+            val bmp = LabelRenderer.render(size, texts, qr)
+            printExecutor.execute {
+                NiimbotPrinter.get().printBitmap(bmp, 1, LabelSettings.density(this)) { err ->
+                    runOnUiThread {
+                        Toast.makeText(
+                            this,
+                            if (err != null) "Печать: $err" else "Наклейка напечатана",
+                            Toast.LENGTH_SHORT
+                        ).show()
                     }
                 }
             }
         }
-        if (LabelSettings.autoMode(this) == "always") {
-            doPrint()
-        } else {
-            AlertDialog.Builder(this)
-                .setTitle("Печать наклейки")
-                .setMessage("Напечатать этикетку для слота $num?")
-                .setPositiveButton("Печатать") { _, _ -> doPrint() }
-                .setNegativeButton("Нет", null)
-                .show()
-        }
     }
+    if (LabelSettings.autoMode(this) == "always") {
+        doPrint()
+    } else {
+        AlertDialog.Builder(this)
+            .setTitle("Печать наклейки")
+            .setMessage("Напечатать этикетку для слота $num?")
+            .setPositiveButton("Печатать") { _, _ -> doPrint() }
+            .setNegativeButton("Нет", null)
+            .show()
+    }
+}
 
     // Сборка состава по порядку 4 строк из настроек
     private fun composedLabel(
