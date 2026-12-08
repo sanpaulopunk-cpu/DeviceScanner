@@ -12,15 +12,15 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Названия ППК/КС (через запятую)"
+            android:text="Названия ППК/КС по этажам"
             android:textSize="16sp"
             android:textStyle="bold" />
 
-        <EditText
-            android:id="@+id/etPPCNames"
+        <LinearLayout
+            android:id="@+id/ppcNamesContainer"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="ППК-1, ППК-2" />
+            android:orientation="vertical" />
 
         <Button
             android:id="@+id/btnNextNames"
