@@ -1,3 +1,5 @@
+package com.example.yourapp.data.models
+
 data class Section(
     val id: String,
     val floors: List<Int>,
