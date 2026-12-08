@@ -1,4 +1,6 @@
+package com.example.yourapp.data.models
+
 data class PPC(
     val id: String,
-    var name: String
+    val name: String
 )
