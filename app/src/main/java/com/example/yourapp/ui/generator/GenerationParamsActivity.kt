@@ -46,7 +46,7 @@ class GenerationParamsActivity : AppCompatActivity() {
                 typicalGroups = typical,
                 firstFlat = etFirstFlat.text.toString().toIntOrNull() ?: 1
             )
-            startActivity(Intent(this, GenerationNamesActivity::class.java))
+            startActivity(Intent(this, ExceptionFlatsActivity::class.java))
         }
     }
 }
