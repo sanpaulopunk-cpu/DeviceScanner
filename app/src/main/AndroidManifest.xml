@@ -13,6 +13,9 @@
         android:name=".ui.generator.GenerationParamsActivity"
         android:label="Мастер генерации — Параметры" >
         </activity>
+        <activity android:name="com.example.yourapp.ui.generator.GenerationParamsActivity" />
+        <activity android:name="com.example.yourapp.ui.generator.GenerationNamesActivity" />
+        <activity android:name="com.example.yourapp.ui.generator.SlotTableActivity" />
 
         <activity
             android:name=".SplashActivity"
