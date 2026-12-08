@@ -15,7 +15,6 @@ import com.example.devicescanner.R
 
 // Второй шаг исключений: показывает ТОЛЬКО этажи, добавленные на предыдущем
 // экране, напротив каждого — поле «квартир». Пустое поле = 0.
-// Добавлять/удалять этажи здесь нельзя — это делается на предыдущем экране.
 class ExceptionFlatsActivity : AppCompatActivity() {
 
     private class Row(val floor: Int, val etCount: EditText)
@@ -30,32 +29,34 @@ class ExceptionFlatsActivity : AppCompatActivity() {
         val floors = WizardState.exceptionFloorList
         if (floors.isEmpty()) {
             // Исключений нет — сразу к типовым группам
-            startActivity(Intent(this, TypicalGroupsActivity::class.java))
+            startActivity(Intent(this@ExceptionFlatsActivity, TypicalGroupsActivity::class.java))
             finish()
             return
         }
 
-        val root = LinearLayout(this).apply {
+        val root = LinearLayout(this@ExceptionFlatsActivity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(px(16), px(16), px(16), px(16))
         }
         setContentView(root)
 
-        root.addView(TextView(this).apply {
+        root.addView(TextView(this@ExceptionFlatsActivity).apply {
             text = "Количество квартир на этажах-исключениях"
             textSize = 18f
             setTextColor(Color.WHITE)
             setPadding(0, 0, 0, px(8))
         })
-        root.addView(TextView(this).apply {
+        root.addView(TextView(this@ExceptionFlatsActivity).apply {
             text = "Пустое поле = 0 квартир (на этаже нет УСО)."
             textSize = 13f
             setTextColor(0xFFAAAAAA.toInt())
             setPadding(0, 0, 0, px(12))
         })
 
-        val scroll = ScrollView(this)
-        val container = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = ScrollView(this@ExceptionFlatsActivity)
+        val container = LinearLayout(this@ExceptionFlatsActivity).apply {
+            orientation = LinearLayout.VERTICAL
+        }
         scroll.addView(container)
         root.addView(
             scroll,
@@ -64,20 +65,21 @@ class ExceptionFlatsActivity : AppCompatActivity() {
             )
         )
 
-        floors.sorted().forEach { floor ->
-            val row = LinearLayout(this).apply {
+        val sortedFloors: List<Int> = floors.sorted()
+        sortedFloors.forEach { floor: Int ->
+            val row = LinearLayout(this@ExceptionFlatsActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
             }
             row.addView(
-                TextView(this).apply {
+                TextView(this@ExceptionFlatsActivity).apply {
                     text = "Этаж $floor"
                     textSize = 16f
                     setTextColor(Color.WHITE)
                 },
                 LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             )
-            val et = EditText(this).apply {
+            val et = EditText(this@ExceptionFlatsActivity).apply {
                 hint = "Квартир (пусто = 0)"
                 inputType = InputType.TYPE_CLASS_NUMBER
                 WizardState.exceptionFlats[floor]?.let { setText(it.toString()) }
@@ -91,18 +93,19 @@ class ExceptionFlatsActivity : AppCompatActivity() {
             rows.add(Row(floor, et))
         }
 
+        val ctx = this@ExceptionFlatsActivity
         root.addView(
-            Button(this).apply {
+            Button(this@ExceptionFlatsActivity).apply {
                 text = "Далее"
                 isAllCaps = false
                 setOnClickListener {
                     WizardState.exceptionFlats = mutableMapOf()
-                    rows.forEach { r ->
+                    rows.forEach { r: Row ->
                         WizardState.exceptionFlats[r.floor] =
                             r.etCount.text.toString().trim().toIntOrNull() ?: 0
                     }
-                    startActivity(Intent(this, TypicalGroupsActivity::class.java))
-                    finish()
+                    ctx.startActivity(Intent(ctx, TypicalGroupsActivity::class.java))
+                    ctx.finish()
                 }
             },
             LinearLayout.LayoutParams(
