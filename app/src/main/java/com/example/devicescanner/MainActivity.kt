@@ -841,6 +841,14 @@ class MainActivity : AppCompatActivity() {
             super.onBackPressed()
         }
     }
+    override fun onResume() {
+        super.onResume()
+        if (::listScroll.isInitialized && listScroll.visibility == View.VISIBLE) {
+            val folder = currentFolder
+            if (folder != null && folder.exists()) showTableList(folder)
+            else if (allFolders().isNotEmpty()) showFolderList()
+        }
+    }
 
     // ---------- камера ----------
 
