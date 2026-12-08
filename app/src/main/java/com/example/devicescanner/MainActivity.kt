@@ -1573,7 +1573,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     // Группа УСО из файла раскладки (если он есть рядом с таблицей)
-    private fun findGroup(slot: Int): String? {
+        private fun findGroup(slot: Int): String? {
+        // Сначала смотрим в текущую таблицу (если это раскладка)
+        rows.firstOrNull { it.num == slot && it.group.isNotBlank() }?.let { return it.group }
+        // Потом — рядом лежащий файл раскладки (старые таблицы)
         val table = currentTable ?: return null
         val folder = table.parentFile ?: return null
         val base = table.nameWithoutExtension
