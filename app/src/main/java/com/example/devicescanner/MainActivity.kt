@@ -1076,10 +1076,24 @@ class MainActivity : AppCompatActivity() {
             val folder = currentFolder
             if (folder != null) showTableList(folder) else showFolderList()
         }
-
         buildListContainer()
         showFolderList()
+        openJkFromIntent()
     }
+        // После генерации ППК: открываем список ППК/КС созданного ЖК/Дома
+    private fun openJkFromIntent() {
+        val jk = intent?.getStringExtra("OPEN_JK") ?: return
+        val folder = allFolders().firstOrNull { it.name == jk } ?: return
+        currentFolder = folder
+        showTableList(folder)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        openJkFromIntent()
+    }
+
 
     override fun onRequestPermissionsResult(
         requestCode: Int,
