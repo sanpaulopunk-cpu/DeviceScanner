@@ -4,36 +4,50 @@ import android.content.Intent
 import android.os.Bundle
 import android.widget.Button
 import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import com.example.devicescanner.R
-import com.example.yourapp.data.models.GenerationParams
 
 class TypicalGroupsActivity : AppCompatActivity() {
+
+    private lateinit var container: LinearLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_typical_groups)
 
-        val etNames = findViewById<EditText>(R.id.etTypicalNames)
+        val params = WizardState.params
+        if (params == null) {
+            Toast.makeText(this, "Параметры не заданы — начните заново", Toast.LENGTH_LONG).show()
+            finish()
+            return
+        }
+
+        container = findViewById(R.id.typicalNamesContainer)
+
+        // Ровно столько полей, сколько типовых групп
+        for (i in 1..params.typicalGroups) {
+            val et = EditText(this).apply {
+                hint = "Группа $i — название (КОР1, МГН, ЛХ…)"
+                isSingleLine = true
+            }
+            container.addView(et)
+        }
 
         findViewById<Button>(R.id.btnNextTypical).setOnClickListener {
-            val params = WizardState.params
-            if (params == null) {
-                Toast.makeText(this, "Параметры не заданы — начните заново", Toast.LENGTH_LONG).show()
+            val names = mutableListOf<String>()
+            for (i in 0 until container.childCount) {
+                val et = container.getChildAt(i) as EditText
+                names.add(et.text.toString().trim())
+            }
+            if (names.any { it.isEmpty() }) {
+                Toast.makeText(this, "Заполните названия всех групп", Toast.LENGTH_LONG).show()
                 return@setOnClickListener
             }
-            val names = etNames.text.toString()
-                .split(",")
-                .map { it.trim() }
-                .filter { it.isNotEmpty() }
-            if (names.size != params.typicalGroups) {
-                Toast.makeText(
-                    this,
-                    "Нужно ${params.typicalGroups} названий, введено ${names.size}",
-                    Toast.LENGTH_LONG
-                ).show()
+            if (names.distinct().size != names.size) {
+                Toast.makeText(this, "Названия групп должны быть разными", Toast.LENGTH_LONG).show()
                 return@setOnClickListener
             }
             WizardState.typicalNames = names
