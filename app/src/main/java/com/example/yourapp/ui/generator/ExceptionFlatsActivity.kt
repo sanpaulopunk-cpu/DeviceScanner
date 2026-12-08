@@ -78,7 +78,7 @@ class ExceptionFlatsActivity : AppCompatActivity() {
                 TextView(this@ExceptionFlatsActivity).apply {
                     text = "Этаж $floor"
                     textSize = 16f
-                    setTextColor(Color.WHITE)
+                    setTextColor(Color.parseColor("#212121"))
                 },
                 LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             )
