@@ -31,7 +31,7 @@ class ExceptionFlatsActivity : AppCompatActivity() {
         if (floors.isEmpty()) {
             // Исключений нет — сразу к типовым группам
             startActivity(
-                Intent(this@ExceptionFlatsActivity, TypicalGroupsActivity::class.java)
+                Intent(this@ExceptionFlatsActivity, GenerationNamesActivity::class.java)
             )
             finish()
             return
