@@ -20,9 +20,8 @@ object WizardState {
     var uniqueSlots: MutableMap<Int, Set<Int>> = mutableMapOf()
     // Квартиры на этажах-исключениях: ключ = этаж, значение = количество квартир
     var exceptionFlats: MutableMap<Int, Int> = mutableMapOf()
-        // Номера этажей-исключений, добавленные на первом экране исключений
+    // Номера этажей-исключений, заданные на первом экране исключений
     var exceptionFloorList: MutableList<Int> = mutableListOf()
-
 }
 
 class GenerationNamesActivity : AppCompatActivity() {
@@ -44,7 +43,9 @@ class GenerationNamesActivity : AppCompatActivity() {
         val (startFloor, endFloor) = SectionGenerator.parseFloorsRange(params.floors)
         val excluded = SectionGenerator.parseExclusions(params.exclusions)
 
-        // Одно поле на каждый не-исключённый этаж
+        // Поле и его этаж держим парой — запасное название берём из этажа,
+        // а не из порядкового номера поля
+        val fields = mutableListOf<Pair<Int, EditText>>()
         for (floor in startFloor..endFloor) {
             if (floor in excluded) continue
             val et = EditText(this).apply {
@@ -52,21 +53,21 @@ class GenerationNamesActivity : AppCompatActivity() {
                 isSingleLine = true
             }
             container.addView(et)
+            fields.add(floor to et)
         }
 
         findViewById<Button>(R.id.btnNextNames).setOnClickListener {
             val names = mutableListOf<String>()
-            for (i in 0 until container.childCount) {
-                val et = container.getChildAt(i) as EditText
+            for ((floor, et) in fields) {
                 val text = et.text.toString().trim()
-                names.add(if (text.isEmpty()) "Этаж ${i + startFloor}" else text)
+                names.add(if (text.isEmpty()) "Этаж $floor" else text)
             }
             if (names.distinct().size != names.size) {
                 Toast.makeText(this, "Названия ППК/КС должны быть разными", Toast.LENGTH_LONG).show()
                 return@setOnClickListener
             }
             WizardState.ppcNames = names
-            startActivity(Intent(this, TypicalGroupsActivity::class.java))
+            startActivity(Intent(this@GenerationNamesActivity, TypicalGroupsActivity::class.java))
         }
     }
 }
