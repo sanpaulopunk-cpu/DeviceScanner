@@ -666,6 +666,13 @@ class MainActivity : AppCompatActivity() {
                 createTable(folder) { showTableList(folder) }
             }
         )
+        listContent.addView(
+    listItemButton("+++ Мастер генерации ППК") {
+        val intent = Intent(this, GenerationParamsActivity::class.java)
+        intent.putExtra("JK_NAME", folder.name)
+        startActivity(intent)
+    }
+)
         listScroll.visibility = View.VISIBLE
     }
 
