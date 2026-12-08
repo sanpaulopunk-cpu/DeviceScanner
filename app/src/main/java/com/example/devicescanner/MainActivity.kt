@@ -233,27 +233,35 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    // Меню для ЖК/Дома: переименовать / удалить
+    // Меню для ЖК/Дома: переименовать / экспорт zip / импорт / удалить
     private fun showFolderMenu(folder: File) {
-        val items = arrayOf("✏ Переименовать", "🗑 Удалить ЖК/Дом")
+        val items = arrayOf(
+            "✏ Переименовать",
+            "📤 Экспорт ЖК (zip, выбор ППК/КС)",
+            "📥 Импорт ППК/КС (JSON или zip)",
+            "🗑 Удалить ЖК/Дом"
+        )
         AlertDialog.Builder(this)
             .setTitle("ЖК/Дом «${folder.name}»")
             .setItems(items) { _, which ->
                 when (which) {
                     0 -> renameFolder(folder)
-                    1 -> deleteFolder(folder)
+                    1 -> exportFolderZip(folder)
+                    2 -> importInto(folder)
+                    3 -> deleteFolder(folder)
                 }
             }
             .setNegativeButton("Отмена", null)
             .show()
     }
 
-    // Меню для ППК/КС: переименовать / переместить / экспорт / удалить
+   // Меню для ППК/КС: переименовать / переместить / экспорт Excel / экспорт JSON / удалить
     private fun showTableMenu(folder: File, table: File) {
         val items = arrayOf(
             "✏ Переименовать",
             "📦 Переместить в другой ЖК/Дом",
-            "📤 Экспорт в Excel",
+            "📤 Экспорт в Excel (для загрузки в ППК)",
+            "📤 Экспорт для передачи (JSON)",
             "🗑 Удалить ППК/КС"
         )
         AlertDialog.Builder(this)
@@ -263,13 +271,13 @@ class MainActivity : AppCompatActivity() {
                     0 -> renameTable(folder, table)
                     1 -> moveTable(folder, table)
                     2 -> exportToExcel(table)
-                    3 -> deleteTable(folder, table)
+                    3 -> exportTableJson(folder, table)
+                    4 -> deleteTable(folder, table)
                 }
             }
             .setNegativeButton("Отмена", null)
             .show()
     }
-
     private fun renameFolder(folder: File) {
         askName(
             "Переименовать ЖК/Дом",
