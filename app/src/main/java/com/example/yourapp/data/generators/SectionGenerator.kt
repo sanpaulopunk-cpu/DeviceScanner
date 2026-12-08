@@ -1,28 +1,33 @@
+package com.example.yourapp.data.generators
+
+import com.example.yourapp.data.models.GenerationParams
+import com.example.yourapp.data.models.PPC
+import com.example.yourapp.data.models.Section
+import com.example.yourapp.data.models.Slot
+import com.example.yourapp.data.models.Zone
+
 object SectionGenerator {
+
     fun generate(
         params: GenerationParams,
         zoneTemplate: String,
         ppcNames: List<String>
     ): Section {
-        // Парсим диапазон этажей
         val (startFloor, endFloor) = parseFloorsRange(params.floors)
-        
-        // Парсим исключения
         val excludedFloors = parseExclusions(params.exclusions)
-        
-        // Генерируем секции, этажи и слоты
-        val sections = generateSections(startFloor, endFloor, excludedFloors, params.groups, zoneTemplate)
-        // Создаём ППК с заданными именами
+
+        val zones = generateZones(params.groups, zoneTemplate)
         val ppcs = ppcNames.mapIndexed { index, name ->
             PPC(id = "PPC_${index + 1}", name = name)
         }
-        
+        val slots = generateSlots(params.groups, startFloor, endFloor, excludedFloors, params.firstFlat)
+
         return Section(
             id = "section_${System.currentTimeMillis()}",
             floors = (startFloor..endFloor).filter { it !in excludedFloors },
-            zones = generateZones(params.groups, zoneTemplate),
+            zones = zones,
             ppcs = ppcs,
-            slots = generateSlots(params.groups, startFloor, endFloor, excludedFloors, params.firstFlat)
+            slots = slots
         )
     }
 
@@ -32,18 +37,8 @@ object SectionGenerator {
     }
 
     private fun parseExclusions(exclusions: String): Set<Int> {
-        return exclusions.split(",").map { it.trim().toInt() }.toSet()
-    }
-
-    private fun generateSections(
-        startFloor: Int,
-        endFloor: Int,
-        excludedFloors: Set<Int>,
-        groups: Int,
-        zoneTemplate: String
-    ): List<Section> {
-        // Здесь логика генерации секций
-        return emptyList() // заглушка
+        if (exclusions.isBlank()) return emptySet()
+        return exclusions.split(",").mapNotNull { it.trim().toIntOrNull() }.toSet()
     }
 
     private fun generateZones(groups: Int, zoneTemplate: String): List<Zone> {
@@ -70,15 +65,16 @@ object SectionGenerator {
             for (group in 1..groups) {
                 slots.add(
                     Slot(
-                slotNumber = slots.size + 1,
-                flatNumber = currentFlat,
-                floor = floor,
-                groupId = group,
-                servicePPCNumber = floor
-            )
-            currentFlat++
+                        slotNumber = slots.size + 1,
+                        flatNumber = currentFlat,
+                        floor = floor,
+                        groupId = group,
+                        servicePPCNumber = floor
+                    )
+                )
+                currentFlat++
+            }
         }
+        return slots
     }
-    return slots
-}
 }
