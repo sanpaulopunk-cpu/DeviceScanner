@@ -105,7 +105,7 @@ class UniqueGroupsActivity : AppCompatActivity() {
             file.writeText(sb.toString())
             created++
         }
-        Toast.makeText(this, "Создано таблиц: $created в ЖК/Дом «$jk»", Toast.LENGTH_LONG).show()
+        Toast.makeText(this, "Создано ППК/КС: $created в ЖК/Дом «$jk»", Toast.LENGTH_LONG).show()
         // Возвращаемся в MainActivity с очисткой стека мастера:
         // GenerationParams и TypicalGroups закроются, а не встретят нас при «Назад»
         val intent = Intent(this, MainActivity::class.java).apply {
