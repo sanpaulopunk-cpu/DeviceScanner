@@ -120,9 +120,10 @@ class NiimbotPrinter private constructor() {
             }
             writeChar = ch
             g.setCharacteristicNotification(ch, true)
-            g.getDescriptor(ch.uuid)?.let { d ->
-                d.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
-                g.writeDescriptor(d)
+            for (d in ch.descriptors) {
+    d.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+    g.writeDescriptor(d)
+}
             }
             connected = true
             handler.post { listener?.onConnected(deviceName) }
