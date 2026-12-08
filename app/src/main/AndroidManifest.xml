@@ -24,6 +24,9 @@
         <activity android:name="com.example.yourapp.ui.generator.TypicalGroupsActivity" />
         <activity android:name="com.example.yourapp.ui.generator.UniqueGroupsActivity" />
         <activity android:name=".ui.printer.PrinterActivity" android:exported="false" />
+        <activity
+            android:name="com.example.yourapp.ui.generator.ExceptionFlatsActivity"
+            android:exported="false" />
 
         <activity
             android:name=".SplashActivity"
