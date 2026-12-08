@@ -52,6 +52,7 @@ import com.example.devicescanner.data.printer.LabelSettings
 import com.example.devicescanner.data.printer.LabelSize
 import com.example.devicescanner.data.printer.NiimbotPrinter
 import com.example.devicescanner.data.DeviceTypes
+import com.example.devicescanner.BuildConfig
 
 class MainActivity : AppCompatActivity() {
 
@@ -1109,7 +1110,6 @@ class MainActivity : AppCompatActivity() {
             val folder = currentFolder
             if (folder != null) showTableList(folder) else showFolderList()
         }
-        buildListContainer()
         private fun showVersionLabel() {
     val root = findViewById<ViewGroup>(android.R.id.content)
     val versionView = TextView(this).apply {
@@ -1132,6 +1132,7 @@ class MainActivity : AppCompatActivity() {
     }
     root.addView(versionView)
 }
+        buildListContainer()
         showFolderList()
         openJkFromIntent()
         showVersionLabel()
