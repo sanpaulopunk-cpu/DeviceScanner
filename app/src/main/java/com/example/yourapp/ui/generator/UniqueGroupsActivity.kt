@@ -11,6 +11,8 @@ import com.example.devicescanner.R
 import com.example.yourapp.data.generators.SectionGenerator
 import com.example.yourapp.data.models.Section
 import java.io.File
+import android.content.Intent
+import com.example.devicescanner.MainActivity
 
 class UniqueGroupsActivity : AppCompatActivity() {
 
