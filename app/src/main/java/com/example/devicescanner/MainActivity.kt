@@ -197,7 +197,7 @@ class MainActivity : AppCompatActivity() {
             0
         }
 
-    private fun saveCurrent() {
+        private fun saveCurrent() {
         val file = currentTable ?: return
         try {
             file.writeText(
@@ -212,9 +212,9 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun loadTable(file: File) {
+
+        private fun loadTable(file: File) {
         rows.clear()
-        rows.add(DeviceRow(num, type, serial, parts.getOrNull(3)?.trim() ?: ""))
         try {
             file.readLines().forEach { line ->
                 val parts = line.split(";")
@@ -222,7 +222,7 @@ class MainActivity : AppCompatActivity() {
                     val num = parts[0].trim().toIntOrNull() ?: return@forEach
                     val type = parts[1].trim()
                     val serial = parts[2].trim()
-                    rows.add(DeviceRow(num, type, serial))
+                    rows.add(DeviceRow(num, type, serial, parts.getOrNull(3)?.trim() ?: ""))
                 }
             }
         } catch (e: Exception) {
@@ -237,6 +237,7 @@ class MainActivity : AppCompatActivity() {
             Toast.LENGTH_SHORT
         ).show()
     }
+
 
     // ---------- редактирование, удаление, перенос ----------
 
