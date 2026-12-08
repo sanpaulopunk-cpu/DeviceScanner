@@ -20,6 +20,9 @@ object WizardState {
     var uniqueSlots: MutableMap<Int, Set<Int>> = mutableMapOf()
     // Квартиры на этажах-исключениях: ключ = этаж, значение = количество квартир
     var exceptionFlats: MutableMap<Int, Int> = mutableMapOf()
+        // Номера этажей-исключений, добавленные на первом экране исключений
+    var exceptionFloorList: MutableList<Int> = mutableListOf()
+
 }
 
 class GenerationNamesActivity : AppCompatActivity() {
