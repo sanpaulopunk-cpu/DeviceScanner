@@ -1,42 +1,44 @@
-class GenerationNamesActivity : AppCompatActivity() {
+package com.example.yourapp.ui.generator
 
-    private lateinit var binding: ActivityGenerationNamesBinding
-    private lateinit var adapter: PPCAdapter
-    private val viewModel: GenerationViewModel by viewModels()
+import android.content.Intent
+import android.os.Bundle
+import android.widget.Button
+import android.widget.EditText
+import android.widget.Toast
+import androidx.appcompat.app.AppCompatActivity
+import com.example.devicescanner.R
+import com.example.yourapp.data.generators.SectionGenerator
+import com.example.yourapp.data.models.GenerationParams
+import com.example.yourapp.data.models.Section
+
+object GeneratedSectionHolder {
+    var section: Section? = null
+}
+
+class GenerationNamesActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        binding = ActivityGenerationNamesBinding.inflate(layoutInflater)
-        setContentView(binding.root)
+        setContentView(R.layout.activity_generation_names)
 
-        // Получаем параметры с предыдущего экрана
-        val params = intent.getSerializableExtra("GENERATION_PARAMS") as GenerationParams
+        val etZoneTemplate = findViewById<EditText>(R.id.etZoneTemplate)
+        val etPPCNames = findViewById<EditText>(R.id.etPPCNames)
 
-        // Инициализируем таблицу ППК (как раньше)
-        adapter = PPCAdapter()
-        binding.rvPPCs.layoutManager = LinearLayoutManager(this)
-        binding.rvPPCs.adapter = adapter
-        val ppcList = mutableListOf<PPC>()
-        for (i in 1..5) {
-            ppcList.add(PPC(id = "PPC_$i", name = ""))
+        val params = intent.getSerializableExtra("GENERATION_PARAMS") as? GenerationParams
+
+        findViewById<Button>(R.id.btnGenerate).setOnClickListener {
+            if (params == null) {
+                Toast.makeText(this, "Параметры не переданы", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val zoneTemplate = etZoneTemplate.text.toString().ifBlank { "{N}кв" }
+            val ppcNames = etPPCNames.text.toString()
+                .split(",")
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+            val section = SectionGenerator.generate(params, zoneTemplate, ppcNames)
+            GeneratedSectionHolder.section = section
+            startActivity(Intent(this, SlotTableActivity::class.java))
         }
-        adapter.submitList(ppcList)
-
-        // Обработчик кнопки Сгенерировать
-        binding.btnGenerate.setOnClickListener {
-            val zoneTemplate = binding.etZoneTemplate.text.toString()
-            val ppcNames = adapter.currentList.map { it.name }
-            // Запускаем генерацию через ViewModel
-            viewModel.startGeneration(params, zoneTemplate, ppcNames)
-            // Наблюдаем за результатом
-            lifecycleScope.launch {
-                viewModel.generatedSection.collect { section ->
-                    if (section != null) {
-                        // Переходим к таблице слотов с результатом
-                        val intent = Intent(this@GenerationNamesActivity, SlotTableActivity::class.java)
-        intent.putExtra("SECTION_DATA", section as Serializable)
-        startActivity(intent)
     }
-}
-}
 }
