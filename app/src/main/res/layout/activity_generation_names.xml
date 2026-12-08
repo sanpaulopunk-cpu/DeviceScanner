@@ -8,38 +8,38 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical">
-        <!-- Шаблон зоны -->
+
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="Шаблон зоны"
             android:textSize="16sp"
             android:textStyle="bold" />
+
         <EditText
             android:id="@+id/etZoneTemplate"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="{N}кв" />
 
-        <!-- Таблица ППК -->
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Названия ППК"
+            android:text="Названия ППК (через запятую)"
             android:textSize="16sp"
             android:textStyle="bold" />
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/rvPPCs"
-            android:layout_width="match_parent"
-            android:layout_height="300dp" />
 
-        <!-- Кнопка Сгенерировать -->
+        <EditText
+            android:id="@+id/etPPCNames"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="ППК-1, ППК-2" />
+
         <Button
             android:id="@+id/btnGenerate"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Сгенерировать"
-            android:background="@color/colorPrimary"
-            android:textColor="@android:color/white" />
+            android:text="Сгенерировать" />
+
     </LinearLayout>
 </ScrollView>
