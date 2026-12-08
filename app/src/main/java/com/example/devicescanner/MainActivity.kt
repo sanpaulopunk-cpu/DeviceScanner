@@ -1316,25 +1316,18 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun onCodeScanned(value: String) {
-    resultText.tag = value
-    resultText.text = "Идентификация устройства…"
+    val raw = value.trim()
+    // Из QR-ссылки devices.rubetek.com/sn/110129… берём сам серийник
+    val sn = if (raw.startsWith("http")) raw.substringAfterLast("/").trim() else raw
 
+    val localType = DeviceTypes.identify(sn)
+    resultText.text = if (localType != null)
+        "Тип: $localType (локально)\nПолучаю HEX с сайта…"
+    else
+        "Тип не опознан локально.\nЗагрузка данных с сайта…"
 
-    // Шаг 1: идентифицируем тип по серийнику
-    val deviceType = DeviceTypes.identify(value)
-
-
-    if (deviceType != null) {
-        // Тип найден локально — не обращаемся к серверу
-        resultText.text = "Тип устройства: $deviceType\nСерийный номер: $value"
-        askRowNumber(deviceType, value)
-    } else {
-        // Тип не найден — используем запасной путь (загрузка с сайта)
-        resultText.text = "Тип не опознан локально. Загрузка данных…"
-        loadPage(value) // старый код: запрос на сервер
-    }
+    loadPage(raw, localType)
 }
-
     // Ручной ввод серийного номера (последние 16 символов)
     private fun showManualInputDialog() {
         val input = EditText(this).apply {
@@ -1390,11 +1383,22 @@ class MainActivity : AppCompatActivity() {
                 val serial = match?.groupValues?.get(1).orEmpty()
 
                 runOnUiThread {
-                    resultText.text = buildString {
-                        append("Тип устройства: ${deviceType.ifEmpty { "не найден" }}")
-                        appendLine()
-                        append("Серийный номер: ${serial.ifEmpty { "не найден" }}")
-                    }
+    // Ваш существующий код для извлечения HEX оставляем без изменений
+    val hex = "HEX:\\s*([a-fA-F0-9]+)".toRegex()
+        .find(doc.text())?.groupValues?.get(1).orEmpty()
+
+
+    // Определяем тип: сначала локальный словарь, затем сайт, затем «неизв.»
+    val type = localType
+        ?: doc.selectFirst("h6.text-light-gray")?.text()?.takeIf { it.isNotBlank() }
+        ?: "неизв."
+
+    if (hex.isNotEmpty()) {
+        askRowNumber(type, hex)
+    } else {
+        resumeScanning()
+    }
+}
 
                     if (deviceType.isNotEmpty() && serial.isNotEmpty()) {
                         askRowNumber(deviceType, serial)
