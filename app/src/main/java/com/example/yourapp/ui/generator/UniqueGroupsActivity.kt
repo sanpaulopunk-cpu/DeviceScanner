@@ -1,5 +1,6 @@
 package com.example.yourapp.ui.generator
 
+import android.content.Intent
 import android.os.Bundle
 import android.widget.Button
 import android.widget.EditText
@@ -11,7 +12,6 @@ import com.example.devicescanner.R
 import com.example.yourapp.data.generators.SectionGenerator
 import com.example.yourapp.data.models.Section
 import java.io.File
-import android.content.Intent
 import com.example.devicescanner.MainActivity
 
 class UniqueGroupsActivity : AppCompatActivity() {
@@ -38,7 +38,8 @@ class UniqueGroupsActivity : AppCompatActivity() {
         for (i in 1..params.flatsPerTypicalFloor) {
             val groupId = params.typicalGroups + i
             val name = SectionGenerator.uniqueGroupName(
-                groupId, startFloor, startFloor, params, currentSuffix()
+                groupId, startFloor, startFloor, params, currentSuffix(),
+                WizardState.exceptionFlats
             )
             val b = Button(this).apply {
                 text = "$name — слотов: 0"
@@ -58,7 +59,8 @@ class UniqueGroupsActivity : AppCompatActivity() {
         val params = WizardState.params ?: return
         val startFloor = SectionGenerator.parseFloorsRange(params.floors).first
         val name = SectionGenerator.uniqueGroupName(
-            groupId, startFloor, startFloor, params, currentSuffix()
+            groupId, startFloor, startFloor, params, currentSuffix(),
+            WizardState.exceptionFlats
         )
         // Слоты, занятые типовыми группами и другими квартирами, —
         // они тёмно-серые и некликабельные, пересечения невозможны
@@ -81,26 +83,44 @@ class UniqueGroupsActivity : AppCompatActivity() {
             .setNegativeButton("Отмена", null)
             .show()
     }
+
     private fun generate() {
         val params = WizardState.params ?: return
         val section = SectionGenerator.generate(
-            params, WizardState.typicalNames, WizardState.uniqueSuffix
+            params,
+            WizardState.typicalNames,
+            WizardState.uniqueSuffix,
+            WizardState.exceptionFlats
         )
         saveTables(section)
     }
 
-    // Пишем таблицы ППК/КС в папку ЖК: одна строка на слот
+    // Пишем таблицы ППК/КС в папку ЖК: одна строка на слот.
+    // 6 колонок: №;Этаж;Квартира;Группа;Тип;Серийный — «Тип» и «Серийный»
+    // заполняются при сканировании, поэтому счётчик занятых слотов
+    // в MainActivity учитывает только реально привязанные УСО
     private fun saveTables(section: Section) {
         val jk = WizardState.jkName.ifBlank { "ЖК" }
+
+        if (WizardState.ppcNames.isEmpty()) {
+            Toast.makeText(
+                this,
+                "Названия ППК/КС не заданы — генерация прервана. Проверьте шаг названий",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+
         val folder = File(getExternalFilesDir(null) ?: filesDir, jk).apply { mkdirs() }
         var created = 0
         WizardState.ppcNames.forEach { name ->
             val clean = name.trim().replace("/", "_").replace("\\", "_")
+            if (clean.isBlank()) return@forEach
             val file = File(folder, "$clean.csv")
             val sb = StringBuilder()
-            sb.appendLine("№;Этаж;Квартира;Группа")
+            sb.appendLine("№;Этаж;Квартира;Группа;Тип;Серийный")
             section.slots.forEach { s ->
-                sb.appendLine("${s.slotNumber};${s.floor};${s.flatNumber};${s.groupId}")
+                sb.appendLine("${s.slotNumber};${s.floor};${s.flatNumber};${s.groupId};;")
             }
             file.writeText(sb.toString())
             created++
