@@ -206,7 +206,7 @@ class MainActivity : AppCompatActivity() {
             0
         }
 
-            private fun saveCurrent() {
+    private fun saveCurrent() {
         val file = currentTable ?: return
         try {
             val isLayout = rows.any { it.isLayout }
@@ -227,9 +227,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-
-
-            private fun loadTable(file: File) {
+    private fun loadTable(file: File) {
         rows.clear()
         try {
             file.readLines().forEach { line ->
@@ -268,8 +266,6 @@ class MainActivity : AppCompatActivity() {
         ).show()
     }
 
-
-
     // ---------- редактирование, удаление, перенос ----------
 
     private fun confirmDelete(message: String, onYes: () -> Unit) {
@@ -304,56 +300,26 @@ class MainActivity : AppCompatActivity() {
     }
 
     // Меню для ППК/КС: переименовать / переместить / экспорт Excel / экспорт JSON / удалить
-    private fun showTable() {
-        val header = currentTable?.let { "ППК/КС «${it.nameWithoutExtension}»" }
-            ?: "ППК/КС не выбрана"
-        if (rows.isEmpty()) {
-            AlertDialog.Builder(this)
-                .setTitle(header)
-                .setMessage("Пока пусто — отсканируйте устройство")
-                .setPositiveButton("Закрыть", null)
-                .show()
-            return
-        }
-
-        val occupied = rows.filter { it.serial.isNotBlank() }.sortedBy { it.num }
-        if (occupied.isEmpty()) {
-            AlertDialog.Builder(this)
-                .setTitle(header)
-                .setMessage("Запланировано слотов: ${rows.size}\nЗаполнено устройствами: 0")
-                .setPositiveButton("Закрыть", null)
-                .show()
-            return
-        }
-
-        val text = buildString {
-            appendLine(" №  | Название датчика            | Тип       | Группа | Hex")
-            appendLine("----+-----------------------------+-----------+--------+-----------------")
-            occupied.forEach { r ->
-                val model = DeviceTypes.modelOf(r.serial)
-                    ?: "неизв. (${DeviceTypes.codeOf(r.serial) ?: "—"})"
-                val typeShort = DeviceTypes.shortType(r.serial) ?: "—"
-                val group = r.group.ifBlank { "—" }
-                // Название датчика = № слота + тип датчика + группа
-                val name = "${r.num} $model $group"
-                appendLine(
-                    "%3d | %-27s | %-9s | %-6s | %s".format(
-                        r.num,
-                        name.take(27),
-                        typeShort.take(9),
-                        group.take(6),
-                        DeviceTypes.hexOf(r.serial)
-                    )
-                )
-            }
-            appendLine()
-            appendLine("Заполнено: ${occupied.size} из ${rows.size} слотов")
-        }.trimEnd()
-
+    private fun showTableMenu(folder: File, table: File) {
+        val items = arrayOf(
+            "✏ Переименовать",
+            "📦 Переместить в другой ЖК/Дом",
+            "📤 Экспорт в Excel (для загрузки в ППК)",
+            "📤 Экспорт для передачи (JSON)",
+            "🗑 Удалить ППК/КС"
+        )
         AlertDialog.Builder(this)
-            .setTitle(header)
-            .setMessage(text)
-            .setPositiveButton("Закрыть", null)
+            .setTitle("ППК/КС «${table.nameWithoutExtension}»")
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> renameTable(folder, table)
+                    1 -> moveTable(folder, table)
+                    2 -> exportToExcel(table)
+                    3 -> exportTableJson(folder, table)
+                    4 -> deleteTable(folder, table)
+                }
+            }
+            .setNegativeButton("Отмена", null)
             .show()
     }
 
@@ -1141,7 +1107,8 @@ class MainActivity : AppCompatActivity() {
         showFolderList()
         openJkFromIntent()
     }
-        // После генерации ППК: открываем список ППК/КС созданного ЖК/Дома
+
+    // После генерации ППК: открываем список ППК/КС созданного ЖК/Дома
     private fun openJkFromIntent() {
         val jk = intent?.getStringExtra("OPEN_JK") ?: return
         val folder = allFolders().firstOrNull { it.name == jk } ?: return
@@ -1154,7 +1121,6 @@ class MainActivity : AppCompatActivity() {
         setIntent(intent)
         openJkFromIntent()
     }
-
 
     override fun onRequestPermissionsResult(
         requestCode: Int,
@@ -1507,7 +1473,7 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
 
-            private fun addNewDevice(num: Int, type: String, serial: String) {
+    private fun addNewDevice(num: Int, type: String, serial: String) {
         val autoOn = LabelSettings.autoMode(this) != "never" && NiimbotPrinter.get().connected
         val customNeeded = autoOn && LabelSettings.parts(this).contains(LabelPart.CUSTOM)
 
@@ -1546,7 +1512,6 @@ class MainActivity : AppCompatActivity() {
             finish("")
         }
     }
-
 
     private fun printAutomated(num: Int, type: String, serial: String, custom: String) {
         val doPrint = {
@@ -1603,11 +1568,10 @@ class MainActivity : AppCompatActivity() {
         return textParts to qr
     }
 
-    // Группа УСО из файла раскладки (если он есть рядом с таблицей)
-        private fun findGroup(slot: Int): String? {
-        // Сначала смотрим в текущую таблицу (если это раскладка)
+    // Группа УСО: сначала из текущей таблицы-раскладки,
+    // потом из файла раскладки рядом (старые таблицы)
+    private fun findGroup(slot: Int): String? {
         rows.firstOrNull { it.num == slot && it.group.isNotBlank() }?.let { return it.group }
-        // Потом — рядом лежащий файл раскладки (старые таблицы)
         val table = currentTable ?: return null
         val folder = table.parentFile ?: return null
         val base = table.nameWithoutExtension
@@ -1625,8 +1589,9 @@ class MainActivity : AppCompatActivity() {
         return null
     }
 
-
-        private fun showTable() {
+    // Просмотр содержимого ППК/КС: только занятые слоты,
+    // с названием датчика, типом, группой и HEX серийника
+    private fun showTable() {
         val header = currentTable?.let { "ППК/КС «${it.nameWithoutExtension}»" }
             ?: "ППК/КС не выбрана"
         if (rows.isEmpty()) {
@@ -1638,32 +1603,38 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        val isLayout = rows.any { it.isLayout }
+        val occupied = rows.filter { it.serial.isNotBlank() }.sortedBy { it.num }
+        if (occupied.isEmpty()) {
+            AlertDialog.Builder(this)
+                .setTitle(header)
+                .setMessage("Запланировано слотов: ${rows.size}\nЗаполнено устройствами: 0")
+                .setPositiveButton("Закрыть", null)
+                .show()
+            return
+        }
+
         val text = buildString {
-            if (isLayout) {
-                appendLine(" № | Этаж | Кв. | Группа | Тип | Серийный")
-                appendLine("---+------+-----+--------+-----+---------")
-                rows.forEach { r ->
-                    appendLine(
-                        "%3d | %-4s | %-4s | %-6s | %-10s | %s".format(
-                            r.num, r.floor, r.flat,
-                            r.group.ifBlank { "—" },
-                            r.type.ifBlank { "—" },
-                            r.serial.ifBlank { "—" }
-                        )
+            appendLine(" №  | Название датчика            | Тип       | Группа | Hex")
+            appendLine("----+-----------------------------+-----------+--------+-----------------")
+            occupied.forEach { r ->
+                val model = DeviceTypes.modelOf(r.serial)
+                    ?: "неизв. (${DeviceTypes.codeOf(r.serial) ?: "—"})"
+                val typeShort = DeviceTypes.shortType(r.serial) ?: "—"
+                val group = r.group.ifBlank { "—" }
+                // Название датчика = № слота + тип датчика + группа
+                val name = "${r.num} $model $group"
+                appendLine(
+                    "%3d | %-27s | %-9s | %-6s | %s".format(
+                        r.num,
+                        name.take(27),
+                        typeShort.take(9),
+                        group.take(6),
+                        DeviceTypes.hexOf(r.serial)
                     )
-                }
-                appendLine()
-                appendLine("Заполнено устройствами: ${rows.count { it.serial.isNotBlank() }} из ${rows.size} слотов")
-            } else {
-                appendLine(" №  | Тип        | Серийный")
-                appendLine("----+------------+-----------")
-                rows.forEach { r ->
-                    appendLine("%3d | %-10s | %s".format(r.num, r.type, r.serial))
-                }
-                appendLine()
-                appendLine("Всего записей: ${rows.size} (свободно ${250 - rows.size})")
+                )
             }
+            appendLine()
+            appendLine("Заполнено: ${occupied.size} из ${rows.size} слотов")
         }.trimEnd()
 
         AlertDialog.Builder(this)
@@ -1672,7 +1643,6 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton("Закрыть", null)
             .show()
     }
-
 
     override fun onDestroy() {
         super.onDestroy()
