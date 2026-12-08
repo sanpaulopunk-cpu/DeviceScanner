@@ -51,6 +51,7 @@ import com.example.devicescanner.data.printer.LabelRenderer
 import com.example.devicescanner.data.printer.LabelSettings
 import com.example.devicescanner.data.printer.LabelSize
 import com.example.devicescanner.data.printer.NiimbotPrinter
+import com.example.devicescanner.data.DeviceTypes
 
 class MainActivity : AppCompatActivity() {
 
@@ -303,26 +304,56 @@ class MainActivity : AppCompatActivity() {
     }
 
     // Меню для ППК/КС: переименовать / переместить / экспорт Excel / экспорт JSON / удалить
-    private fun showTableMenu(folder: File, table: File) {
-        val items = arrayOf(
-            "✏ Переименовать",
-            "📦 Переместить в другой ЖК/Дом",
-            "📤 Экспорт в Excel (для загрузки в ППК)",
-            "📤 Экспорт для передачи (JSON)",
-            "🗑 Удалить ППК/КС"
-        )
-        AlertDialog.Builder(this)
-            .setTitle("ППК/КС «${table.nameWithoutExtension}»")
-            .setItems(items) { _, which ->
-                when (which) {
-                    0 -> renameTable(folder, table)
-                    1 -> moveTable(folder, table)
-                    2 -> exportToExcel(table)
-                    3 -> exportTableJson(folder, table)
-                    4 -> deleteTable(folder, table)
-                }
+    private fun showTable() {
+        val header = currentTable?.let { "ППК/КС «${it.nameWithoutExtension}»" }
+            ?: "ППК/КС не выбрана"
+        if (rows.isEmpty()) {
+            AlertDialog.Builder(this)
+                .setTitle(header)
+                .setMessage("Пока пусто — отсканируйте устройство")
+                .setPositiveButton("Закрыть", null)
+                .show()
+            return
+        }
+
+        val occupied = rows.filter { it.serial.isNotBlank() }.sortedBy { it.num }
+        if (occupied.isEmpty()) {
+            AlertDialog.Builder(this)
+                .setTitle(header)
+                .setMessage("Запланировано слотов: ${rows.size}\nЗаполнено устройствами: 0")
+                .setPositiveButton("Закрыть", null)
+                .show()
+            return
+        }
+
+        val text = buildString {
+            appendLine(" №  | Название датчика            | Тип       | Группа | Hex")
+            appendLine("----+-----------------------------+-----------+--------+-----------------")
+            occupied.forEach { r ->
+                val model = DeviceTypes.modelOf(r.serial)
+                    ?: "неизв. (${DeviceTypes.codeOf(r.serial) ?: "—"})"
+                val typeShort = DeviceTypes.shortType(r.serial) ?: "—"
+                val group = r.group.ifBlank { "—" }
+                // Название датчика = № слота + тип датчика + группа
+                val name = "${r.num} $model $group"
+                appendLine(
+                    "%3d | %-27s | %-9s | %-6s | %s".format(
+                        r.num,
+                        name.take(27),
+                        typeShort.take(9),
+                        group.take(6),
+                        DeviceTypes.hexOf(r.serial)
+                    )
+                )
             }
-            .setNegativeButton("Отмена", null)
+            appendLine()
+            appendLine("Заполнено: ${occupied.size} из ${rows.size} слотов")
+        }.trimEnd()
+
+        AlertDialog.Builder(this)
+            .setTitle(header)
+            .setMessage(text)
+            .setPositiveButton("Закрыть", null)
             .show()
     }
 
