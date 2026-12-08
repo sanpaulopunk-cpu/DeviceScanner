@@ -123,7 +123,7 @@ class NiimbotPrinter private constructor() {
                 handler.post { listener?.onDisconnected("это не принтер Niimbot") }
                 return
             }
-            writeChar = ch
+           writeChar = ch
             g.setCharacteristicNotification(ch, true)
             for (d in ch.descriptors) {
                 d.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
