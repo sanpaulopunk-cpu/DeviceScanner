@@ -34,17 +34,22 @@ object SectionGenerator {
     // Формула: база этажа F = firstFlat + Σ квартир этажей от начала до F-1.
     // Квартира с порядковым номером i (с 1): база + i - 1.
     fun firstFlatOnFloor(
-        floor: Int,
-        startFloor: Int,
-        params: GenerationParams,
-        exceptionFlats: Map<Int, Int> = emptyMap()
-    ): Int {
-        var flat = params.firstFlat
-        for (f in startFloor until floor) {
-            flat += flatsOnFloor(f, params, exceptionFlats)
-        }
-        return flat
+    floor: Int,
+    startFloor: Int,
+    params: GenerationParams,
+    exceptionFlats: Map<Int, Int> = emptyMap()
+): Int {
+    var flat = params.firstFlat
+    
+    // Проходимся по всем этажам от startFloor до floor
+    for (f in startFloor..(floor - 1)) {
+        // Добавляем количество квартир на текущем этаже
+        val flats = flatsOnFloor(f, params, exceptionFlats)
+        flat += flats
     }
+    
+    return flat
+}
 
     fun generate(
         params: GenerationParams,
