@@ -53,10 +53,10 @@ class MainActivity : AppCompatActivity() {
     companion object {
         const val MAX_FOLDERS = 10
         const val MAX_TABLES = 250
-        const val MAX_ROWS = 250     // <-- новое: максимум УСО в одной ППК/КС
+        const val MAX_ROWS = 250     // максимум УСО в одной ППК/КС
         const val CAMERA_REQUEST_CODE = 100
         const val IMPORT_REQUEST_CODE = 101
-        const val SCAN_FRAME_SIDE_CM = 4f // Размер 4×4 см
+        const val SCAN_FRAME_SIDE_CM = 4f // Размер прицела 4×4 см
     }
 
     private lateinit var previewView: PreviewView
@@ -69,14 +69,14 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tableButton: Button
     private lateinit var filesButton: Button
 
-    // Экран со списками (создаётся программически)
+    // Экран со списками (создаётся программно)
     private lateinit var listScroll: ScrollView
     private lateinit var listContent: LinearLayout
 
     private val rows = mutableListOf<DeviceRow>()
     private var currentTable: File? = null
     private var currentFolder: File? = null // ЖК/Дом, в котором мы сейчас находимся
-    private var importTarget: File? = null
+    private var importTarget: File? = null  // ЖК/Дом, в который идёт импорт
 
     @Volatile private var scanning = false
     @Volatile private var lastScanned: String? = null
@@ -260,7 +260,7 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-   // Меню для ППК/КС: переименовать / переместить / экспорт Excel / экспорт JSON / удалить
+    // Меню для ППК/КС: переименовать / переместить / экспорт Excel / экспорт JSON / удалить
     private fun showTableMenu(folder: File, table: File) {
         val items = arrayOf(
             "✏ Переименовать",
@@ -283,6 +283,7 @@ class MainActivity : AppCompatActivity() {
             .setNegativeButton("Отмена", null)
             .show()
     }
+
     private fun renameFolder(folder: File) {
         askName(
             "Переименовать ЖК/Дом",
@@ -491,7 +492,8 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-     private fun exportToExcel(table: File) {
+    // Экспорт одной ППК/КС в Excel (для загрузки в ППК)
+    private fun exportToExcel(table: File) {
         val data = mutableListOf<Triple<Int, String, String>>()
         try {
             table.readLines().forEach { line ->
@@ -528,7 +530,10 @@ class MainActivity : AppCompatActivity() {
             }
         }
     }
-     // Сериализация одной ППК/КС в JSON. Строки храним как массивы полей —
+
+    // ---------- экспорт JSON (для передачи на другое устройство) ----------
+
+    // Сериализация одной ППК/КС в JSON. Строки храним как массивы полей —
     // сохраняется всё содержимое, включая серийники, поэтому привязка УСО
     // на другом устройстве восстановится без потерь
     private fun tableJson(table: File): JSONObject {
@@ -621,6 +626,10 @@ class MainActivity : AppCompatActivity() {
             .setNegativeButton("Отмена", null)
             .show()
     }
+
+    // ---------- общий доступ к файлам ----------
+
+    // Отправка файла через системное меню «Поделиться» (мессенджер, почта и т.д.)
     private fun shareFile(file: File, mime: String, title: String) {
         try {
             val uri = FileProvider.getUriForFile(
@@ -640,7 +649,10 @@ class MainActivity : AppCompatActivity() {
             ).show()
         }
     }
-     // Импорт ППК/КС из выбранного файла: JSON, zip с JSON или одиночный csv
+
+    // ---------- импорт (JSON, zip с JSON, одиночный csv) ----------
+
+    // Выбор файла для импорта в указанный ЖК/Дом
     private fun importInto(folder: File) {
         importTarget = folder
         val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
@@ -653,6 +665,7 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    // Приём выбранного файла и разбор по типу
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != IMPORT_REQUEST_CODE || resultCode != RESULT_OK) {
@@ -724,122 +737,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun displayNameOf(uri: Uri): String =
-        contentResolver.query(uri, null, null, null, null)
-            ?.use { c ->
-                val idx = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-                if (idx >= 0 && c.moveToFirst()) File(c.getString(idx)).nameWithoutExtension else "Импорт"
-            }
-            ?: "Импорт"
-
-    // Разбор JSON: один файл = одна ППК/КС (ключ "table"), старый формат с
-    // "tables" тоже принимается. CSV восстанавливается из массивов полей —
-    // тип и серийный номер УСО сохраняются для привязки
-    private fun importJsonText(folder: File, text: String): Pair<Int, Int> {
-        val root = JSONObject(text)
-        var imported = 0
-        var skipped = 0
-        val writeTable: (JSONObject) -> Unit = { obj ->
-            val name = sanitizeName(obj.optString("name", "Таблица"))
-            val dest = File(folder, "$name.csv")
-            if (dest.exists()) {
-                skipped++
-            } else {
-                val fmt = obj.optString("format", "devices")
-                val sb = StringBuilder()
-                if (fmt == "layout") sb.appendLine("№;Этаж;Квартира;Группа")
-                val rows = obj.optJSONArray("rows") ?: JSONArray()
-                for (j in 0 until rows.length()) {
-                    val arr = rows.getJSONArray(j)
-                    sb.appendLine((0 until arr.length()).joinToString(";") { arr.getString(it) })
-                }
-                dest.writeText(sb.toString())
-                imported++
-            }
-        }
-        if (root.has("table")) {
-            writeTable(root.getJSONObject("table"))
-        } else if (root.has("tables")) {
-            val arr = root.getJSONArray("tables")
-            for (i in 0 until arr.length()) writeTable(arr.getJSONObject(i))
-        } else {
-            throw IllegalArgumentException("В файле нет таблицы или массива tables")
-        }
-        return imported to skipped
-    }
-
-    
-     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != IMPORT_REQUEST_CODE || resultCode != RESULT_OK) {
-            importTarget = null
-            return
-        }
-        val uri = data?.data
-        val folder = importTarget
-        importTarget = null
-        if (uri == null || folder == null) return
-        analyzerExecutor.execute {
-            var imported = 0
-            var skipped = 0
-            var error: String? = null
-            try {
-                contentResolver.openInputStream(uri)?.use { input ->
-                    val bytes = input.readBytes()
-                    val text = String(bytes, Charsets.UTF_8)
-                    val isZip = bytes.size >= 2 &&
-                            bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()
-                    val isJson = text.trimStart().startsWith("{")
-                    when {
-                        isJson -> {
-                            val res = importJsonText(folder, text)
-                            imported = res.first
-                            skipped = res.second
-                        }
-                        isZip -> {
-                            val bais = java.io.ByteArrayInputStream(bytes)
-                            ZipInputStream(bais).use { zip ->
-                                var entry = zip.nextEntry
-                                while (entry != null) {
-                                    if (!entry.isDirectory && entry.name.endsWith(".json")) {
-                                        val inner = zip.readBytes().toString(Charsets.UTF_8)
-                                        val res = importJsonText(folder, inner)
-                                        imported += res.first
-                                        skipped += res.second
-                                    }
-                                    entry = zip.nextEntry
-                                }
-                            }
-                        }
-                        else -> {
-                            val name = displayNameOf(uri)
-                            val dest = File(folder, "$name.csv")
-                            if (dest.exists()) skipped++
-                            else {
-                                dest.writeText(text)
-                                imported++
-                            }
-                        }
-                    }
-                } ?: run { error = "Не удалось открыть файл" }
-            } catch (e: Exception) {
-                error = e.message ?: "неизвестная ошибка"
-            }
-            runOnUiThread {
-                if (error != null) {
-                    Toast.makeText(this, "Ошибка импорта: $error", Toast.LENGTH_LONG).show()
-                } else {
-                    Toast.makeText(
-                        this,
-                        "Импортировано: $imported, пропущено (уже есть): $skipped",
-                        Toast.LENGTH_LONG
-                    ).show()
-                    if (currentFolder == folder) showTableList(folder)
-                }
-            }
-        }
-    }
-
+    // Имя файла из системного провайдера (без расширения)
     private fun displayNameOf(uri: Uri): String =
         contentResolver.query(uri, null, null, null, null)
             ?.use { c ->
@@ -1021,12 +919,12 @@ class MainActivity : AppCompatActivity() {
             }
         )
         listContent.addView(
-    listItemButton("+++ Мастер генерации ППК") {
-        val intent = Intent(this, GenerationParamsActivity::class.java)
-        intent.putExtra("JK_NAME", folder.name)
-        startActivity(intent)
-    }
-)
+            listItemButton("+++ Мастер генерации ППК") {
+                val intent = Intent(this, GenerationParamsActivity::class.java)
+                intent.putExtra("JK_NAME", folder.name)
+                startActivity(intent)
+            }
+        )
         listScroll.visibility = View.VISIBLE
     }
 
@@ -1195,6 +1093,9 @@ class MainActivity : AppCompatActivity() {
             super.onBackPressed()
         }
     }
+
+    // Возврат на экран списков (например, после мастера генерации) —
+    // перечитываем содержимое из файловой системы, чтобы показать новые ППК/КС
     override fun onResume() {
         super.onResume()
         if (::listScroll.isInitialized && listScroll.visibility == View.VISIBLE) {
