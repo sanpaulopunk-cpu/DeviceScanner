@@ -54,7 +54,11 @@ import com.example.devicescanner.data.printer.NiimbotPrinter
 
 class MainActivity : AppCompatActivity() {
 
-     data class DeviceRow(val num: Int, val type: String, val serial: String, val label: String = "")
+     data class DeviceRow(
+        val num: Int, val type: String, val serial: String, val label: String = "",
+        val floor: String = "", val flat: String = "", val group: String = "",
+        val isLayout: Boolean = false
+    )
 
     companion object {
         const val MAX_FOLDERS = 10
@@ -191,39 +195,63 @@ class MainActivity : AppCompatActivity() {
         try {
             file.readLines().count { line ->
                 val parts = line.split(";")
-                parts.size >= 3 && parts[0].trim().toIntOrNull() != null
+                if (parts.size < 3 || parts[0].trim().toIntOrNull() == null)
+                    return@count false
+                // Раскладка: строка занята, только если в неё вписан серийник
+                if (parts.size >= 6) parts.getOrNull(5)?.trim()?.isNotEmpty() == true
+                else true
             }
         } catch (e: Exception) {
             0
         }
 
-        private fun saveCurrent() {
+            private fun saveCurrent() {
         val file = currentTable ?: return
         try {
-            file.writeText(
-                rows.sortedBy { it.num }
-                    .joinToString("\n") { r ->
-                        if (r.label.isBlank()) "${r.num};${r.type};${r.serial}"
-                        else "${r.num};${r.type};${r.serial};${r.label}"
-                    }
+            val isLayout = rows.any { it.isLayout }
+            val sb = StringBuilder()
+            if (isLayout) sb.appendLine("№;Этаж;Квартира;Группа;Тип;Серийный")
+            sb.append(
+                rows.sortedBy { it.num }.joinToString("\n") { r ->
+                    if (isLayout)
+                        listOf(r.num, r.floor, r.flat, r.group, r.type, r.serial)
+                            .joinToString(";")
+                    else if (r.label.isBlank()) "${r.num};${r.type};${r.serial}"
+                    else "${r.num};${r.type};${r.serial};${r.label}"
+                }
             )
+            file.writeText(sb.toString())
         } catch (e: Exception) {
             Toast.makeText(this, "Ошибка сохранения: ${e.message}", Toast.LENGTH_LONG).show()
         }
     }
 
 
-        private fun loadTable(file: File) {
+
+            private fun loadTable(file: File) {
         rows.clear()
         try {
             file.readLines().forEach { line ->
                 val parts = line.split(";")
-                if (parts.size >= 3) {
-                    val num = parts[0].trim().toIntOrNull() ?: return@forEach
-                    val type = parts[1].trim()
-                    val serial = parts[2].trim()
-                    rows.add(DeviceRow(num, type, serial, parts.getOrNull(3)?.trim() ?: ""))
-                }
+                if (parts.size < 3) return@forEach
+                val num = parts[0].trim().toIntOrNull() ?: return@forEach
+                rows.add(
+                    if (parts.size >= 6) {
+                        // Строка раскладки: №;Этаж;Квартира;Группа;Тип;Серийный
+                        DeviceRow(
+                            num,
+                            type = parts.getOrNull(4)?.trim() ?: "",
+                            serial = parts.getOrNull(5)?.trim() ?: "",
+                            floor = parts[1].trim(),
+                            flat = parts[2].trim(),
+                            group = parts.getOrNull(3)?.trim() ?: "",
+                            isLayout = true
+                        )
+                    } else {
+                        DeviceRow(num, parts[1].trim(), parts[2].trim(),
+                            parts.getOrNull(3)?.trim() ?: "")
+                    }
+                )
             }
         } catch (e: Exception) {
             Toast.makeText(this, "Ошибка чтения: ${e.message}", Toast.LENGTH_LONG).show()
@@ -231,12 +259,14 @@ class MainActivity : AppCompatActivity() {
         rows.sortBy { it.num }
         currentTable = file
         enableScanButton()
+        val occupied = countRows(file)
         Toast.makeText(
             this,
-            "Открыт ППК/КС «${file.nameWithoutExtension}»: записей ${rows.size}",
+            "Открыт ППК/КС «${file.nameWithoutExtension}»: слотов ${rows.size}, занято $occupied",
             Toast.LENGTH_SHORT
         ).show()
     }
+
 
 
     // ---------- редактирование, удаление, перенос ----------
@@ -1412,7 +1442,9 @@ class MainActivity : AppCompatActivity() {
                     }
                     else -> {
                         val existingDevice = rows.find { it.num == num }
-                        if (existingDevice != null) {
+                        val planned = existingDevice != null &&
+                                existingDevice.isLayout && existingDevice.serial.isBlank()
+                        if (existingDevice != null && !planned) {
                             AlertDialog.Builder(this)
                                 .setTitle("Строка занята")
                                 .setMessage(
@@ -1444,12 +1476,20 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
 
-        private fun addNewDevice(num: Int, type: String, serial: String) {
+            private fun addNewDevice(num: Int, type: String, serial: String) {
         val autoOn = LabelSettings.autoMode(this) != "never" && NiimbotPrinter.get().connected
         val customNeeded = autoOn && LabelSettings.parts(this).contains(LabelPart.CUSTOM)
 
         fun finish(custom: String) {
-            rows.add(DeviceRow(num, type, serial, custom))
+            val planned = rows.find {
+                it.num == num && it.isLayout && it.serial.isBlank()
+            }
+            if (planned != null) {
+                val idx = rows.indexOf(planned)
+                rows[idx] = planned.copy(type = type, serial = serial, label = custom)
+            } else {
+                rows.add(DeviceRow(num, type, serial, custom))
+            }
             rows.sortBy { it.num }
             if (currentTable != null) {
                 saveCurrent()
@@ -1475,6 +1515,7 @@ class MainActivity : AppCompatActivity() {
             finish("")
         }
     }
+
 
     private fun printAutomated(num: Int, type: String, serial: String, custom: String) {
         val doPrint = {
@@ -1551,7 +1592,7 @@ class MainActivity : AppCompatActivity() {
     }
 
 
-    private fun showTable() {
+        private fun showTable() {
         val header = currentTable?.let { "ППК/КС «${it.nameWithoutExtension}»" }
             ?: "ППК/КС не выбрана"
         if (rows.isEmpty()) {
@@ -1563,14 +1604,32 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
+        val isLayout = rows.any { it.isLayout }
         val text = buildString {
-            appendLine(" №  | Тип        | Серийный")
-            appendLine("----+------------+-----------")
-            rows.forEach { r ->
-                appendLine("%3d | %-10s | %s".format(r.num, r.type, r.serial))
+            if (isLayout) {
+                appendLine(" № | Этаж | Кв. | Группа | Тип | Серийный")
+                appendLine("---+------+-----+--------+-----+---------")
+                rows.forEach { r ->
+                    appendLine(
+                        "%3d | %-4s | %-4s | %-6s | %-10s | %s".format(
+                            r.num, r.floor, r.flat,
+                            r.group.ifBlank { "—" },
+                            r.type.ifBlank { "—" },
+                            r.serial.ifBlank { "—" }
+                        )
+                    )
+                }
+                appendLine()
+                appendLine("Заполнено устройствами: ${rows.count { it.serial.isNotBlank() }} из ${rows.size} слотов")
+            } else {
+                appendLine(" №  | Тип        | Серийный")
+                appendLine("----+------------+-----------")
+                rows.forEach { r ->
+                    appendLine("%3d | %-10s | %s".format(r.num, r.type, r.serial))
+                }
+                appendLine()
+                appendLine("Всего записей: ${rows.size} (свободно ${250 - rows.size})")
             }
-            appendLine()
-            appendLine("Всего записей: ${rows.size} (свободно ${250 - rows.size})")
         }.trimEnd()
 
         AlertDialog.Builder(this)
@@ -1579,6 +1638,7 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton("Закрыть", null)
             .show()
     }
+
 
     override fun onDestroy() {
         super.onDestroy()
