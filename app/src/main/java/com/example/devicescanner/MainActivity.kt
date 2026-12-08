@@ -517,6 +517,99 @@ class MainActivity : AppCompatActivity() {
             }
         }
     }
+     // Сериализация одной ППК/КС в JSON. Строки храним как массивы полей —
+    // сохраняется всё содержимое, включая серийники, поэтому привязка УСО
+    // на другом устройстве восстановится без потерь
+    private fun tableJson(table: File): JSONObject {
+        val obj = JSONObject()
+        obj.put("name", table.nameWithoutExtension)
+        val isLayout = table.readLines().firstOrNull()?.contains("Этаж") == true
+        obj.put("format", if (isLayout) "layout" else "devices")
+        val rowsArr = JSONArray()
+        table.readLines().forEach { line ->
+            val parts = line.split(";")
+            if (parts.isEmpty() || parts[0].trim() == "№") return@forEach
+            if (parts[0].trim().toIntOrNull() == null) return@forEach
+            val arr = JSONArray()
+            parts.forEach { arr.put(it.trim()) }
+            rowsArr.put(arr)
+        }
+        obj.put("rows", rowsArr)
+        return obj
+    }
+
+    // Экспорт одной ППК/КС в JSON для передачи на другое устройство
+    private fun exportTableJson(folder: File, table: File) {
+        analyzerExecutor.execute {
+            try {
+                val root = JSONObject()
+                root.put("app", "DeviceScanner")
+                root.put("version", 1)
+                root.put("jk", folder.name)
+                root.put("table", tableJson(table))
+                val exportDir = File(filesRoot(), "export").apply { mkdirs() }
+                val out = File(exportDir, "${sanitizeName(table.nameWithoutExtension)}.json")
+                out.writeText(root.toString(2))
+                runOnUiThread {
+                    shareFile(out, "application/json", "Отправить ППК/КС «${table.nameWithoutExtension}»")
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    Toast.makeText(this, "Ошибка экспорта: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    // Экспорт ЖК: пользователь выбирает ППК/КС, на выходе zip с JSON-файлами
+    private fun exportFolderZip(folder: File) {
+        val tables = tablesIn(folder)
+        if (tables.isEmpty()) {
+            Toast.makeText(this, "В ЖК/Доме нет ППК/КС — экспортировать нечего", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val names = tables.map { it.nameWithoutExtension }.toTypedArray()
+        val checked = BooleanArray(names.size) { true }
+        AlertDialog.Builder(this)
+            .setTitle("Выберите ППК/КС для экспорта")
+            .setMultiChoiceItems(names, checked) { _, which, isChecked ->
+                checked[which] = isChecked
+            }
+            .setPositiveButton("Экспорт") { _, _ ->
+                val selected = tables.filterIndexed { i, _ -> checked[i] }
+                if (selected.isEmpty()) {
+                    Toast.makeText(this, "Ничего не выбрано", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                analyzerExecutor.execute {
+                    try {
+                        val exportDir = File(filesRoot(), "export").apply { mkdirs() }
+                        val out = File(exportDir, "${sanitizeName(folder.name)}.zip")
+                        ZipOutputStream(BufferedOutputStream(FileOutputStream(out))).use { zip ->
+                            selected.forEach { t ->
+                                val obj = JSONObject()
+                                obj.put("app", "DeviceScanner")
+                                obj.put("version", 1)
+                                obj.put("jk", folder.name)
+                                obj.put("table", tableJson(t))
+                                zip.putNextEntry(ZipEntry("${sanitizeName(t.nameWithoutExtension)}.json"))
+                                zip.write(obj.toString(2).toByteArray(Charsets.UTF_8))
+                                zip.closeEntry()
+                            }
+                        }
+                        runOnUiThread {
+                            shareFile(out, "application/zip", "Отправить ЖК «${folder.name}»")
+                        }
+                    } catch (e: Exception) {
+                        runOnUiThread {
+                            Toast.makeText(this, "Ошибка экспорта: ${e.message}", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
 
     private fun shareFile(file: File) {
         try {
