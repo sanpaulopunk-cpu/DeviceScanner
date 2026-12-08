@@ -16,6 +16,8 @@
         <activity android:name="com.example.yourapp.ui.generator.GenerationParamsActivity" />
         <activity android:name="com.example.yourapp.ui.generator.GenerationNamesActivity" />
         <activity android:name="com.example.yourapp.ui.generator.SlotTableActivity" />
+        <activity android:name="com.example.yourapp.ui.generator.TypicalGroupsActivity" />
+        <activity android:name="com.example.yourapp.ui.generator.UniqueGroupsActivity" />
 
         <activity
             android:name=".SplashActivity"
