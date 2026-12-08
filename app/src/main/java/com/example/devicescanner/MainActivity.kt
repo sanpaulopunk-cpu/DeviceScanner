@@ -640,6 +640,133 @@ class MainActivity : AppCompatActivity() {
             ).show()
         }
     }
+     // Импорт ППК/КС из выбранного файла: JSON, zip с JSON или одиночный csv
+    private fun importInto(folder: File) {
+        importTarget = folder
+        val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+        }
+        startActivityForResult(
+            Intent.createChooser(intent, "Выберите файл (JSON, zip или csv)"),
+            IMPORT_REQUEST_CODE
+        )
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != IMPORT_REQUEST_CODE || resultCode != RESULT_OK) {
+            importTarget = null
+            return
+        }
+        val uri = data?.data
+        val folder = importTarget
+        importTarget = null
+        if (uri == null || folder == null) return
+        analyzerExecutor.execute {
+            var imported = 0
+            var skipped = 0
+            var error: String? = null
+            try {
+                contentResolver.openInputStream(uri)?.use { input ->
+                    val bytes = input.readBytes()
+                    val text = String(bytes, Charsets.UTF_8)
+                    val isZip = bytes.size >= 2 &&
+                            bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()
+                    val isJson = text.trimStart().startsWith("{")
+                    when {
+                        isJson -> {
+                            val res = importJsonText(folder, text)
+                            imported = res.first
+                            skipped = res.second
+                        }
+                        isZip -> {
+                            val bais = java.io.ByteArrayInputStream(bytes)
+                            ZipInputStream(bais).use { zip ->
+                                var entry = zip.nextEntry
+                                while (entry != null) {
+                                    if (!entry.isDirectory && entry.name.endsWith(".json")) {
+                                        val inner = zip.readBytes().toString(Charsets.UTF_8)
+                                        val res = importJsonText(folder, inner)
+                                        imported += res.first
+                                        skipped += res.second
+                                    }
+                                    entry = zip.nextEntry
+                                }
+                            }
+                        }
+                        else -> {
+                            val name = displayNameOf(uri)
+                            val dest = File(folder, "$name.csv")
+                            if (dest.exists()) skipped++
+                            else {
+                                dest.writeText(text)
+                                imported++
+                            }
+                        }
+                    }
+                } ?: run { error = "Не удалось открыть файл" }
+            } catch (e: Exception) {
+                error = e.message ?: "неизвестная ошибка"
+            }
+            runOnUiThread {
+                if (error != null) {
+                    Toast.makeText(this, "Ошибка импорта: $error", Toast.LENGTH_LONG).show()
+                } else {
+                    Toast.makeText(
+                        this,
+                        "Импортировано: $imported, пропущено (уже есть): $skipped",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    if (currentFolder == folder) showTableList(folder)
+                }
+            }
+        }
+    }
+
+    private fun displayNameOf(uri: Uri): String =
+        contentResolver.query(uri, null, null, null, null)
+            ?.use { c ->
+                val idx = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0 && c.moveToFirst()) File(c.getString(idx)).nameWithoutExtension else "Импорт"
+            }
+            ?: "Импорт"
+
+    // Разбор JSON: один файл = одна ППК/КС (ключ "table"), старый формат с
+    // "tables" тоже принимается. CSV восстанавливается из массивов полей —
+    // тип и серийный номер УСО сохраняются для привязки
+    private fun importJsonText(folder: File, text: String): Pair<Int, Int> {
+        val root = JSONObject(text)
+        var imported = 0
+        var skipped = 0
+        val writeTable: (JSONObject) -> Unit = { obj ->
+            val name = sanitizeName(obj.optString("name", "Таблица"))
+            val dest = File(folder, "$name.csv")
+            if (dest.exists()) {
+                skipped++
+            } else {
+                val fmt = obj.optString("format", "devices")
+                val sb = StringBuilder()
+                if (fmt == "layout") sb.appendLine("№;Этаж;Квартира;Группа")
+                val rows = obj.optJSONArray("rows") ?: JSONArray()
+                for (j in 0 until rows.length()) {
+                    val arr = rows.getJSONArray(j)
+                    sb.appendLine((0 until arr.length()).joinToString(";") { arr.getString(it) })
+                }
+                dest.writeText(sb.toString())
+                imported++
+            }
+        }
+        if (root.has("table")) {
+            writeTable(root.getJSONObject("table"))
+        } else if (root.has("tables")) {
+            val arr = root.getJSONArray("tables")
+            for (i in 0 until arr.length()) writeTable(arr.getJSONObject(i))
+        } else {
+            throw IllegalArgumentException("В файле нет таблицы или массива tables")
+        }
+        return imported to skipped
+    }
 
     
      override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
