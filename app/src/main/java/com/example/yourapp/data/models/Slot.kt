@@ -1,3 +1,5 @@
+package com.example.yourapp.data.models
+
 data class Slot(
     val slotNumber: Int,
     val flatNumber: Int,
