@@ -9,6 +9,10 @@
         android:icon="@mipmap/ic_launcher"
         android:label="DeviceScanner"
         android:theme="@style/Theme.AppCompat.Light.NoActionBar">
+        <activity
+        android:name=".ui.generator.GenerationParamsActivity"
+        android:label="Мастер генерации — Параметры" >
+        </activity>
 
         <activity
             android:name=".SplashActivity"
