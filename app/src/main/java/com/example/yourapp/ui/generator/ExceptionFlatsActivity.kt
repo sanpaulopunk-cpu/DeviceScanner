@@ -13,9 +13,9 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import com.example.devicescanner.R
 
-// Второй шаг исключений: показывает ТОЛЬКО этажи, добавленные на предыдущем
-// экране, напротив каждого — поле «квартир». Пустое поле = 0.
-// Добавление/удаление этажей — на предыдущем экране, здесь только количества.
+// Второй шаг исключений: показывает ТОЛЬКО этажи, введённые на экране
+// параметров, напротив каждого — поле «квартир». Пустое поле = 0.
+// После этого окна — названия ППК/КС, затем типовые группы.
 class ExceptionFlatsActivity : AppCompatActivity() {
 
     private class Row(val floor: Int, val etCount: EditText)
@@ -29,7 +29,7 @@ class ExceptionFlatsActivity : AppCompatActivity() {
 
         val floors: List<Int> = WizardState.exceptionFloorList
         if (floors.isEmpty()) {
-            // Исключений нет — сразу к типовым группам
+            // Исключений нет — сразу к названиям ППК/КС
             startActivity(
                 Intent(this@ExceptionFlatsActivity, GenerationNamesActivity::class.java)
             )
@@ -107,7 +107,7 @@ class ExceptionFlatsActivity : AppCompatActivity() {
                         WizardState.exceptionFlats[r.floor] =
                             r.etCount.text.toString().trim().toIntOrNull() ?: 0
                     }
-                    ctx.startActivity(Intent(ctx, TypicalGroupsActivity::class.java))
+                    ctx.startActivity(Intent(ctx, GenerationNamesActivity::class.java))
                     ctx.finish()
                 }
             },
