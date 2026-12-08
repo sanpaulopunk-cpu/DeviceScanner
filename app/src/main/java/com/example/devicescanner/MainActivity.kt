@@ -42,6 +42,9 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import java.util.zip.ZipInputStream
+import org.json.JSONArray
+import org.json.JSONObject
 
 class MainActivity : AppCompatActivity() {
 
@@ -52,6 +55,7 @@ class MainActivity : AppCompatActivity() {
         const val MAX_TABLES = 250
         const val MAX_ROWS = 250     // <-- новое: максимум УСО в одной ППК/КС
         const val CAMERA_REQUEST_CODE = 100
+        const val IMPORT_REQUEST_CODE = 101
         const val SCAN_FRAME_SIDE_CM = 4f // Размер 4×4 см
     }
 
@@ -72,6 +76,7 @@ class MainActivity : AppCompatActivity() {
     private val rows = mutableListOf<DeviceRow>()
     private var currentTable: File? = null
     private var currentFolder: File? = null // ЖК/Дом, в котором мы сейчас находимся
+    private var importTarget: File? = null
 
     @Volatile private var scanning = false
     @Volatile private var lastScanned: String? = null
@@ -486,7 +491,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun exportToExcel(table: File) {
+     private fun exportToExcel(table: File) {
         val data = mutableListOf<Triple<Int, String, String>>()
         try {
             table.readLines().forEach { line ->
@@ -509,7 +514,13 @@ class MainActivity : AppCompatActivity() {
                 val exportDir = File(filesRoot(), "export").apply { mkdirs() }
                 val out = File(exportDir, "${table.nameWithoutExtension}.xlsx")
                 writeXlsx(out, data)
-                runOnUiThread { shareFile(out) }
+                runOnUiThread {
+                    shareFile(
+                        out,
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        "Отправить ППК/КС"
+                    )
+                }
             } catch (e: Exception) {
                 runOnUiThread {
                     Toast.makeText(this, "Ошибка экспорта: ${e.message}", Toast.LENGTH_LONG).show()
@@ -610,18 +621,17 @@ class MainActivity : AppCompatActivity() {
             .setNegativeButton("Отмена", null)
             .show()
     }
-
-    private fun shareFile(file: File) {
+    private fun shareFile(file: File, mime: String, title: String) {
         try {
             val uri = FileProvider.getUriForFile(
                 this, "$packageName.fileprovider", file
             )
             val intent = Intent(Intent.ACTION_SEND).apply {
-                type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                type = mime
                 putExtra(Intent.EXTRA_STREAM, uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            startActivity(Intent.createChooser(intent, "Отправить ППК/КС"))
+            startActivity(Intent.createChooser(intent, title))
         } catch (e: Exception) {
             Toast.makeText(
                 this,
@@ -630,6 +640,8 @@ class MainActivity : AppCompatActivity() {
             ).show()
         }
     }
+
+    
      override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != IMPORT_REQUEST_CODE || resultCode != RESULT_OK) {
