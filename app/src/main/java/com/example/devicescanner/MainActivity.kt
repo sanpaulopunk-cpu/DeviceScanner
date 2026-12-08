@@ -1521,7 +1521,8 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
 
-    private fun addNewDevice(num: Int, type: String, serial: String, hex: String, custom: String) {
+    // serial здесь — HEX устройства (радио-ID)
+private fun addNewDevice(num: Int, type: String, serial: String, custom: String = "") {
     val autoOn = LabelSettings.autoMode(this) != "never" && NiimbotPrinter.get().connected
     val customNeeded = autoOn && LabelSettings.parts(this).contains(LabelPart.CUSTOM)
 
@@ -1543,7 +1544,7 @@ class MainActivity : AppCompatActivity() {
                 "Записано в слот $num → «${currentTable!!.nameWithoutExtension}»",
                 Toast.LENGTH_SHORT
             ).show()
-            if (autoOn) printAutomated(num, type, serial, hex, customLabel)
+            if (autoOn) printAutomated(num, type, serial, customLabel)
         } else {
             Toast.makeText(
                 this,
