@@ -49,18 +49,6 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Квартир на этажах-исключениях (этаж:количество)"
-            android:textStyle="bold" />
-
-        <EditText
-            android:id="@+id/etFlatsException"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="2:15,13:3" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
             android:text="Типовые группы"
             android:textStyle="bold" />
 
