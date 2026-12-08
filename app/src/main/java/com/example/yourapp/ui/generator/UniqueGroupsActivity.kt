@@ -58,26 +58,27 @@ class UniqueGroupsActivity : AppCompatActivity() {
         val name = SectionGenerator.uniqueGroupName(
             groupId, startFloor, startFloor, params, currentSuffix()
         )
-        val input = EditText(this).apply {
-            hint = "Слоты через запятую"
-            setSingleLine(true)
-        }
+        // Слоты, занятые типовыми группами и другими квартирами, —
+        // они тёмно-серые и некликабельные, пересечения невозможны
+        val occupied = WizardState.typicalSlots.values.flatten().toSet() +
+                WizardState.uniqueSlots
+                    .filterKeys { it != position }
+                    .values.flatten().toSet()
+        // Если квартира уже сохранялась — возвращаем её выбор для правки
+        val current = WizardState.uniqueSlots[position]
+            ?.toMutableSet() ?: mutableSetOf()
+
+        val picker = SlotPicker.build(this, occupied, current)
         AlertDialog.Builder(this)
-            .setTitle("Группа «$name»")
-            .setMessage("Введите номера слотов УСО этой группы:")
-            .setView(input)
+            .setTitle("$name — назначение слотов")
+            .setView(picker)
             .setPositiveButton("Сохранить") { _, _ ->
-                val slots = input.text.toString().split(",")
-                    .mapNotNull { it.trim().toIntOrNull() }
-                    .filter { it in 1..250 }
-                    .toSet()
-                WizardState.uniqueSlots[position] = slots
-                button.text = "$name — слотов: ${slots.size}"
+                WizardState.uniqueSlots[position] = current.toSet()
+                button.text = "$name — слотов: ${current.size}"
             }
             .setNegativeButton("Отмена", null)
             .show()
     }
-
     private fun generate() {
         val params = WizardState.params ?: return
         val section = SectionGenerator.generate(
