@@ -15,32 +15,33 @@ object SectionGenerator {
     }
 
     fun parseExclusions(spec: String): Set<Int> =
-        spec.split(",").mapNotNull { it.trim().toIntOrNull() }.toSet()
+        spec.split(",", ";", " ").mapNotNull { it.trim().toIntOrNull() }.toSet()
 
-    fun parseExceptionCounts(spec: String): Map<Int, Int> =
-        spec.split(",").mapNotNull { part ->
-            val p = part.trim()
-            if (p.isEmpty()) return@mapNotNull null
-            val kv = p.split(":")
-            val floor = kv.getOrNull(0)?.trim()?.toIntOrNull() ?: return@mapNotNull null
-            val count = kv.getOrNull(1)?.trim()?.toIntOrNull() ?: return@mapNotNull null
-            floor to count
-        }.toMap()
-
-    fun flatsOnFloor(floor: Int, params: GenerationParams): Int {
+    // Квартир на этаже: для этажей-исключений берём значение из карты
+    // (0 = на этаже нет УСО), иначе типовое
+    fun flatsOnFloor(
+        floor: Int,
+        params: GenerationParams,
+        exceptionFlats: Map<Int, Int> = emptyMap()
+    ): Int {
         if (floor in parseExclusions(params.exclusions)) {
-            val counts = parseExceptionCounts(params.flatsPerExceptionFloors)
-            return counts[floor] ?: params.flatsPerTypicalFloor
+            if (exceptionFlats.containsKey(floor)) return exceptionFlats[floor] ?: 0
+            return params.flatsPerTypicalFloor
         }
         return params.flatsPerTypicalFloor
     }
 
     // Формула: база этажа F = firstFlat + Σ квартир этажей от начала до F-1.
     // Квартира с порядковым номером i (с 1): база + i - 1.
-    fun firstFlatOnFloor(floor: Int, startFloor: Int, params: GenerationParams): Int {
+    fun firstFlatOnFloor(
+        floor: Int,
+        startFloor: Int,
+        params: GenerationParams,
+        exceptionFlats: Map<Int, Int> = emptyMap()
+    ): Int {
         var flat = params.firstFlat
         for (f in startFloor until floor) {
-            flat += flatsOnFloor(f, params)
+            flat += flatsOnFloor(f, params, exceptionFlats)
         }
         return flat
     }
@@ -48,7 +49,8 @@ object SectionGenerator {
     fun generate(
         params: GenerationParams,
         typicalGroupNames: List<String>,
-        uniqueSuffix: String
+        uniqueSuffix: String,
+        exceptionFlats: Map<Int, Int> = emptyMap()
     ): Section {
         val (startFloor, endFloor) = parseFloorsRange(params.floors)
         val slots = mutableListOf<Slot>()
@@ -59,8 +61,8 @@ object SectionGenerator {
         }
 
         for (floor in startFloor..endFloor) {
-            val flats = flatsOnFloor(floor, params)
-            val base = firstFlatOnFloor(floor, startFloor, params)
+            val flats = flatsOnFloor(floor, params, exceptionFlats)
+            val base = firstFlatOnFloor(floor, startFloor, params, exceptionFlats)
             for (i in 0 until flats) {
                 slots.add(
                     Slot(
@@ -88,10 +90,11 @@ object SectionGenerator {
         floor: Int,
         startFloor: Int,
         params: GenerationParams,
-        suffix: String
+        suffix: String,
+        exceptionFlats: Map<Int, Int> = emptyMap()
     ): String {
         val position = groupId - params.typicalGroups
-        val flat = firstFlatOnFloor(floor, startFloor, params) + position - 1
+        val flat = firstFlatOnFloor(floor, startFloor, params, exceptionFlats) + position - 1
         return "$flat$suffix"
     }
 }
