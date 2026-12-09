@@ -1696,9 +1696,8 @@ private fun isInsideFrame(bb: android.graphics.Rect?, imgW: Int, imgH: Int, rota
    
 
     // Рисует ОДНУ мини-этикетку 20x14 для буфера
-private fun renderOneFragment(f: LabelBuffer.Fragment): Bitmap {
-    val size = com.example.devicescanner.data.printer.LabelSize(20f, 14f)
-    return LabelRenderer.render(size, f.texts, f.qr)
+private fun renderOneFragment(f: LabelBuffer.Fragment): Bitmap =
+    LabelRenderer.renderFragment20x14(f.texts, f.qr)
 }
 
 // Отправка bitmap на принтер с сообщением по результату
