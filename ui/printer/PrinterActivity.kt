@@ -138,7 +138,9 @@ class PrinterActivity : AppCompatActivity(), NiimbotPrinter.Listener {
         content.removeAllViews()
         status.text = "Принтер: ${NiimbotPrinter.get().deviceName} — подключено"
         content.addView(button("🖨 Локальный режим") { localDialog() })
-        content.addView(button("⚙ Автоматизированный: настройки печати") { automatedDialog() })
+        content.addView(button("⚙ Автоматизированный: настройки печати") {
+            PrintSettingsDialog.show(this@PrinterActivity)
+        })
         content.addView(button("⏻ Отключить принтер") {
             NiimbotPrinter.get().disconnect("отключено пользователем")
             startScan()
