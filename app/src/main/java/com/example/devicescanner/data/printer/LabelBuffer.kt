@@ -16,8 +16,9 @@ object LabelBuffer {
     private const val FRAG_W = 20 * DPM // 160 точек
     private const val FRAG_H = 14 * DPM // 112 точек
 
-    // Один фрагмент: тексты + QR (может быть null)
-    data class Fragment(val texts: List<String>, val qr: Bitmap?)
+    // Один фрагмент. qr — ТЕКСТ для QR-кода (String, а не готовый Bitmap):
+    // отрисовкой QR занимается LabelRenderer.renderFragment20x14
+    data class Fragment(val texts: List<String>, val qr: String?)
 
     private val queue = mutableListOf<Fragment>()
 
@@ -39,7 +40,6 @@ object LabelBuffer {
 
     /**
      * Выпустить буфер принудительно — можно даже из 1 фрагмента.
-     * Используется кнопкой «Выпустить буфер» в конце смены.
      */
     fun flush(renderOne: (Fragment) -> Bitmap): Bitmap? =
         synchronized(queue) {
