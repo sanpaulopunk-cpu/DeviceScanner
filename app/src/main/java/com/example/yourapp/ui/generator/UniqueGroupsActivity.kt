@@ -9,10 +9,10 @@ import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import com.example.devicescanner.R
+import com.example.devicescanner.MainActivity
 import com.example.yourapp.data.generators.SectionGenerator
 import com.example.yourapp.data.models.Section
 import java.io.File
-import com.example.devicescanner.MainActivity
 
 class UniqueGroupsActivity : AppCompatActivity() {
 
@@ -62,13 +62,10 @@ class UniqueGroupsActivity : AppCompatActivity() {
             groupId, startFloor, startFloor, params, currentSuffix(),
             WizardState.exceptionFlats
         )
-        // Слоты, занятые типовыми группами и другими квартирами, —
-        // они тёмно-серые и некликабельные, пересечения невозможны
         val occupied = WizardState.typicalSlots.values.flatten().toSet() +
                 WizardState.uniqueSlots
                     .filterKeys { it != position }
                     .values.flatten().toSet()
-        // Если квартира уже сохранялась — возвращаем её выбор для правки
         val current = WizardState.uniqueSlots[position]
             ?.toMutableSet() ?: mutableSetOf()
 
@@ -86,20 +83,24 @@ class UniqueGroupsActivity : AppCompatActivity() {
 
     private fun generate() {
         val params = WizardState.params ?: return
-       val section = SectionGenerator.generate(
-    params = WizardState.params!!,
-    typicalGroupNames = WizardState.typicalNames,
-    uniqueSuffix = WizardState.uniqueSuffix,
-    typicalSlots = WizardState.typicalSlots   // ← вот эту строку добавить
-)
+        val section = SectionGenerator.generate(
+            params = params,
+            typicalGroupNames = WizardState.typicalNames,
+            uniqueSuffix = WizardState.uniqueSuffix,
+            typicalSlots = WizardState.typicalSlots,
+            uniqueSlots = WizardState.uniqueSlots,
+            exceptionFlats = WizardState.exceptionFlats
+        )
         saveTables(section)
     }
 
-    // Пишем таблицы ППК/КС в папку ЖК: одна строка на слот.
-    // 6 колонок: №;Этаж;Квартира;Группа;Тип;Серийный — «Тип» и «Серийный»
-    // заполняются при сканировании, поэтому счётчик занятых слотов
-    // в MainActivity учитывает только реально привязанные УСО
+    // Пишем по одному CSV на этаж-ППК. Формат, который читает MainActivity:
+    // #GROUPS — реестр групп ППК (типовые + «квN»),
+    // #DEVICES — слоты: №;Тип;Серийный;HEX;№группы.
+    // Тип и серийник пустые — заполняются при сканировании,
+    // поэтому счётчик занятых слотов в MainActivity считает только привязанные УСО
     private fun saveTables(section: Section) {
+        val params = WizardState.params ?: return
         val jk = WizardState.jkName.ifBlank { "ЖК" }
 
         if (WizardState.ppcNames.isEmpty()) {
@@ -111,23 +112,41 @@ class UniqueGroupsActivity : AppCompatActivity() {
             return
         }
 
+        // Восстанавливаем пары «этаж → название ППК»: имена вводились
+        // по этажам без исключений, в том же порядке
+        val (startFloor, endFloor) = SectionGenerator.parseFloorsRange(params.floors)
+        val excluded = SectionGenerator.parseExclusions(params.exclusions)
+        val floorNames = mutableListOf<Pair<Int, String>>()
+        var idx = 0
+        for (floor in startFloor..endFloor) {
+            if (floor in excluded) continue
+            if (idx >= WizardState.ppcNames.size) break
+            floorNames.add(floor to WizardState.ppcNames[idx])
+            idx++
+        }
+
         val folder = File(getExternalFilesDir(null) ?: filesDir, jk).apply { mkdirs() }
         var created = 0
-        WizardState.ppcNames.forEach { name ->
+        floorNames.forEach { (floor, name) ->
             val clean = name.trim().replace("/", "_").replace("\\", "_")
             if (clean.isBlank()) return@forEach
             val file = File(folder, "$clean.csv")
             val sb = StringBuilder()
-            sb.appendLine("№;Этаж;Квартира;Группа;Тип;Серийный")
-            section.slots.forEach { s ->
-                sb.appendLine("${s.slotNumber};${s.floor};${s.flatNumber};${s.groupId};;")
-            }
+            sb.append(
+                SectionGenerator.groupsCsv(floor, params, WizardState.typicalNames, WizardState.exceptionFlats)
+            )
+            sb.appendLine("#DEVICES")
+            sb.appendLine("№;Тип;Серийный;HEX;№группы")
+            section.slots
+                .filter { it.floor == floor }
+                .sortedBy { it.slotNumber }
+                .forEach { s ->
+                    sb.appendLine("${s.slotNumber};;;;${s.groupId}")
+                }
             file.writeText(sb.toString())
             created++
         }
         Toast.makeText(this, "Создано ППК/КС: $created в ЖК/Дом «$jk»", Toast.LENGTH_LONG).show()
-        // Возвращаемся в MainActivity с очисткой стека мастера:
-        // GenerationParams и TypicalGroups закроются, а не встретят нас при «Назад»
         val intent = Intent(this, MainActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
             putExtra("OPEN_JK", jk)
