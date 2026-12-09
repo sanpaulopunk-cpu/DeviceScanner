@@ -69,6 +69,14 @@
         android:shadowColor="#000000"
         android:shadowRadius="4"
         android:textSize="14sp" />
+    <TextView
+        android:id="@+id/tvTitle"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Карточка ЖК"
+        android:textColor="@color/textPrimary"
+        android:textSize="18sp"
+        android:textStyle="bold" />
 
     <!-- Кнопка фонарика: правый нижний угол, над панелью кнопок -->
     <Button
