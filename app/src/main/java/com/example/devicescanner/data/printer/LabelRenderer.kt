@@ -8,36 +8,55 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 
-// Рендер этикетки: текстовые строки + опциональный QR
+// Рендер этикетки: текстовые строки + опциональный QR.
+// Текст центрирован по обеим осям, размер задан видимой высотой цифр в мм
 object LabelRenderer {
 
-    fun render(size: LabelSize, textLines: List<String>, qrText: String?): Bitmap {
-        val w = size.widthPx
-        val h = size.heightPx
+    private const val DPM = 8f // 203 dpi ≈ 8 точек на мм
+
+    // Обычная этикетка: видимая высота цифр ~6 мм
+    fun render(size: LabelSize, textLines: List<String>, qrText: String?): Bitmap =
+        renderSized(size.widthPx, size.heightPx, textLines, qrText, 6f)
+
+    // Мини-этикетка 20x14 для буфера: цифры ~5 мм, QR — половина высоты
+    fun renderFragment20x14(textLines: List<String>, qrText: String?): Bitmap =
+        renderSized(160, 112, textLines, qrText, 5f)
+
+    private fun renderSized(
+        w: Int, h: Int, textLines: List<String>, qrText: String?, visibleMm: Float
+    ): Bitmap {
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         canvas.drawColor(Color.WHITE)
 
-        val textSize = when {
-            w >= 240 -> 14f
-            w >= 200 -> 12f
-            else -> 10f
-        }
-        val paint = Paint().apply {
+        val qrSide = if (!qrText.isNullOrBlank()) (h * 0.55f).toInt().coerceAtLeast(24) else 0
+        val textW = if (qrSide > 0) w - qrSide - 4 else w - 4
+
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.BLACK
-            this.textSize = textSize
-            isAntiAlias = false
+            textAlign = Paint.Align.CENTER // центрирование по горизонтали
+            textSize = visibleMm * DPM / 0.7f // запас на зону выносных элементов
         }
 
-        val qrSide = if (qrText != null && qrText.isNotBlank())
-            (minOf(w, h) * 0.55f).toInt().coerceAtLeast(56) else 0
-        val textW = if (qrSide > 0) w - qrSide - 6 else w - 4
+        var lines = textLines.flatMap { wrap(it, paint, textW) }
+        if (lines.isEmpty()) lines = listOf("")
 
-        var y = textSize + 2
-        for (line in textLines.flatMap { wrap(it, paint, textW) }) {
-            if (y > h - 2) break
-            canvas.drawText(line, 2f, y, paint)
-            y += textSize + 2
+        // Автоподбор: пока блок строк не влезает по высоте — плавно уменьшаем
+        while (true) {
+            val fm = paint.fontMetrics
+            val lineH = fm.descent - fm.ascent
+            if (lineH * lines.size <= h * 0.92f || paint.textSize <= 8f) break
+            paint.textSize *= 0.9f
+            lines = textLines.flatMap { wrap(it, paint, textW) }
+            if (lines.isEmpty()) lines = listOf("")
+        }
+
+        val fm = paint.fontMetrics
+        val lh = fm.descent - fm.ascent
+        var y = (h - lh * lines.size) / 2f - fm.ascent // центрирование по вертикали
+        for (line in lines) {
+            canvas.drawText(line, w / 2f, y, paint)
+            y += lh
         }
 
         if (qrSide > 0) {
@@ -70,6 +89,7 @@ object LabelRenderer {
         return bmp
     }
 
+    // Преобразование в монохром: чёрный пиксель = true
     fun toMonochrome(src: Bitmap): BooleanArray {
         val w = src.width; val h = src.height
         val px = IntArray(w * h)
