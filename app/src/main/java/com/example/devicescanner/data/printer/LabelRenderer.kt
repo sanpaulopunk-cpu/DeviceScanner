@@ -9,54 +9,51 @@ import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 
 // Рендер этикетки: текстовые строки + опциональный QR.
-// Текст центрирован по обеим осям, размер задан видимой высотой цифр в мм
+// Белое поле, чёрный текст; QR — из zxing
 object LabelRenderer {
 
     private const val DPM = 8f // 203 dpi ≈ 8 точек на мм
 
     // Обычная этикетка: видимая высота цифр ~6 мм
     fun render(size: LabelSize, textLines: List<String>, qrText: String?): Bitmap =
-        renderSized(size.widthPx, size.heightPx, textLines, qrText, 6f)
+        renderCanvas(size.widthPx, size.heightPx, textLines, qrText, 6f)
 
-    // Мини-этикетка 20x14 для буфера: цифры ~5 мм, QR — половина высоты
+    // Мини-фрагмент 20x14 для буфера: шрифт мельче, ~5 мм
     fun renderFragment20x14(textLines: List<String>, qrText: String?): Bitmap =
-        renderSized(160, 112, textLines, qrText, 5f)
+        renderCanvas(160, 112, textLines, qrText, 5f)
 
-    private fun renderSized(
+    private fun renderCanvas(
         w: Int, h: Int, textLines: List<String>, qrText: String?, visibleMm: Float
     ): Bitmap {
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         canvas.drawColor(Color.WHITE)
 
-        val qrSide = if (!qrText.isNullOrBlank()) (h * 0.55f).toInt().coerceAtLeast(24) else 0
-        val textW = if (qrSide > 0) w - qrSide - 4 else w - 4
+        val qrSide = if (!qrText.isNullOrBlank())
+            (h * 0.55f).toInt().coerceAtLeast(40) else 0
+        val textW = if (qrSide > 0) w - qrSide - 6 else w - 8
 
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val paint = Paint().apply {
             color = Color.BLACK
-            textAlign = Paint.Align.CENTER // центрирование по горизонтали
-            textSize = visibleMm * DPM / 0.7f // запас на зону выносных элементов
+            textAlign = Paint.Align.CENTER
+            isAntiAlias = false // монохром: сглаживание даёт серые пиксели
+            textSize = visibleMm * DPM / 0.7f // Paint.textSize больше видимой высоты
         }
 
-        var lines = textLines.flatMap { wrap(it, paint, textW) }
-        if (lines.isEmpty()) lines = listOf("")
-
-        // Автоподбор: пока блок строк не влезает по высоте — плавно уменьшаем
-        while (true) {
+        // Строки НЕ переносятся: если не влезает в ширину — шрифт плавно поджимается
+        val lines = textLines.filter { it.isNotBlank() }
+        if (lines.isNotEmpty()) {
+            while (paint.textSize > 4f && lines.any { paint.measureText(it) > textW }) {
+                paint.textSize *= 0.92f
+            }
             val fm = paint.fontMetrics
             val lineH = fm.descent - fm.ascent
-            if (lineH * lines.size <= h * 0.92f || paint.textSize <= 8f) break
-            paint.textSize *= 0.9f
-            lines = textLines.flatMap { wrap(it, paint, textW) }
-            if (lines.isEmpty()) lines = listOf("")
-        }
-
-        val fm = paint.fontMetrics
-        val lh = fm.descent - fm.ascent
-        var y = (h - lh * lines.size) / 2f - fm.ascent // центрирование по вертикали
-        for (line in lines) {
-            canvas.drawText(line, w / 2f, y, paint)
-            y += lh
+            // Блок строк по центру вертикали
+            var y = (h - lineH * lines.size) / 2f - fm.ascent
+            for (l in lines) {
+                canvas.drawText(l, w / 2f, y, paint)
+                y += lineH
+            }
         }
 
         if (qrSide > 0) {
@@ -64,18 +61,6 @@ object LabelRenderer {
             canvas.drawBitmap(qr, (w - qr.width).toFloat(), (h - qr.height) / 2f, null)
         }
         return bmp
-    }
-
-    private fun wrap(text: String, paint: Paint, maxW: Int): List<String> {
-        if (paint.measureText(text) <= maxW) return listOf(text)
-        val out = mutableListOf<String>()
-        var cur = ""
-        for (ch in text) {
-            if (paint.measureText(cur + ch) > maxW) { out.add(cur); cur = ch.toString() }
-            else cur += ch
-        }
-        if (cur.isNotEmpty()) out.add(cur)
-        return out
     }
 
     fun qrBitmap(text: String, sidePx: Int): Bitmap {
