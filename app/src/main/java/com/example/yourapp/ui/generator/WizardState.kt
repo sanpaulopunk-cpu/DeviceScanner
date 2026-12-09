@@ -1,4 +1,4 @@
-package com.example.devicescanner.ui.generator
+package com.example.yourapp.ui.generator
 
 // Общее состояние мастера генерации между экранами.
 // Живёт, пока работает приложение; сбрасывается при входе в новую генерацию
