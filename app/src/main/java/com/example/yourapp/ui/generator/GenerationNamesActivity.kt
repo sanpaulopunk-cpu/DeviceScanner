@@ -21,12 +21,23 @@ object WizardState {
     var typicalSlots: MutableMap<Int, Set<Int>> = mutableMapOf()
     var uniqueSuffix: String = "кв"
     var uniqueSlots: MutableMap<Int, Set<Int>> = mutableMapOf()
-    // Квартиры на этажах-исключениях: ключ = этаж, значение = количество квартир
     var exceptionFlats: MutableMap<Int, Int> = mutableMapOf()
-    // Номера этажей-исключений, заданные на первом экране исключений
     var exceptionFloorList: MutableList<Int> = mutableListOf()
-}
 
+    // Полный сброс состояния мастера — вызывается при входе в новую генерацию,
+    // чтобы слоты и названия прошлой генерации не подмешивались в новую
+    fun reset() {
+        jkName = ""
+        params = null
+        ppcNames = emptyList()
+        typicalNames = emptyList()
+        typicalSlots.clear()
+        uniqueSuffix = "кв"
+        uniqueSlots.clear()
+        exceptionFlats.clear()
+        exceptionFloorList.clear()
+    }
+}
 // Экран «Названия ППК/КС по этажам». Вся разметка строится программно,
 // чтобы не зависеть от activity_generation_names.xml
 class GenerationNamesActivity : AppCompatActivity() {
