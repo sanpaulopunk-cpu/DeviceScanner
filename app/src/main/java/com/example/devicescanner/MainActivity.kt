@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
+import android.graphics.Bitmap
 import android.hardware.camera2.CameraManager
 import android.net.Uri
 import android.os.Bundle
@@ -1691,7 +1692,7 @@ private fun isInsideFrame(bb: android.graphics.Rect?, imgW: Int, imgH: Int, rota
     } else {
         finish(custom)
     }
-}
+
 
    
 
