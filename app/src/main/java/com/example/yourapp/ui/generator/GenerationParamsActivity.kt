@@ -9,6 +9,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import com.example.devicescanner.R
 import com.example.devicescanner.data.models.GenerationParams
+import android.graphics.Color
 
 
 class GenerationParamsActivity : AppCompatActivity() {
