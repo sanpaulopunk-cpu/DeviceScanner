@@ -67,7 +67,6 @@ data class GroupDef(val no: Int, val name: String, val isDynamic: Boolean)
 // prodSerial — производственный серийник 1106…, сохраняется отдельно.
 // groupNo — номер группы внутри ППК (нумерация всегда с 1)
 data class DeviceRow(
-    private val groups = mutableListOf<GroupDef>()
     val num: Int,                 // № слота
     val type: String,             // тип УСО
     val serial: String,           // HEX
@@ -102,6 +101,7 @@ data class DeviceRow(
     private lateinit var listContent: LinearLayout
 
     private val rows = mutableListOf<DeviceRow>()
+    private val groups = mutableListOf<GroupDef>()
     private var currentTable: File? = null
     private var currentFolder: File? = null // ЖК/Дом, в котором мы сейчас находимся
     private var importTarget: File? = null  // ЖК/Дом, в который идёт импорт
@@ -1630,14 +1630,14 @@ private fun isInsideFrame(bb: android.graphics.Rect?, imgW: Int, imgH: Int, rota
                                 )
                                 .setPositiveButton("Заменить") { _, _ ->
                                     rows.remove(existingDevice)
-                                    ddNewDevice(num, type, hex, prodSn)
+                                    addNewDevice(num, type, hex, prodSn)
                                     dialog.dismiss()
                                 }
                                 .setNegativeButton("Оставить") { _, _ -> dialog.dismiss() }
                                 .setNeutralButton("Отмена", null)
                                 .show()
                         } else {
-                            ddNewDevice(num, type, hex, prodSn)
+                            addNewDevice(num, type, hex, prodSn)
                             dialog.dismiss()
                         }
                     }
@@ -1654,14 +1654,13 @@ private fun isInsideFrame(bb: android.graphics.Rect?, imgW: Int, imgH: Int, rota
     num: Int, type: String, hex: String,
     prodSn: String = "", custom: String = ""
 ) {
-        val autoOn = LabelSettings.autoMode(this) != "never" && NiimbotPrinter.get().connected
-        val customNeeded = autoOn && LabelSettings.parts(this).contains(LabelPart.CUSTOM)
+    val autoOn = LabelSettings.autoMode(this) != "never" && NiimbotPrinter.get().connected
+    val customNeeded = autoOn && LabelSettings.parts(this).contains(LabelPart.CUSTOM)
 
-        fun finish(customLabel: String) {
+    fun finish(customLabel: String) {
         val planned = rows.find { it.num == num && it.serial.isBlank() }
         if (planned != null) {
             val idx = rows.indexOf(planned)
-            // группа наследуется из раскладки ППК — она уже привязана к слоту
             rows[idx] = planned.copy(
                 type = type, serial = hex, prodSerial = prodSn, label = customLabel
             )
@@ -1669,23 +1668,30 @@ private fun isInsideFrame(bb: android.graphics.Rect?, imgW: Int, imgH: Int, rota
             rows.add(DeviceRow(num, type, hex, prodSerial = prodSn, label = customLabel))
         }
         rows.sortBy { it.num }
-            if (currentTable != null) {
-                saveCurrent()
-                Toast.makeText(
-                    this,
-                    "Записано в слот $num → «${currentTable!!.nameWithoutExtension}»",
-                    Toast.LENGTH_SHORT
-                ).show()
-                if (autoOn) printAutomated(num, type, serial, customLabel)
-            } else {
-                Toast.makeText(
-                    this,
-                    "Записано в слот $num. Выберите ППК/КС",
-                    Toast.LENGTH_LONG
-                ).show()
-                showFolderList()
-            }
+        if (currentTable != null) {
+            saveCurrent()
+            Toast.makeText(
+                this,
+                "Записано в слот $num → «${currentTable!!.nameWithoutExtension}»",
+                Toast.LENGTH_SHORT
+            ).show()
+            if (autoOn) printAutomated(num, type, hex, customLabel)
+        } else {
+            Toast.makeText(
+                this,
+                "Записано в слот $num. Выберите ППК/КС",
+                Toast.LENGTH_LONG
+            ).show()
+            showFolderList()
         }
+    }
+
+    if (customNeeded) {
+        askName("Подпись на наклейке", "Ваша надпись (напр. ВТН)") { finish(it) }
+    } else {
+        finish(custom)
+    }
+}
 
         if (customNeeded) {
             askName("Подпись на наклейке", "Ваша надпись (напр. ВТН)") { finish(it) }
