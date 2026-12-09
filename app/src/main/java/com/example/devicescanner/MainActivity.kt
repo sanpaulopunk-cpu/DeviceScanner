@@ -59,18 +59,23 @@ import com.example.devicescanner.BuildConfig
 
 class MainActivity : AppCompatActivity() {
 
-    // serial — HEX устройства (радио-ID), он нужен для привязки к ППК.
-    // Производственный серийник 1101… используется только при сканировании
-    data class DeviceRow(
-        val num: Int,
-        val type: String,
-        val serial: String,
-        val label: String = "",
-        val floor: String = "",
-        val flat: String = "",
-        val group: String = "",
-        val isLayout: Boolean = false
-    )
+   // Группа ППК: типовая (имя одинаково на любом этаже) или динамическая
+// (имя = приписка + номер квартиры, напр. «кв105»)
+data class GroupDef(val no: Int, val name: String, val isDynamic: Boolean)
+
+// serial — HEX устройства (радио-ID), он нужен для привязки к ППК.
+// prodSerial — производственный серийник 1106…, сохраняется отдельно.
+// groupNo — номер группы внутри ППК (нумерация всегда с 1)
+data class DeviceRow(
+    private val groups = mutableListOf<GroupDef>()
+    val num: Int,                 // № слота
+    val type: String,             // тип УСО
+    val serial: String,           // HEX
+    val prodSerial: String = "",  // серийник 1106…
+    val groupNo: Int = 0,         // № группы (из реестра #GROUPS)
+    val label: String = "",       // подпись (старые таблицы)
+    val legacyGroupName: String = "" // имя группы из старой раскладки
+)
 
     companion object {
         const val MAX_FOLDERS = 10
@@ -209,79 +214,116 @@ class MainActivity : AppCompatActivity() {
         folder.listFiles { f -> f.isFile && f.name.endsWith(".csv") }
             ?.sortedBy { it.name.lowercase() } ?: emptyList()
 
-    private fun countRows(file: File): Int =
-        try {
-            file.readLines().count { line ->
-                val parts = line.split(";")
-                if (parts.size < 3 || parts[0].trim().toIntOrNull() == null)
-                    return@count false
-                // Раскладка: строка занята, только если в неё вписан серийник
-                if (parts.size >= 6) parts.getOrNull(5)?.trim()?.isNotEmpty() == true
-                else true
-            }
-        } catch (e: Exception) {
-            0
+    private fun countRows(file: File): Int = try {
+    var section = "DEVICES"
+    var headerSeen = false
+    var count = 0
+    file.readLines().forEach { line ->
+        val t = line.trim()
+        when {
+            t.startsWith("#GROUPS") -> { section = "GROUPS"; return@forEach }
+            t.startsWith("#DEVICES") -> { section = "DEVICES"; return@forEach }
+            t.isEmpty() -> return@forEach
         }
+        if (section == "GROUPS") return@forEach
+        val p = t.split(";")
+        if (p[0].trim() == "№") { headerSeen = true; return@forEach }
+        if (p[0].trim().toIntOrNull() == null) return@forEach
+        val occupied = if (headerSeen)
+            p.getOrNull(3)?.trim()?.isNotEmpty() == true  // HEX
+        else
+            p.getOrNull(2)?.trim()?.isNotEmpty() == true  // старые форматы
+        if (occupied) count++
+    }
+    count
+} catch (e: Exception) {
+    0
+}
+
 
     private fun saveCurrent() {
-        val file = currentTable ?: return
-        try {
-            val isLayout = rows.any { it.isLayout }
-            val sb = StringBuilder()
-            if (isLayout) sb.appendLine("№;Этаж;Квартира;Группа;Тип;Серийный")
-            sb.append(
-                rows.sortedBy { it.num }.joinToString("\n") { r ->
-                    if (isLayout)
-                        listOf(r.num, r.floor, r.flat, r.group, r.type, r.serial)
-                            .joinToString(";")
-                    else if (r.label.isBlank()) "${r.num};${r.type};${r.serial}"
-                    else "${r.num};${r.type};${r.serial};${r.label}"
-                }
-            )
-            file.writeText(sb.toString())
-        } catch (e: Exception) {
-            Toast.makeText(this, "Ошибка сохранения: ${e.message}", Toast.LENGTH_LONG).show()
+    val file = currentTable ?: return
+    try {
+        val sb = StringBuilder()
+        sb.appendLine("#GROUPS")
+        groups.sortedBy { it.no }.forEach {
+            sb.appendLine("${it.no};${it.name};${if (it.isDynamic) "Д" else "Т"}")
         }
+        sb.appendLine("#DEVICES")
+        sb.appendLine("№;Тип;Серийный;HEX;№группы")
+        sb.append(
+            rows.sortedBy { it.num }.joinToString("\n") { r ->
+                listOf(r.num, r.type, r.prodSerial, r.serial, r.groupNo).joinToString(";")
+            }
+        )
+        file.writeText(sb.toString())
+    } catch (e: Exception) {
+        Toast.makeText(this, "Ошибка сохранения: ${e.message}", Toast.LENGTH_LONG).show()
     }
+}
 
     private fun loadTable(file: File) {
-        rows.clear()
-        try {
-            file.readLines().forEach { line ->
-                val parts = line.split(";")
-                if (parts.size < 3) return@forEach
-                val num = parts[0].trim().toIntOrNull() ?: return@forEach
-                rows.add(
-                    if (parts.size >= 6) {
-                        // Строка раскладки: №;Этаж;Квартира;Группа;Тип;Серийный
-                        DeviceRow(
-                            num,
-                            type = parts.getOrNull(4)?.trim() ?: "",
-                            serial = parts.getOrNull(5)?.trim() ?: "",
-                            floor = parts[1].trim(),
-                            flat = parts[2].trim(),
-                            group = parts.getOrNull(3)?.trim() ?: "",
-                            isLayout = true
-                        )
-                    } else {
-                        DeviceRow(num, parts[1].trim(), parts[2].trim(),
-                            parts.getOrNull(3)?.trim() ?: "")
-                    }
+    rows.clear()
+    groups.clear()
+    try {
+        var section = "DEVICES"
+        var headerSeen = false // новый формат опознаём по строке-шапке
+        file.readLines().forEach { line ->
+            val t = line.trim()
+            when {
+                t.startsWith("#GROUPS") -> { section = "GROUPS"; return@forEach }
+                t.startsWith("#DEVICES") -> { section = "DEVICES"; return@forEach }
+                t.isEmpty() -> return@forEach
+            }
+            if (section == "GROUPS") {
+                val p = t.split(";")
+                if (p.size >= 2) groups.add(
+                    GroupDef(
+                        no = p[0].trim().toIntOrNull() ?: (groups.size + 1),
+                        name = p[1].trim(),
+                        isDynamic = p.getOrNull(2)?.trim() == "Д"
+                    )
+                )
+                return@forEach
+            }
+            val p = t.split(";")
+            if (p[0].trim() == "№") { headerSeen = true; return@forEach }
+            val num = p[0].trim().toIntOrNull() ?: return@forEach
+            when {
+                // Новый формат: №;Тип;Серийный;HEX;№группы
+                headerSeen && p.size >= 5 -> rows.add(
+                    DeviceRow(
+                        num, p[1].trim(), p[3].trim(),
+                        prodSerial = p[2].trim(),
+                        groupNo = p[4].trim().toIntOrNull() ?: 0
+                    )
+                )
+                // Старая раскладка: №;Этаж;Квартира;Группа;Тип;Серийный
+                p.size >= 6 -> rows.add(
+                    DeviceRow(num, p[4].trim(), p[5].trim(),
+                        legacyGroupName = p[3].trim())
+                )
+                // Старый devices: №;Тип;HEX[;подпись]
+                p.size >= 3 -> rows.add(
+                    DeviceRow(num, p[1].trim(), p[2].trim(),
+                        label = p.getOrNull(3)?.trim() ?: "")
                 )
             }
-        } catch (e: Exception) {
-            Toast.makeText(this, "Ошибка чтения: ${e.message}", Toast.LENGTH_LONG).show()
         }
-        rows.sortBy { it.num }
-        currentTable = file
-        enableScanButton()
-        val occupied = countRows(file)
-        Toast.makeText(
-            this,
-            "Открыт ППК/КС «${file.nameWithoutExtension}»: слотов ${rows.size}, занято $occupied",
-            Toast.LENGTH_SHORT
-        ).show()
+    } catch (e: Exception) {
+        Toast.makeText(this, "Ошибка чтения: ${e.message}", Toast.LENGTH_LONG).show()
     }
+    rows.sortBy { it.num }
+    groups.sortBy { it.no }
+    currentTable = file
+    enableScanButton()
+    val occupied = rows.count { it.serial.isNotBlank() }
+    Toast.makeText(
+        this,
+        "Открыт ППК/КС «${file.nameWithoutExtension}»: слотов ${rows.size}, занято $occupied",
+        Toast.LENGTH_SHORT
+    ).show()
+}
 
     // ---------- редактирование, удаление, перенос ----------
 
@@ -1576,8 +1618,7 @@ private fun isInsideFrame(bb: android.graphics.Rect?, imgW: Int, imgH: Int, rota
                     }
                     else -> {
                         val existingDevice = rows.find { it.num == num }
-                        val planned = existingDevice != null &&
-                                existingDevice.isLayout && existingDevice.serial.isBlank()
+                        val planned = existingDevice != null && existingDevice.serial.isBlank()
                         if (existingDevice != null && !planned) {
                             AlertDialog.Builder(this)
                                 .setTitle("Строка занята")
@@ -1589,14 +1630,14 @@ private fun isInsideFrame(bb: android.graphics.Rect?, imgW: Int, imgH: Int, rota
                                 )
                                 .setPositiveButton("Заменить") { _, _ ->
                                     rows.remove(existingDevice)
-                                    addNewDevice(num, type, hex)
+                                    ddNewDevice(num, type, hex, prodSn)
                                     dialog.dismiss()
                                 }
                                 .setNegativeButton("Оставить") { _, _ -> dialog.dismiss() }
                                 .setNeutralButton("Отмена", null)
                                 .show()
                         } else {
-                            addNewDevice(num, type, hex)
+                            ddNewDevice(num, type, hex, prodSn)
                             dialog.dismiss()
                         }
                     }
@@ -1609,21 +1650,25 @@ private fun isInsideFrame(bb: android.graphics.Rect?, imgW: Int, imgH: Int, rota
     }
 
     // serial здесь — HEX устройства (радио-ID)
-    private fun addNewDevice(num: Int, type: String, serial: String, custom: String = "") {
+    private fun addNewDevice(
+    num: Int, type: String, hex: String,
+    prodSn: String = "", custom: String = ""
+) {
         val autoOn = LabelSettings.autoMode(this) != "never" && NiimbotPrinter.get().connected
         val customNeeded = autoOn && LabelSettings.parts(this).contains(LabelPart.CUSTOM)
 
         fun finish(customLabel: String) {
-            val planned = rows.find {
-                it.num == num && it.isLayout && it.serial.isBlank()
-            }
-            if (planned != null) {
-                val idx = rows.indexOf(planned)
-                rows[idx] = planned.copy(type = type, serial = serial, label = customLabel)
-            } else {
-                rows.add(DeviceRow(num, type, serial, customLabel))
-            }
-            rows.sortBy { it.num }
+        val planned = rows.find { it.num == num && it.serial.isBlank() }
+        if (planned != null) {
+            val idx = rows.indexOf(planned)
+            // группа наследуется из раскладки ППК — она уже привязана к слоту
+            rows[idx] = planned.copy(
+                type = type, serial = hex, prodSerial = prodSn, label = customLabel
+            )
+        } else {
+            rows.add(DeviceRow(num, type, hex, prodSerial = prodSn, label = customLabel))
+        }
+        rows.sortBy { it.num }
             if (currentTable != null) {
                 saveCurrent()
                 Toast.makeText(
@@ -1706,23 +1751,35 @@ private fun isInsideFrame(bb: android.graphics.Rect?, imgW: Int, imgH: Int, rota
     // Группа УСО: сначала из текущей таблицы-раскладки,
     // потом из файла раскладки рядом (старые таблицы)
     private fun findGroup(slot: Int): String? {
-        rows.firstOrNull { it.num == slot && it.group.isNotBlank() }?.let { return it.group }
-        val table = currentTable ?: return null
-        val folder = table.parentFile ?: return null
-        val base = table.nameWithoutExtension
-        val candidates = listOf("$base.layout.csv", "${base}_layout.csv", "$base-раскладка.csv")
-        for (c in candidates) {
-            val f = File(folder, c)
-            if (!f.exists()) continue
-            try {
-                f.readLines().forEach { line ->
-                    val p = line.split(";")
-                    if (p.size >= 4 && p[0].trim().toIntOrNull() == slot) return p[3].trim()
-                }
-            } catch (e: Exception) {}
-        }
-        return null
+    rows.firstOrNull { it.num == slot }?.let { r ->
+        groupName(r).takeIf { it.isNotBlank() }?.let { return it }
     }
+    // старые файлы раскладки рядом — прежняя логика без изменений
+    val table = currentTable ?: return null
+    val folder = table.parentFile ?: return null
+    val base = table.nameWithoutExtension
+    val candidates = listOf("$base.layout.csv", "${base}_layout.csv", "$base-раскладка.csv")
+    for (c in candidates) {
+        val f = File(folder, c)
+        if (!f.exists()) continue
+        try {
+            f.readLines().forEach { line ->
+                val p = line.split(";")
+                if (p.size >= 4 && p[0].trim().toIntOrNull() == slot) return p[3].trim()
+            }
+        } catch (e: Exception) {}
+    }
+    return null
+}
+    // Имя группы: из реестра по номеру, для старых файлов — из колонки раскладки
+private fun groupName(r: DeviceRow): String =
+    if (r.groupNo > 0)
+        groups.firstOrNull { it.no == r.groupNo }?.name.orEmpty()
+    else r.legacyGroupName
+
+// Название УСО = слот + тип + НАЗВАНИЕ группы (не номер!)
+private fun deviceName(r: DeviceRow): String =
+    "${r.num}${r.type}${groupName(r)}"
 
     // Просмотр содержимого ППК/КС: только занятые слоты,
     // с названием датчика «№ + тип + группа», типом, группой и HEX
@@ -1754,9 +1811,9 @@ private fun isInsideFrame(bb: android.graphics.Rect?, imgW: Int, imgH: Int, rota
             occupied.forEach { r ->
                 // Тип берём из сохранённого значения r.type, а не вычисляем заново
                 val typeShort = r.type.ifBlank { "неизв." }
-                val zone = r.group.ifBlank { "—" }
+                val zone = groupName(r).ifBlank { "—" }
                 // Формируем имя датчика: номер слота + тип + зона
-                val name = "${r.num}$typeShort$zone"
+                val name = deviceName(r)
                 appendLine(
                     "%3d | %-27s | %-9s | %-6s | %s".format(
                         r.num,
