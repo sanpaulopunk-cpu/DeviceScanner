@@ -58,6 +58,7 @@ import com.example.devicescanner.data.printer.LabelBuffer
 import com.example.devicescanner.data.printer.NiimbotPrinter
 import com.example.devicescanner.data.DeviceTypes
 import com.example.devicescanner.BuildConfig
+import com.example.devicescanner.ui.generator.GenerationParamsActivity
 
 class MainActivity : AppCompatActivity() {
 
