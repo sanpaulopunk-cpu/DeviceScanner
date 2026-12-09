@@ -1324,6 +1324,37 @@ class MainActivity : AppCompatActivity() {
             false
         }
     }
+    // Проверка: попадает ли распознанный штрихкод в рамку прицела.
+// Рамка — центральный квадрат на экране; переводим его в координаты
+// кадра анализатора с учётом поворота камеры
+private fun isInsideFrame(bb: android.graphics.Rect?, imgW: Int, imgH: Int, rotation: Int): Boolean {
+    if (bb == null || imgW <= 0 || imgH <= 0) return false
+
+    val vw = previewView.width
+    val vh = previewView.height
+    if (vw <= 0 || vh <= 0) return false
+
+    // Размер рамки прицела в пикселях (задаётся в onCreate как 4 см)
+    val frameW = scanFrame.layoutParams?.width ?: return false
+    val frameH = scanFrame.layoutParams?.height ?: return false
+
+    // Доли экрана, занимаемые рамкой
+    val fwFrac = frameW.toFloat() / vw
+    val fhFrac = frameH.toFloat() / vh
+
+    // Кадр анализатора повёрнут относительно экрана: при повороте на 90/270
+    // вертикальная и горизонтальная доли меняются местами
+    val (fracX, fracY) = if (rotation == 90 || rotation == 270) fhFrac to fwFrac else fwFrac to fhFrac
+
+    // Границы рамки в координатах кадра (центрирована)
+    val fw = fracX * imgW
+    val fh = fracY * imgH
+    val left = (imgW - fw) / 2f
+    val top = (imgH - fh) / 2f
+
+    return bb.left >= left && bb.right <= left + fw &&
+            bb.top >= top && bb.bottom <= top + fh
+}
 
     // ---------- управление сканированием ----------
 
