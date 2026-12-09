@@ -115,7 +115,8 @@ object SectionGenerator {
     params: GenerationParams,
     typicalGroupNames: List<String>,
     uniqueSuffix: String,
-    typicalSlots: Map<Int, Set<Int>> = emptyMap(), // группа № → слоты
+    typicalSlots: Map<Int, Set<Int>> = emptyMap(),
+    uniqueSlots: Map<Int, Set<Int>> = emptyMap(),
     exceptionFlats: Map<Int, Int> = emptyMap()
 ): Section {
     val (startFloor, endFloor) = parseFloorsRange(params.floors)
@@ -126,37 +127,63 @@ object SectionGenerator {
         zones.add(Zone(number = idx + 1, name = name, slotNumbers = emptyList()))
     }
 
-    // Слоты типовых групп: берём раскладку из пикера как есть,
-    // группа = номер группы (1..typicalGroups), квартира/этаж не определены
-    typicalSlots.forEach { (groupNo, slotSet) ->
-        slotSet.forEach { sn ->
-            slots.add(
-                Slot(
-                    slotNumber = sn,
-                    flatNumber = 0,
-                    floor = 0,
-                    groupId = groupNo,
-                    servicePPCNumber = 0
-                )
-            )
-        }
-    }
-
     for (floor in startFloor..endFloor) {
+        // Раскладка слотов повторяется на каждом этаже-ППК:
+        // нумерация слотов внутри каждого ППК всегда с 1
+        val used = mutableSetOf<Int>()
+
+        // 1. Типовые группы — слоты из пикера TypicalGroupsActivity
+        typicalSlots.forEach { (groupNo, slotSet) ->
+            slotSet.forEach { sn ->
+                used.add(sn)
+                slots.add(
+                    Slot(
+                        slotNumber = sn,
+                        flatNumber = 0,
+                        floor = floor,
+                        groupId = groupNo,
+                        servicePPCNumber = floor
+                    )
+                )
+            }
+        }
+
+        // 2. Квартиры — слоты из пикера UniqueGroupsActivity,
+        //    у квартиры без выбора — первый свободный слот ППК
         val flats = flatsOnFloor(floor, params, exceptionFlats)
         val base = firstFlatOnFloor(floor, startFloor, params, exceptionFlats)
         for (i in 0 until flats) {
-            slots.add(
-                Slot(
-                    // идём сразу после максимального занятого слота,
-                    // чтобы не пересечься с типовой раскладкой
-                    slotNumber = (slots.maxOfOrNull { it.slotNumber } ?: 0) + 1,
-                    flatNumber = base + i,
-                    floor = floor,
-                    groupId = params.typicalGroups + i + 1,
-                    servicePPCNumber = floor
-                )
-            )
+            val groupId = params.typicalGroups + i + 1
+            val planned = uniqueSlots[i + 1].orEmpty()
+            if (planned.isNotEmpty()) {
+                planned.forEach { sn ->
+                    used.add(sn)
+                    slots.add(
+                        Slot(
+                            slotNumber = sn,
+                            flatNumber = base + i,
+                            floor = floor,
+                            groupId = groupId,
+                            servicePPCNumber = floor
+                        )
+                    )
+                }
+            } else {
+                var sn = 1
+                while (sn in used && sn < 250) sn++
+                if (sn <= 250) {
+                    used.add(sn)
+                    slots.add(
+                        Slot(
+                            slotNumber = sn,
+                            flatNumber = base + i,
+                            floor = floor,
+                            groupId = groupId,
+                            servicePPCNumber = floor
+                        )
+                    )
+                }
+            }
         }
     }
 
