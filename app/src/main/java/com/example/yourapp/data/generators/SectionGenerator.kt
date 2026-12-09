@@ -115,23 +115,30 @@ object SectionGenerator {
     params: GenerationParams,
     typicalGroupNames: List<String>,
     uniqueSuffix: String,
+    typicalSlots: Map<Int, Set<Int>> = emptyMap(), // группа № → слоты
     exceptionFlats: Map<Int, Int> = emptyMap()
 ): Section {
     val (startFloor, endFloor) = parseFloorsRange(params.floors)
     val slots = mutableListOf<Slot>()
     val zones = mutableListOf<Zone>()
 
-    // Типовые группы — общие для всей секции, их имена не зависят от этажа
     typicalGroupNames.forEachIndexed { idx, name ->
         zones.add(Zone(number = idx + 1, name = name, slotNumbers = emptyList()))
     }
 
-    // Добавляем слоты для типовых групп
-    val typicalSlotStart = 1
-    typicalGroupNames.forEachIndexed { idx, _ ->
-        val slotsForGroup = WizardState.typicalSlots[idx + 1] ?: return@forEachIndexed
-        slotsForGroup.forEach { slotNumber ->
-            slots.add(Slot(slotNumber = slotNumber, flatNumber = 0, floor = 0, groupId = idx + 1, servicePPCNumber = 0))
+    // Слоты типовых групп: берём раскладку из пикера как есть,
+    // группа = номер группы (1..typicalGroups), квартира/этаж не определены
+    typicalSlots.forEach { (groupNo, slotSet) ->
+        slotSet.forEach { sn ->
+            slots.add(
+                Slot(
+                    slotNumber = sn,
+                    flatNumber = 0,
+                    floor = 0,
+                    groupId = groupNo,
+                    servicePPCNumber = 0
+                )
+            )
         }
     }
 
@@ -139,12 +146,11 @@ object SectionGenerator {
         val flats = flatsOnFloor(floor, params, exceptionFlats)
         val base = firstFlatOnFloor(floor, startFloor, params, exceptionFlats)
         for (i in 0 until flats) {
-            // groupId — номер группы ВНУТРИ ППК этажа: типовые 1..typicalGroups,
-            // динамические дальше. На следующем этаже счётчик снова с 1 —
-            // это выполняется само, т.к. i стартует с нуля на каждом этаже
             slots.add(
                 Slot(
-                    slotNumber = slots.size + 1,
+                    // идём сразу после максимального занятого слота,
+                    // чтобы не пересечься с типовой раскладкой
+                    slotNumber = (slots.maxOfOrNull { it.slotNumber } ?: 0) + 1,
                     flatNumber = base + i,
                     floor = floor,
                     groupId = params.typicalGroups + i + 1,
