@@ -2,6 +2,7 @@
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:background="#FFFFFF"
     android:padding="16dp">
 
     <LinearLayout
@@ -13,30 +14,37 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="Этажи (диапазон)"
+            android:textColor="#212121"
             android:textStyle="bold" />
 
         <EditText
             android:id="@+id/etFloors"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:textColor="#212121"
+            android:textColorHint="#757575"
             android:hint="1-25" />
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="Исключения (этажи через запятую)"
+            android:textColor="#212121"
             android:textStyle="bold" />
 
         <EditText
             android:id="@+id/etExclusions"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:textColor="#212121"
+            android:textColorHint="#757575"
             android:hint="2,13" />
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="Квартир на типовом этаже"
+            android:textColor="#212121"
             android:textStyle="bold" />
 
         <EditText
@@ -44,12 +52,15 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:inputType="number"
+            android:textColor="#212121"
+            android:textColorHint="#757575"
             android:hint="16" />
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="Типовые группы"
+            android:textColor="#212121"
             android:textStyle="bold" />
 
         <EditText
@@ -57,12 +68,15 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:inputType="number"
+            android:textColor="#212121"
+            android:textColorHint="#757575"
             android:hint="8" />
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="№ первой квартиры первого этажа (по счету)"
+            android:textColor="#212121"
             android:textStyle="bold" />
 
         <EditText
@@ -70,6 +84,8 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:inputType="number"
+            android:textColor="#212121"
+            android:textColorHint="#757575"
             android:hint="241" />
 
         <Button
