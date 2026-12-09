@@ -1,0 +1,67 @@
+package com.example.devicescanner.data.printer
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+
+// Буфер фрагментов: 10 этикеток 20x14 собираются в один холст 40x70,
+// который печатается одним куском. Потом режется на 10 частей.
+object LabelBuffer {
+
+    const val COLS = 2   // 2 колонки по 20 мм = 40 мм ширина
+    const val ROWS = 5   // 5 рядов по 14 мм = 70 мм высота
+    const val CAPACITY = COLS * ROWS // 10 фрагментов на лист
+
+    private const val DPM = 8        // 203 dpi = 8 точек на мм
+    private const val FRAG_W = 20 * DPM // 160 точек
+    private const val FRAG_H = 14 * DPM // 112 точек
+
+    // Один фрагмент: тексты + QR (может быть null)
+    data class Fragment(val texts: List<String>, val qr: Bitmap?)
+
+    private val queue = mutableListOf<Fragment>()
+
+    // Сколько фрагментов сейчас в буфере
+    val size: Int get() = synchronized(queue) { queue.size }
+
+    fun clear() = synchronized(queue) { queue.clear() }
+
+    /**
+     * Добавить фрагмент в буфер.
+     * renderOne — функция, которая рисует ОДНУ мини-этикетку 20x14.
+     * Если буфер набрался (10 штук) — вернёт готовый лист 40x70, иначе null.
+     */
+    fun add(frag: Fragment, renderOne: (Fragment) -> Bitmap): Bitmap? =
+        synchronized(queue) {
+            queue.add(frag)
+            if (queue.size >= CAPACITY) buildLocked(renderOne) else null
+        }
+
+    /**
+     * Выпустить буфер принудительно — можно даже из 1 фрагмента.
+     * Используется кнопкой «Выпустить буфер» в конце смены.
+     */
+    fun flush(renderOne: (Fragment) -> Bitmap): Bitmap? =
+        synchronized(queue) {
+            if (queue.isEmpty()) null
+            else {
+                val sheet = buildLocked(renderOne)
+                queue.clear()
+                sheet
+            }
+        }
+
+    // Собирает лист: фрагменты ложатся по строкам слева направо,
+    // порядок на листе = порядок сканирования
+    private fun buildLocked(renderOne: (Fragment) -> Bitmap): Bitmap {
+        val sheet = Bitmap.createBitmap(COLS * FRAG_W, ROWS * FRAG_H, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(sheet)
+        canvas.drawColor(Color.WHITE)
+        for ((i, frag) in queue.withIndex()) {
+            val col = i % COLS
+            val row = i / COLS
+            canvas.drawBitmap(renderOne(frag), (col * FRAG_W).toFloat(), (row * FRAG_H).toFloat(), null)
+        }
+        return sheet
+    }
+}
