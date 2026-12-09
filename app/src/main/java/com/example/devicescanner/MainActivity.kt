@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
+import android.hardware.camera2.CameraManager
 import android.net.Uri
 import android.os.Bundle
 import android.view.View
@@ -21,6 +22,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
@@ -28,6 +30,7 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.view.isVisible
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
@@ -87,6 +90,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var scanButton: Button
     private lateinit var tableButton: Button
     private lateinit var filesButton: Button
+    private lateinit var btnTorch: Button
 
     // Экран со списками (создаётся программно)
     private lateinit var listScroll: ScrollView
@@ -101,6 +105,9 @@ class MainActivity : AppCompatActivity() {
     @Volatile private var lastScanned: String? = null
     private var cameraBound = false
     private var pendingScan = false
+
+    private var camera: Camera? = null
+    private var torchOn = false
 
     private val analyzerExecutor = Executors.newSingleThreadExecutor()
     private val printExecutor = Executors.newSingleThreadExecutor()
@@ -541,72 +548,72 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-   // Экспорт одной ППК/КС в Excel (для загрузки в ППК) — версия с этапами
-private fun exportToExcel(table: File) {
-    val data = mutableListOf<Triple<Int, String, String>>()
-    try {
-        table.readLines().forEach { line ->
-            val parts = line.split(";", limit = 3)
-            if (parts.size >= 3) {
-                val num = parts[0].trim().toIntOrNull() ?: return@forEach
-                data.add(Triple(num, parts[1].trim(), parts[2].trim()))
-            }
-        }
-    } catch (e: Exception) {
-        Toast.makeText(this, "Этап 0 упал: чтение — ${e.message}", Toast.LENGTH_LONG).show()
-        return
-    }
-    if (data.isEmpty()) {
-        Toast.makeText(this, "ППК/КС пуста — экспортировать нечего", Toast.LENGTH_SHORT).show()
-        return
-    }
-
-    val ctx = this
-    Toast.makeText(this, "Этап 1: задача поставлена в очередь", Toast.LENGTH_SHORT).show()
-
-    exportExecutor.execute {
+    // Экспорт одной ППК/КС в Excel (для загрузки в ППК) — версия с этапами
+    private fun exportToExcel(table: File) {
+        val data = mutableListOf<Triple<Int, String, String>>()
         try {
-            runOnUiThread {
-                Toast.makeText(ctx, "Этап 2: задача запущена, пишу XLSX", Toast.LENGTH_SHORT).show()
+            table.readLines().forEach { line ->
+                val parts = line.split(";", limit = 3)
+                if (parts.size >= 3) {
+                    val num = parts[0].trim().toIntOrNull() ?: return@forEach
+                    data.add(Triple(num, parts[1].trim(), parts[2].trim()))
+                }
             }
+        } catch (e: Exception) {
+            Toast.makeText(this, "Этап 0 упал: чтение — ${e.message}", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (data.isEmpty()) {
+            Toast.makeText(this, "ППК/КС пуста — экспортировать нечего", Toast.LENGTH_SHORT).show()
+            return
+        }
 
-            val exportDir = File(filesRoot(), "export").apply { mkdirs() }
-            val out = File(exportDir, "${table.nameWithoutExtension}.xlsx")
-            writeXlsx(out, data)
+        val ctx = this
+        Toast.makeText(this, "Этап 1: задача поставлена в очередь", Toast.LENGTH_SHORT).show()
 
-            runOnUiThread {
-                if (out.exists() && out.length() > 0L) {
+        exportExecutor.execute {
+            try {
+                runOnUiThread {
+                    Toast.makeText(ctx, "Этап 2: задача запущена, пишу XLSX", Toast.LENGTH_SHORT).show()
+                }
+
+                val exportDir = File(filesRoot(), "export").apply { mkdirs() }
+                val out = File(exportDir, "${table.nameWithoutExtension}.xlsx")
+                writeXlsx(out, data)
+
+                runOnUiThread {
+                    if (out.exists() && out.length() > 0L) {
+                        Toast.makeText(
+                            ctx,
+                            "Этап 3: файл создан, ${out.length()} байт — открываю отправку",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        shareFile(
+                            out,
+                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                            "Отправить ППК/КС"
+                        )
+                        Toast.makeText(ctx, "Этап 4: окно отправки показано", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(
+                            ctx,
+                            "Файл не создан или пуст: ${out.absolutePath}",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            } catch (t: Throwable) {
+                android.util.Log.e("ExportExcel", "Сбой экспорта ${table.name}", t)
+                runOnUiThread {
                     Toast.makeText(
                         ctx,
-                        "Этап 3: файл создан, ${out.length()} байт — открываю отправку",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                    shareFile(
-                        out,
-                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                        "Отправить ППК/КС"
-                    )
-                    Toast.makeText(ctx, "Этап 4: окно отправки показано", Toast.LENGTH_SHORT).show()
-                } else {
-                    Toast.makeText(
-                        ctx,
-                        "Файл не создан или пуст: ${out.absolutePath}",
+                        "Сбой: ${t.javaClass.simpleName}: ${t.message}",
                         Toast.LENGTH_LONG
                     ).show()
                 }
             }
-        } catch (t: Throwable) {
-            android.util.Log.e("ExportExcel", "Сбой экспорта ${table.name}", t)
-            runOnUiThread {
-                Toast.makeText(
-                    ctx,
-                    "Сбой: ${t.javaClass.simpleName}: ${t.message}",
-                    Toast.LENGTH_LONG
-                ).show()
-            }
         }
     }
-}
 
     // ---------- экспорт JSON (для передачи на другое устройство) ----------
 
@@ -633,7 +640,7 @@ private fun exportToExcel(table: File) {
 
     // Экспорт одной ППК/КС в JSON для передачи на другое устройство
     private fun exportTableJson(folder: File, table: File) {
-        analyzerExecutor.execute {
+        exportExecutor.execute {
             try {
                 val root = JSONObject()
                 root.put("app", "DeviceScanner")
@@ -674,7 +681,7 @@ private fun exportToExcel(table: File) {
                     Toast.makeText(this, "Ничего не выбрано", Toast.LENGTH_SHORT).show()
                     return@setPositiveButton
                 }
-                analyzerExecutor.execute {
+                exportExecutor.execute {
                     try {
                         val exportDir = File(filesRoot(), "export").apply { mkdirs() }
                         val out = File(exportDir, "${sanitizeName(folder.name)}.zip")
@@ -753,7 +760,7 @@ private fun exportToExcel(table: File) {
         val folder = importTarget
         importTarget = null
         if (uri == null || folder == null) return
-        analyzerExecutor.execute {
+        exportExecutor.execute {
             var imported = 0
             var skipped = 0
             var error: String? = null
@@ -891,6 +898,7 @@ private fun exportToExcel(table: File) {
         scanFrame.visibility = View.GONE
         manualInputButton.visibility = View.GONE
         resultText.visibility = View.GONE
+        btnTorch.isVisible = false
     }
 
     private fun showMainAfterChoice() {
@@ -1111,6 +1119,14 @@ private fun exportToExcel(table: File) {
         scanButton = findViewById(R.id.scanButton)
         tableButton = findViewById(R.id.tableButton)
         filesButton = findViewById(R.id.filesButton)
+        btnTorch = findViewById(R.id.btnTorch)
+
+        // Фонарик: по умолчанию скрыт, показывается при сканировании
+        btnTorch.isVisible = false
+        btnTorch.setOnClickListener {
+            setTorch(!torchOn)
+            btnTorch.alpha = if (torchOn) 1f else 0.4f
+        }
 
         // Расчёт размера квадрата в пикселях (4 см)
         val sidePx = (SCAN_FRAME_SIDE_CM * resources.displayMetrics.xdpi / 2.54f).toInt()
@@ -1225,87 +1241,89 @@ private fun exportToExcel(table: File) {
         }
     }
 
-    // --- добавить в поля класса MainActivity ---
-private var camera: Camera? = null
-private var torchOn = false
+    // При уходе в фон гасим фонарик, чтобы не жёг батарею и не светил в карман
+    override fun onPause() {
+        super.onPause()
+        setTorch(false)
+        if (::btnTorch.isInitialized) btnTorch.alpha = 0.4f
+    }
 
-// --- сам bindCamera ---
-private fun bindCamera() {
-    if (cameraBound) return
-    val providerFuture = ProcessCameraProvider.getInstance(this)
-    providerFuture.addListener({
-        val provider = providerFuture.get()
+    // ---------- камера и подсветка ----------
 
-        val preview = Preview.Builder().build().also {
-            it.setSurfaceProvider(previewView.surfaceProvider)
-        }
+    private fun bindCamera() {
+        if (cameraBound) return
+        val providerFuture = ProcessCameraProvider.getInstance(this)
+        providerFuture.addListener({
+            val provider = providerFuture.get()
 
-        val analysis = ImageAnalysis.Builder()
-            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-            .build()
-            .also {
-                it.setAnalyzer(analyzerExecutor) { proxy ->
-                    if (!scanning) {
-                        proxy.close()
-                        return@setAnalyzer
-                    }
-                    val mediaImage = proxy.image
-                    if (mediaImage != null) {
-                        val input = InputImage.fromMediaImage(
-                            mediaImage,
-                            proxy.imageInfo.rotationDegrees
-                        )
-                        val imgW = mediaImage.width
-                        val imgH = mediaImage.height
-                        val rotation = proxy.imageInfo.rotationDegrees
-                        scanner.process(input)
-                            .addOnSuccessListener { barcodes ->
-                                val bc = barcodes.firstOrNull()
-                                val value = bc?.rawValue
-                                if (value != null && scanning && value != lastScanned &&
-                                    isInsideFrame(bc.boundingBox, imgW, imgH, rotation)
-                                ) {
-                                    scanning = false
-                                    lastScanned = value
-                                    runOnUiThread { onCodeScanned(value) }
-                                }
-                            }
-                            .addOnCompleteListener { proxy.close() }
-                    } else {
-                        proxy.close()
-                    }
-                }
+            val preview = Preview.Builder().build().also {
+                it.setSurfaceProvider(previewView.surfaceProvider)
             }
 
-        provider.unbindAll()
-        camera = provider.bindToLifecycle(
-            this,
-            CameraSelector.DEFAULT_BACK_CAMERA,
-            preview,
-            analysis
-        )
-        cameraBound = true
-    }, ContextCompat.getMainExecutor(this))
-}
+            val analysis = ImageAnalysis.Builder()
+                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                .build()
+                .also {
+                    it.setAnalyzer(analyzerExecutor) { proxy ->
+                        if (!scanning) {
+                            proxy.close()
+                            return@setAnalyzer
+                        }
+                        val mediaImage = proxy.image
+                        if (mediaImage != null) {
+                            val input = InputImage.fromMediaImage(
+                                mediaImage,
+                                proxy.imageInfo.rotationDegrees
+                            )
+                            val imgW = mediaImage.width
+                            val imgH = mediaImage.height
+                            val rotation = proxy.imageInfo.rotationDegrees
+                            scanner.process(input)
+                                .addOnSuccessListener { barcodes ->
+                                    val bc = barcodes.firstOrNull()
+                                    val value = bc?.rawValue
+                                    if (value != null && scanning && value != lastScanned &&
+                                        isInsideFrame(bc.boundingBox, imgW, imgH, rotation)
+                                    ) {
+                                        scanning = false
+                                        lastScanned = value
+                                        runOnUiThread { onCodeScanned(value) }
+                                    }
+                                }
+                                .addOnCompleteListener { proxy.close() }
+                        } else {
+                            proxy.close()
+                        }
+                    }
+                }
 
-// --- методы управления подсветкой ---
-private fun setTorch(on: Boolean) {
-    torchOn = on
-    camera?.cameraControl?.enableTorch(on)
-}
-
-private fun isFlashAvailable(): Boolean {
-    return try {
-        val cm = getSystemService(Context.CAMERA_SERVICE) as CameraManager
-        cm.cameraIdList.any { id ->
-            cm.getCameraCharacteristics(id)
-                .get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
-        }
-    } catch (e: Exception) {
-        false
+            provider.unbindAll()
+            camera = provider.bindToLifecycle(
+                this,
+                CameraSelector.DEFAULT_BACK_CAMERA,
+                preview,
+                analysis
+            )
+            cameraBound = true
+        }, ContextCompat.getMainExecutor(this))
     }
-}
 
+    private fun setTorch(on: Boolean) {
+        torchOn = on
+        camera?.cameraControl?.enableTorch(on)
+    }
+
+    private fun isFlashAvailable(): Boolean {
+        return try {
+            val cm = getSystemService(CAMERA_SERVICE) as CameraManager
+            cm.cameraIdList.any { id ->
+                cm.getCameraCharacteristics(id)
+                    .get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+            }
+        } catch (e: Exception) {
+            false
+        }
+    }
 
     // ---------- управление сканированием ----------
 
@@ -1342,12 +1360,17 @@ private fun isFlashAvailable(): Boolean {
         manualInputButton.visibility = View.VISIBLE
         resultText.visibility = View.VISIBLE
 
+        btnTorch.isVisible = isFlashAvailable()
+        btnTorch.alpha = 0.4f
+        torchOn = false
+
         resultText.text = "Наведите камеру на QR-код устройства"
         scanButton.text = "Остановить сканирование"
     }
 
     private fun stopScanning() {
         scanning = false
+        setTorch(false)
         listScroll.visibility = View.GONE
 
         previewView.visibility = View.GONE
@@ -1356,6 +1379,7 @@ private fun isFlashAvailable(): Boolean {
         scanFrame.visibility = View.GONE
         manualInputButton.visibility = View.GONE
         resultText.visibility = View.VISIBLE
+        btnTorch.isVisible = false
 
         scanButton.text = "Начать сканирование УСО"
         resultText.text = "Сканирование остановлено"
@@ -1372,6 +1396,8 @@ private fun isFlashAvailable(): Boolean {
         scanFrame.visibility = View.VISIBLE
         manualInputButton.visibility = View.VISIBLE
         resultText.visibility = View.VISIBLE
+
+        btnTorch.isVisible = isFlashAvailable()
 
         resultText.text = "Наведите камеру на следующий QR-код"
         scanButton.text = "Остановить сканирование"
@@ -1430,7 +1456,7 @@ private fun isFlashAvailable(): Boolean {
             resumeScanning()
             return
         }
-        analyzerExecutor.execute {
+        exportExecutor.execute {
             try {
                 val response = http.newCall(Request.Builder().url(url).build()).execute()
                 val html = response.body?.string().orEmpty()
@@ -1725,6 +1751,7 @@ private fun isFlashAvailable(): Boolean {
         super.onDestroy()
         scanning = false
         analyzerExecutor.shutdown()
+        exportExecutor.shutdown()
         scanner.close()
     }
 }
