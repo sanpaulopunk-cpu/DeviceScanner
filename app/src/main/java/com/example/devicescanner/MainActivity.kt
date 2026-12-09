@@ -1693,12 +1693,7 @@ private fun isInsideFrame(bb: android.graphics.Rect?, imgW: Int, imgH: Int, rota
     }
 }
 
-        if (customNeeded) {
-            askName("Подпись на наклейке", "Ваша надпись (напр. ВТН)") { finish(it) }
-        } else {
-            finish(custom)
-        }
-    }
+   
 
     private fun printAutomated(num: Int, type: String, serial: String, custom: String) {
         val doPrint = {
