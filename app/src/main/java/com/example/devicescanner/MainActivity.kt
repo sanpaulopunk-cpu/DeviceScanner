@@ -1695,38 +1695,69 @@ private fun isInsideFrame(bb: android.graphics.Rect?, imgW: Int, imgH: Int, rota
 
    
 
-    private fun printAutomated(num: Int, type: String, serial: String, custom: String) {
-        val doPrint = {
-            val size = LabelSettings.size(this)
-            val (texts, qr) = composedLabel(num, type, serial, custom)
-            if (texts.isEmpty() && qr == null) {
-                Toast.makeText(this, "Состав наклейки пуст — проверьте настройки", Toast.LENGTH_LONG).show()
-            } else {
-                val bmp = LabelRenderer.render(size, texts, qr)
-                printExecutor.execute {
-                    NiimbotPrinter.get().printBitmap(bmp, 1, LabelSettings.density(this)) { err ->
-                        runOnUiThread {
-                            Toast.makeText(
-                                this,
-                                if (err != null) "Печать: $err" else "Наклейка напечатана",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        }
-                    }
-                }
+    // Рисует ОДНУ мини-этикетку 20x14 для буфера
+private fun renderOneFragment(f: LabelBuffer.Fragment): Bitmap {
+    val size = com.example.devicescanner.data.printer.LabelSize(20f, 14f)
+    return LabelRenderer.render(size, f.texts, f.qr)
+}
+
+// Отправка bitmap на принтер с сообщением по результату
+private fun printSheet(bmp: android.graphics.Bitmap, okMsg: String) {
+    printExecutor.execute {
+        NiimbotPrinter.get().printBitmap(bmp, 1, LabelSettings.density(this)) { err ->
+            runOnUiThread {
+                Toast.makeText(
+                    this,
+                    if (err != null) "Печать: $err" else okMsg,
+                    Toast.LENGTH_SHORT
+                ).show()
             }
         }
-        if (LabelSettings.autoMode(this) == "always") {
-            doPrint()
+    }
+}
+
+private fun printAutomated(num: Int, type: String, serial: String, custom: String) {
+    val doPrint = {
+        val (texts, qr) = composedLabel(num, type, serial, custom)
+        if (texts.isEmpty() && qr == null) {
+            Toast.makeText(this, "Состав наклейки пуст — проверьте настройки", Toast.LENGTH_LONG).show()
+        } else if (LabelSettings.isBufferMode(this)) {
+            // РЕЖИМ БУФЕРА: копим 10 фрагментов, печать одним листом 40x70
+            val sheet = LabelBuffer.add(LabelBuffer.Fragment(texts, qr)) { renderOneFragment(it) }
+            if (sheet != null) {
+                printSheet(sheet, "Лист напечатан: 10 фрагментов, резать 2x5")
+            } else {
+                Toast.makeText(this, "В буфере ${LabelBuffer.size}/10", Toast.LENGTH_SHORT).show()
+            }
         } else {
-            AlertDialog.Builder(this)
-                .setTitle("Печать наклейки")
-                .setMessage("Напечатать этикетку для слота $num?")
-                .setPositiveButton("Печатать") { _, _ -> doPrint() }
-                .setNegativeButton("Нет", null)
-                .show()
+            // ОБЫЧНЫЙ ПУТЬ: как раньше, одна этикетка
+            val size = LabelSettings.size(this)
+            val bmp = LabelRenderer.render(size, texts, qr)
+            printSheet(bmp, "Наклейка напечатана")
         }
     }
+    if (LabelSettings.autoMode(this) == "always") {
+        doPrint()
+    } else {
+        AlertDialog.Builder(this)
+            .setTitle("Печать наклейки")
+            .setMessage("Напечатать этикетку для слота $num?")
+            .setPositiveButton("Печатать") { _, _ -> doPrint() }
+            .setNegativeButton("Нет", null)
+            .show()
+    }
+}
+
+// Кнопка «Выпустить буфер»: повесь на пункт меню или кнопку в настройках
+private fun flushBuffer() {
+    val count = LabelBuffer.size
+    val sheet = LabelBuffer.flush { renderOneFragment(it) }
+    if (sheet == null) {
+        Toast.makeText(this, "Буфер пуст", Toast.LENGTH_SHORT).show()
+    } else {
+        printSheet(sheet, "Буфер выпущен: $count фрагментов")
+    }
+}
 
     // Сборка состава по порядку 4 строк из настроек.
     // serial здесь — HEX, поэтому для QR_HEX достаточно привести к верхнему регистру
