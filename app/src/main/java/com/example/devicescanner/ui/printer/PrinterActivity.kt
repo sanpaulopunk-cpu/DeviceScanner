@@ -28,6 +28,7 @@ import com.example.devicescanner.data.printer.LabelRenderer
 import com.example.devicescanner.data.printer.LabelSettings
 import com.example.devicescanner.data.printer.LabelSize
 import com.example.devicescanner.data.printer.NiimbotPrinter
+import com.example.devicescanner.R
 
 class PrinterActivity : AppCompatActivity(), NiimbotPrinter.Listener {
 
