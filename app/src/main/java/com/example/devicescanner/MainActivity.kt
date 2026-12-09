@@ -54,28 +54,29 @@ import com.example.devicescanner.data.printer.LabelPart
 import com.example.devicescanner.data.printer.LabelRenderer
 import com.example.devicescanner.data.printer.LabelSettings
 import com.example.devicescanner.data.printer.LabelSize
+import com.example.devicescanner.data.printer.LabelBuffer
 import com.example.devicescanner.data.printer.NiimbotPrinter
 import com.example.devicescanner.data.DeviceTypes
 import com.example.devicescanner.BuildConfig
 
 class MainActivity : AppCompatActivity() {
 
-   // Группа ППК: типовая (имя одинаково на любом этаже) или динамическая
-// (имя = приписка + номер квартиры, напр. «кв105»)
-data class GroupDef(val no: Int, val name: String, val isDynamic: Boolean)
+    // Группа ППК: типовая (имя одинаково на любом этаже) или динамическая
+    // (имя = приписка + номер квартиры, напр. «кв105»)
+    data class GroupDef(val no: Int, val name: String, val isDynamic: Boolean)
 
-// serial — HEX устройства (радио-ID), он нужен для привязки к ППК.
-// prodSerial — производственный серийник 1106…, сохраняется отдельно.
-// groupNo — номер группы внутри ППК (нумерация всегда с 1)
-data class DeviceRow(
-    val num: Int,                 // № слота
-    val type: String,             // тип УСО
-    val serial: String,           // HEX
-    val prodSerial: String = "",  // серийник 1106…
-    val groupNo: Int = 0,         // № группы (из реестра #GROUPS)
-    val label: String = "",       // подпись (старые таблицы)
-    val legacyGroupName: String = "" // имя группы из старой раскладки
-)
+    // serial — HEX устройства (радио-ID), он нужен для привязки к ППК.
+    // prodSerial — производственный серийник 1106…, сохраняется отдельно.
+    // groupNo — номер группы внутри ППК (нумерация всегда с 1)
+    data class DeviceRow(
+        val num: Int,                 // № слота
+        val type: String,             // тип УСО
+        val serial: String,           // HEX
+        val prodSerial: String = "",  // серийник 1106…
+        val groupNo: Int = 0,         // № группы (из реестра #GROUPS)
+        val label: String = "",       // подпись (старые таблицы)
+        val legacyGroupName: String = "" // имя группы из старой раскладки
+    )
 
     companion object {
         const val MAX_FOLDERS = 10
@@ -216,59 +217,9 @@ data class DeviceRow(
             ?.sortedBy { it.name.lowercase() } ?: emptyList()
 
     private fun countRows(file: File): Int = try {
-    var section = "DEVICES"
-    var headerSeen = false
-    var count = 0
-    file.readLines().forEach { line ->
-        val t = line.trim()
-        when {
-            t.startsWith("#GROUPS") -> { section = "GROUPS"; return@forEach }
-            t.startsWith("#DEVICES") -> { section = "DEVICES"; return@forEach }
-            t.isEmpty() -> return@forEach
-        }
-        if (section == "GROUPS") return@forEach
-        val p = t.split(";")
-        if (p[0].trim() == "№") { headerSeen = true; return@forEach }
-        if (p[0].trim().toIntOrNull() == null) return@forEach
-        val occupied = if (headerSeen)
-            p.getOrNull(3)?.trim()?.isNotEmpty() == true  // HEX
-        else
-            p.getOrNull(2)?.trim()?.isNotEmpty() == true  // старые форматы
-        if (occupied) count++
-    }
-    count
-} catch (e: Exception) {
-    0
-}
-
-
-    private fun saveCurrent() {
-    val file = currentTable ?: return
-    try {
-        val sb = StringBuilder()
-        sb.appendLine("#GROUPS")
-        groups.sortedBy { it.no }.forEach {
-            sb.appendLine("${it.no};${it.name};${if (it.isDynamic) "Д" else "Т"}")
-        }
-        sb.appendLine("#DEVICES")
-        sb.appendLine("№;Тип;Серийный;HEX;№группы")
-        sb.append(
-            rows.sortedBy { it.num }.joinToString("\n") { r ->
-                listOf(r.num, r.type, r.prodSerial, r.serial, r.groupNo).joinToString(";")
-            }
-        )
-        file.writeText(sb.toString())
-    } catch (e: Exception) {
-        Toast.makeText(this, "Ошибка сохранения: ${e.message}", Toast.LENGTH_LONG).show()
-    }
-}
-
-    private fun loadTable(file: File) {
-    rows.clear()
-    groups.clear()
-    try {
         var section = "DEVICES"
-        var headerSeen = false // новый формат опознаём по строке-шапке
+        var headerSeen = false
+        var count = 0
         file.readLines().forEach { line ->
             val t = line.trim()
             when {
@@ -276,55 +227,104 @@ data class DeviceRow(
                 t.startsWith("#DEVICES") -> { section = "DEVICES"; return@forEach }
                 t.isEmpty() -> return@forEach
             }
-            if (section == "GROUPS") {
-                val p = t.split(";")
-                if (p.size >= 2) groups.add(
-                    GroupDef(
-                        no = p[0].trim().toIntOrNull() ?: (groups.size + 1),
-                        name = p[1].trim(),
-                        isDynamic = p.getOrNull(2)?.trim() == "Д"
-                    )
-                )
-                return@forEach
-            }
+            if (section == "GROUPS") return@forEach
             val p = t.split(";")
             if (p[0].trim() == "№") { headerSeen = true; return@forEach }
-            val num = p[0].trim().toIntOrNull() ?: return@forEach
-            when {
-                // Новый формат: №;Тип;Серийный;HEX;№группы
-                headerSeen && p.size >= 5 -> rows.add(
-                    DeviceRow(
-                        num, p[1].trim(), p[3].trim(),
-                        prodSerial = p[2].trim(),
-                        groupNo = p[4].trim().toIntOrNull() ?: 0
-                    )
-                )
-                // Старая раскладка: №;Этаж;Квартира;Группа;Тип;Серийный
-                p.size >= 6 -> rows.add(
-                    DeviceRow(num, p[4].trim(), p[5].trim(),
-                        legacyGroupName = p[3].trim())
-                )
-                // Старый devices: №;Тип;HEX[;подпись]
-                p.size >= 3 -> rows.add(
-                    DeviceRow(num, p[1].trim(), p[2].trim(),
-                        label = p.getOrNull(3)?.trim() ?: "")
-                )
-            }
+            if (p[0].trim().toIntOrNull() == null) return@forEach
+            val occupied = if (headerSeen)
+                p.getOrNull(3)?.trim()?.isNotEmpty() == true  // HEX
+            else
+                p.getOrNull(2)?.trim()?.isNotEmpty() == true  // старые форматы
+            if (occupied) count++
         }
+        count
     } catch (e: Exception) {
-        Toast.makeText(this, "Ошибка чтения: ${e.message}", Toast.LENGTH_LONG).show()
+        0
     }
-    rows.sortBy { it.num }
-    groups.sortBy { it.no }
-    currentTable = file
-    enableScanButton()
-    val occupied = rows.count { it.serial.isNotBlank() }
-    Toast.makeText(
-        this,
-        "Открыт ППК/КС «${file.nameWithoutExtension}»: слотов ${rows.size}, занято $occupied",
-        Toast.LENGTH_SHORT
-    ).show()
-}
+
+    private fun saveCurrent() {
+        val file = currentTable ?: return
+        try {
+            val sb = StringBuilder()
+            sb.appendLine("#GROUPS")
+            groups.sortedBy { it.no }.forEach {
+                sb.appendLine("${it.no};${it.name};${if (it.isDynamic) "Д" else "Т"}")
+            }
+            sb.appendLine("#DEVICES")
+            sb.appendLine("№;Тип;Серийный;HEX;№группы")
+            sb.append(
+                rows.sortedBy { it.num }.joinToString("\n") { r ->
+                    listOf(r.num, r.type, r.prodSerial, r.serial, r.groupNo).joinToString(";")
+                }
+            )
+            file.writeText(sb.toString())
+        } catch (e: Exception) {
+            Toast.makeText(this, "Ошибка сохранения: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun loadTable(file: File) {
+        rows.clear()
+        groups.clear()
+        try {
+            var section = "DEVICES"
+            var headerSeen = false // новый формат опознаём по строке-шапке
+            file.readLines().forEach { line ->
+                val t = line.trim()
+                when {
+                    t.startsWith("#GROUPS") -> { section = "GROUPS"; return@forEach }
+                    t.startsWith("#DEVICES") -> { section = "DEVICES"; return@forEach }
+                    t.isEmpty() -> return@forEach
+                }
+                if (section == "GROUPS") {
+                    val p = t.split(";")
+                    if (p.size >= 2) groups.add(
+                        GroupDef(
+                            no = p[0].trim().toIntOrNull() ?: (groups.size + 1),
+                            name = p[1].trim(),
+                            isDynamic = p.getOrNull(2)?.trim() == "Д"
+                        )
+                    )
+                    return@forEach
+                }
+                val p = t.split(";")
+                if (p[0].trim() == "№") { headerSeen = true; return@forEach }
+                val num = p[0].trim().toIntOrNull() ?: return@forEach
+                when {
+                    // Новый формат: №;Тип;Серийный;HEX;№группы
+                    headerSeen && p.size >= 5 -> rows.add(
+                        DeviceRow(
+                            num, p[1].trim(), p[3].trim(),
+                            prodSerial = p[2].trim(),
+                            groupNo = p[4].trim().toIntOrNull() ?: 0
+                        )
+                    )
+                    // Старая раскладка: №;Этаж;Квартира;Группа;Тип;Серийный
+                    p.size >= 6 -> rows.add(
+                        DeviceRow(num, p[4].trim(), p[5].trim(),
+                            legacyGroupName = p[3].trim())
+                    )
+                    // Старый devices: №;Тип;HEX[;подпись]
+                    p.size >= 3 -> rows.add(
+                        DeviceRow(num, p[1].trim(), p[2].trim(),
+                            label = p.getOrNull(3)?.trim() ?: "")
+                    )
+                }
+            }
+        } catch (e: Exception) {
+            Toast.makeText(this, "Ошибка чтения: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+        rows.sortBy { it.num }
+        groups.sortBy { it.no }
+        currentTable = file
+        enableScanButton()
+        val occupied = rows.count { it.serial.isNotBlank() }
+        Toast.makeText(
+            this,
+            "Открыт ППК/КС «${file.nameWithoutExtension}»: слотов ${rows.size}, занято $occupied",
+            Toast.LENGTH_SHORT
+        ).show()
+    }
 
     // ---------- редактирование, удаление, перенос ----------
 
@@ -1367,37 +1367,38 @@ data class DeviceRow(
             false
         }
     }
+
     // Проверка: попадает ли распознанный штрихкод в рамку прицела.
-// Рамка — центральный квадрат на экране; переводим его в координаты
-// кадра анализатора с учётом поворота камеры
-private fun isInsideFrame(bb: android.graphics.Rect?, imgW: Int, imgH: Int, rotation: Int): Boolean {
-    if (bb == null || imgW <= 0 || imgH <= 0) return false
+    // Рамка — центральный квадрат на экране; переводим его в координаты
+    // кадра анализатора с учётом поворота камеры
+    private fun isInsideFrame(bb: Rect?, imgW: Int, imgH: Int, rotation: Int): Boolean {
+        if (bb == null || imgW <= 0 || imgH <= 0) return false
 
-    val vw = previewView.width
-    val vh = previewView.height
-    if (vw <= 0 || vh <= 0) return false
+        val vw = previewView.width
+        val vh = previewView.height
+        if (vw <= 0 || vh <= 0) return false
 
-    // Размер рамки прицела в пикселях (задаётся в onCreate как 4 см)
-    val frameW = scanFrame.layoutParams?.width ?: return false
-    val frameH = scanFrame.layoutParams?.height ?: return false
+        // Размер рамки прицела в пикселях (задаётся в onCreate как 4 см)
+        val frameW = scanFrame.layoutParams?.width ?: return false
+        val frameH = scanFrame.layoutParams?.height ?: return false
 
-    // Доли экрана, занимаемые рамкой
-    val fwFrac = frameW.toFloat() / vw
-    val fhFrac = frameH.toFloat() / vh
+        // Доли экрана, занимаемые рамкой
+        val fwFrac = frameW.toFloat() / vw
+        val fhFrac = frameH.toFloat() / vh
 
-    // Кадр анализатора повёрнут относительно экрана: при повороте на 90/270
-    // вертикальная и горизонтальная доли меняются местами
-    val (fracX, fracY) = if (rotation == 90 || rotation == 270) fhFrac to fwFrac else fwFrac to fhFrac
+        // Кадр анализатора повёрнут относительно экрана: при повороте на 90/270
+        // вертикальная и горизонтальная доли меняются местами
+        val (fracX, fracY) = if (rotation == 90 || rotation == 270) fhFrac to fwFrac else fwFrac to fhFrac
 
-    // Границы рамки в координатах кадра (центрирована)
-    val fw = fracX * imgW
-    val fh = fracY * imgH
-    val left = (imgW - fw) / 2f
-    val top = (imgH - fh) / 2f
+        // Границы рамки в координатах кадра (центрирована)
+        val fw = fracX * imgW
+        val fh = fracY * imgH
+        val left = (imgW - fw) / 2f
+        val top = (imgH - fh) / 2f
 
-    return bb.left >= left && bb.right <= left + fw &&
-            bb.top >= top && bb.bottom <= top + fh
-}
+        return bb.left >= left && bb.right <= left + fw &&
+                bb.top >= top && bb.bottom <= top + fh
+    }
 
     // ---------- управление сканированием ----------
 
@@ -1652,112 +1653,111 @@ private fun isInsideFrame(bb: android.graphics.Rect?, imgW: Int, imgH: Int, rota
 
     // serial здесь — HEX устройства (радио-ID)
     private fun addNewDevice(
-    num: Int, type: String, hex: String,
-    prodSn: String = "", custom: String = ""
-) {
-    val autoOn = LabelSettings.autoMode(this) != "never" && NiimbotPrinter.get().connected
-    val customNeeded = autoOn && LabelSettings.parts(this).contains(LabelPart.CUSTOM)
+        num: Int, type: String, hex: String,
+        prodSn: String = "", custom: String = ""
+    ) {
+        val autoOn = LabelSettings.autoMode(this) != "never" && NiimbotPrinter.get().connected
+        val customNeeded = autoOn && LabelSettings.parts(this).contains(LabelPart.CUSTOM)
 
-    fun finish(customLabel: String) {
-        val planned = rows.find { it.num == num && it.serial.isBlank() }
-        if (planned != null) {
-            val idx = rows.indexOf(planned)
-            rows[idx] = planned.copy(
-                type = type, serial = hex, prodSerial = prodSn, label = customLabel
-            )
-        } else {
-            rows.add(DeviceRow(num, type, hex, prodSerial = prodSn, label = customLabel))
-        }
-        rows.sortBy { it.num }
-        if (currentTable != null) {
-            saveCurrent()
-            Toast.makeText(
-                this,
-                "Записано в слот $num → «${currentTable!!.nameWithoutExtension}»",
-                Toast.LENGTH_SHORT
-            ).show()
-            if (autoOn) printAutomated(num, type, hex, customLabel)
-        } else {
-            Toast.makeText(
-                this,
-                "Записано в слот $num. Выберите ППК/КС",
-                Toast.LENGTH_LONG
-            ).show()
-            showFolderList()
-        }
-    }
-
-    if (customNeeded) {
-        askName("Подпись на наклейке", "Ваша надпись (напр. ВТН)") { finish(it) }
-    } else {
-        finish(custom)
-    }
-
-
-   
-
-    // Рисует ОДНУ мини-этикетку 20x14 для буфера
-private fun renderOneFragment(f: LabelBuffer.Fragment): Bitmap =
-    LabelRenderer.renderFragment20x14(f.texts, f.qr)
-}
-
-// Отправка bitmap на принтер с сообщением по результату
-private fun printSheet(bmp: android.graphics.Bitmap, okMsg: String) {
-    printExecutor.execute {
-        NiimbotPrinter.get().printBitmap(bmp, 1, LabelSettings.density(this)) { err ->
-            runOnUiThread {
+        fun finish(customLabel: String) {
+            val planned = rows.find { it.num == num && it.serial.isBlank() }
+            if (planned != null) {
+                val idx = rows.indexOf(planned)
+                rows[idx] = planned.copy(
+                    type = type, serial = hex, prodSerial = prodSn, label = customLabel
+                )
+            } else {
+                rows.add(DeviceRow(num, type, hex, prodSerial = prodSn, label = customLabel))
+            }
+            rows.sortBy { it.num }
+            if (currentTable != null) {
+                saveCurrent()
                 Toast.makeText(
                     this,
-                    if (err != null) "Печать: $err" else okMsg,
+                    "Записано в слот $num → «${currentTable!!.nameWithoutExtension}»",
                     Toast.LENGTH_SHORT
                 ).show()
-            }
-        }
-    }
-}
-
-private fun printAutomated(num: Int, type: String, serial: String, custom: String) {
-    val doPrint = {
-        val (texts, qr) = composedLabel(num, type, serial, custom)
-        if (texts.isEmpty() && qr == null) {
-            Toast.makeText(this, "Состав наклейки пуст — проверьте настройки", Toast.LENGTH_LONG).show()
-        } else if (LabelSettings.isBufferMode(this)) {
-            // РЕЖИМ БУФЕРА: копим 10 фрагментов, печать одним листом 40x70
-            val sheet = LabelBuffer.add(LabelBuffer.Fragment(texts, qr)) { renderOneFragment(it) }
-            if (sheet != null) {
-                printSheet(sheet, "Лист напечатан: 10 фрагментов, резать 2x5")
+                if (autoOn) printAutomated(num, type, hex, customLabel)
             } else {
-                Toast.makeText(this, "В буфере ${LabelBuffer.size}/10", Toast.LENGTH_SHORT).show()
+                Toast.makeText(
+                    this,
+                    "Записано в слот $num. Выберите ППК/КС",
+                    Toast.LENGTH_LONG
+                ).show()
+                showFolderList()
             }
+        }
+
+        if (customNeeded) {
+            askName("Подпись на наклейке", "Ваша надпись (напр. ВТН)") { finish(it) }
         } else {
-            // ОБЫЧНЫЙ ПУТЬ: как раньше, одна этикетка
-            val size = LabelSettings.size(this)
-            val bmp = LabelRenderer.render(size, texts, qr)
-            printSheet(bmp, "Наклейка напечатана")
+            finish(custom)
         }
     }
-    if (LabelSettings.autoMode(this) == "always") {
-        doPrint()
-    } else {
-        AlertDialog.Builder(this)
-            .setTitle("Печать наклейки")
-            .setMessage("Напечатать этикетку для слота $num?")
-            .setPositiveButton("Печатать") { _, _ -> doPrint() }
-            .setNegativeButton("Нет", null)
-            .show()
-    }
-}
 
-// Кнопка «Выпустить буфер»: повесь на пункт меню или кнопку в настройках
-private fun flushBuffer() {
-    val count = LabelBuffer.size
-    val sheet = LabelBuffer.flush { renderOneFragment(it) }
-    if (sheet == null) {
-        Toast.makeText(this, "Буфер пуст", Toast.LENGTH_SHORT).show()
-    } else {
-        printSheet(sheet, "Буфер выпущен: $count фрагментов")
+    // ---------- печать и буфер ----------
+
+    // Рисует ОДНУ мини-этикетку 20x14 для буфера
+    private fun renderOneFragment(f: LabelBuffer.Fragment): Bitmap =
+        LabelRenderer.renderFragment20x14(f.texts, f.qr)
+
+    // Отправка bitmap на принтер с сообщением по результату
+    private fun printSheet(bmp: Bitmap, okMsg: String) {
+        printExecutor.execute {
+            NiimbotPrinter.get().printBitmap(bmp, 1, LabelSettings.density(this)) { err ->
+                runOnUiThread {
+                    Toast.makeText(
+                        this,
+                        if (err != null) "Печать: $err" else okMsg,
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        }
     }
-}
+
+    private fun printAutomated(num: Int, type: String, serial: String, custom: String) {
+        val doPrint = {
+            val (texts, qr) = composedLabel(num, type, serial, custom)
+            if (texts.isEmpty() && qr == null) {
+                Toast.makeText(this, "Состав наклейки пуст — проверьте настройки", Toast.LENGTH_LONG).show()
+            } else if (LabelSettings.isBufferMode(this)) {
+                // РЕЖИМ БУФЕРА: копим 10 фрагментов, печать одним листом 40x70
+                val sheet = LabelBuffer.add(LabelBuffer.Fragment(texts, qr)) { renderOneFragment(it) }
+                if (sheet != null) {
+                    printSheet(sheet, "Лист напечатан: 10 фрагментов, резать 2x5")
+                } else {
+                    Toast.makeText(this, "В буфере ${LabelBuffer.size}/10", Toast.LENGTH_SHORT).show()
+                }
+            } else {
+                // ОБЫЧНЫЙ ПУТЬ: как раньше, одна этикетка
+                val size = LabelSettings.size(this)
+                val bmp = LabelRenderer.render(size, texts, qr)
+                printSheet(bmp, "Наклейка напечатана")
+            }
+        }
+        if (LabelSettings.autoMode(this) == "always") {
+            doPrint()
+        } else {
+            AlertDialog.Builder(this)
+                .setTitle("Печать наклейки")
+                .setMessage("Напечатать этикетку для слота $num?")
+                .setPositiveButton("Печатать") { _, _ -> doPrint() }
+                .setNegativeButton("Нет", null)
+                .show()
+        }
+    }
+
+    // Кнопка «Выпустить буфер»: повесь на пункт меню или кнопку в настройках
+    private fun flushBuffer() {
+        val count = LabelBuffer.size
+        val sheet = LabelBuffer.flush { renderOneFragment(it) }
+        if (sheet == null) {
+            Toast.makeText(this, "Буфер пуст", Toast.LENGTH_SHORT).show()
+        } else {
+            printSheet(sheet, "Буфер выпущен: $count фрагментов")
+        }
+    }
 
     // Сборка состава по порядку 4 строк из настроек.
     // serial здесь — HEX, поэтому для QR_HEX достаточно привести к верхнему регистру
@@ -1783,35 +1783,36 @@ private fun flushBuffer() {
     // Группа УСО: сначала из текущей таблицы-раскладки,
     // потом из файла раскладки рядом (старые таблицы)
     private fun findGroup(slot: Int): String? {
-    rows.firstOrNull { it.num == slot }?.let { r ->
-        groupName(r).takeIf { it.isNotBlank() }?.let { return it }
+        rows.firstOrNull { it.num == slot }?.let { r ->
+            groupName(r).takeIf { it.isNotBlank() }?.let { return it }
+        }
+        // старые файлы раскладки рядом — прежняя логика без изменений
+        val table = currentTable ?: return null
+        val folder = table.parentFile ?: return null
+        val base = table.nameWithoutExtension
+        val candidates = listOf("$base.layout.csv", "${base}_layout.csv", "$base-раскладка.csv")
+        for (c in candidates) {
+            val f = File(folder, c)
+            if (!f.exists()) continue
+            try {
+                f.readLines().forEach { line ->
+                    val p = line.split(";")
+                    if (p.size >= 4 && p[0].trim().toIntOrNull() == slot) return p[3].trim()
+                }
+            } catch (e: Exception) {}
+        }
+        return null
     }
-    // старые файлы раскладки рядом — прежняя логика без изменений
-    val table = currentTable ?: return null
-    val folder = table.parentFile ?: return null
-    val base = table.nameWithoutExtension
-    val candidates = listOf("$base.layout.csv", "${base}_layout.csv", "$base-раскладка.csv")
-    for (c in candidates) {
-        val f = File(folder, c)
-        if (!f.exists()) continue
-        try {
-            f.readLines().forEach { line ->
-                val p = line.split(";")
-                if (p.size >= 4 && p[0].trim().toIntOrNull() == slot) return p[3].trim()
-            }
-        } catch (e: Exception) {}
-    }
-    return null
-}
-    // Имя группы: из реестра по номеру, для старых файлов — из колонки раскладки
-private fun groupName(r: DeviceRow): String =
-    if (r.groupNo > 0)
-        groups.firstOrNull { it.no == r.groupNo }?.name.orEmpty()
-    else r.legacyGroupName
 
-// Название УСО = слот + тип + НАЗВАНИЕ группы (не номер!)
-private fun deviceName(r: DeviceRow): String =
-    "${r.num}${r.type}${groupName(r)}"
+    // Имя группы: из реестра по номеру, для старых файлов — из колонки раскладки
+    private fun groupName(r: DeviceRow): String =
+        if (r.groupNo > 0)
+            groups.firstOrNull { it.no == r.groupNo }?.name.orEmpty()
+        else r.legacyGroupName
+
+    // Название УСО = слот + тип + НАЗВАНИЕ группы (не номер!)
+    private fun deviceName(r: DeviceRow): String =
+        "${r.num}${r.type}${groupName(r)}"
 
     // Просмотр содержимого ППК/КС: только занятые слоты,
     // с названием датчика «№ + тип + группа», типом, группой и HEX
