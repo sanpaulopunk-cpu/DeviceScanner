@@ -4,7 +4,6 @@
     android:layout_height="match_parent"
     android:background="#4A4A4A">
 
-
     <!-- Логотип как фон, пока камера выключена -->
     <ImageView
         android:id="@+id/logoView"
@@ -20,7 +19,6 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:visibility="gone" />
-
 
     <!-- Контейнер для прицела и затемнения -->
     <FrameLayout
@@ -72,6 +70,20 @@
         android:shadowRadius="4"
         android:textSize="14sp" />
 
+    <!-- Кнопка фонарика: правый нижний угол, над панелью кнопок -->
+    <Button
+        android:id="@+id/btnTorch"
+        android:layout_width="56dp"
+        android:layout_height="56dp"
+        android:layout_gravity="bottom|end"
+        android:layout_marginEnd="16dp"
+        android:layout_marginBottom="200dp"
+        android:text="💡"
+        android:textSize="24sp"
+        android:backgroundTint="#CC1B2A41"
+        android:textColor="#FFFFFF"
+        android:visibility="gone" />
+
     <!-- Панель кнопок внизу -->
     <LinearLayout
         android:layout_width="match_parent"
@@ -81,7 +93,6 @@
         android:orientation="horizontal"
         android:padding="8dp">
 
-
         <Button
             android:id="@+id/scanButton"
             android:layout_width="0dp"
@@ -89,7 +100,6 @@
             android:layout_weight="1"
             android:layout_marginEnd="4dp"
             android:text="Начать сканирование УСО" />
-
 
         <Button
             android:id="@+id/tableButton"
