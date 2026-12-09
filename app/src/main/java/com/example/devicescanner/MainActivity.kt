@@ -1225,89 +1225,87 @@ private fun exportToExcel(table: File) {
         }
     }
 
-    // ---------- камера ----------
+    // --- добавить в поля класса MainActivity ---
+private var camera: Camera? = null
+private var torchOn = false
 
-    private fun bindCamera() {
-        if (cameraBound) return
-        val providerFuture = ProcessCameraProvider.getInstance(this)
-        providerFuture.addListener({
-            val provider = providerFuture.get()
+// --- сам bindCamera ---
+private fun bindCamera() {
+    if (cameraBound) return
+    val providerFuture = ProcessCameraProvider.getInstance(this)
+    providerFuture.addListener({
+        val provider = providerFuture.get()
 
-            val preview = Preview.Builder().build().also {
-                it.setSurfaceProvider(previewView.surfaceProvider)
-            }
+        val preview = Preview.Builder().build().also {
+            it.setSurfaceProvider(previewView.surfaceProvider)
+        }
 
-            val analysis = ImageAnalysis.Builder()
-                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                .build()
-                .also {
-                    it.setAnalyzer(analyzerExecutor) { proxy ->
-                        if (!scanning) {
-                            proxy.close()
-                            return@setAnalyzer
-                        }
-                        val mediaImage = proxy.image
-                        if (mediaImage != null) {
-                            val input = InputImage.fromMediaImage(
-                                mediaImage,
-                                proxy.imageInfo.rotationDegrees
-                            )
-                            val imgW = mediaImage.width
-                            val imgH = mediaImage.height
-                            val rotation = proxy.imageInfo.rotationDegrees
-                            scanner.process(input)
-                                .addOnSuccessListener { barcodes ->
-                                    val bc = barcodes.firstOrNull()
-                                    val value = bc?.rawValue
-                                    if (value != null && scanning && value != lastScanned &&
-                                        isInsideFrame(bc.boundingBox, imgW, imgH, rotation)
-                                    ) {
-                                        scanning = false
-                                        lastScanned = value
-                                        runOnUiThread { onCodeScanned(value) }
-                                    }
+        val analysis = ImageAnalysis.Builder()
+            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+            .build()
+            .also {
+                it.setAnalyzer(analyzerExecutor) { proxy ->
+                    if (!scanning) {
+                        proxy.close()
+                        return@setAnalyzer
+                    }
+                    val mediaImage = proxy.image
+                    if (mediaImage != null) {
+                        val input = InputImage.fromMediaImage(
+                            mediaImage,
+                            proxy.imageInfo.rotationDegrees
+                        )
+                        val imgW = mediaImage.width
+                        val imgH = mediaImage.height
+                        val rotation = proxy.imageInfo.rotationDegrees
+                        scanner.process(input)
+                            .addOnSuccessListener { barcodes ->
+                                val bc = barcodes.firstOrNull()
+                                val value = bc?.rawValue
+                                if (value != null && scanning && value != lastScanned &&
+                                    isInsideFrame(bc.boundingBox, imgW, imgH, rotation)
+                                ) {
+                                    scanning = false
+                                    lastScanned = value
+                                    runOnUiThread { onCodeScanned(value) }
                                 }
-                                .addOnCompleteListener { proxy.close() }
-                        } else {
-                            proxy.close()
-                        }
+                            }
+                            .addOnCompleteListener { proxy.close() }
+                    } else {
+                        proxy.close()
                     }
                 }
+            }
 
-            provider.unbindAll()
-            provider.bindToLifecycle(
-                this,
-                CameraSelector.DEFAULT_BACK_CAMERA,
-                preview,
-                analysis
-            )
-            cameraBound = true
-        }, ContextCompat.getMainExecutor(this))
-    }
+        provider.unbindAll()
+        camera = provider.bindToLifecycle(
+            this,
+            CameraSelector.DEFAULT_BACK_CAMERA,
+            preview,
+            analysis
+        )
+        cameraBound = true
+    }, ContextCompat.getMainExecutor(this))
+}
 
-    // Проверка: центр QR-кода попадает в квадрат прицела 4×4 см
-    private fun isInsideFrame(box: Rect?, imgW: Int, imgH: Int, rotation: Int): Boolean {
-        if (box == null) return true
-        val vw = previewView.width
-        val vh = previewView.height
-        if (vw == 0 || vh == 0) return true
-        val sidePx = (SCAN_FRAME_SIDE_CM * resources.displayMetrics.xdpi / 2.54f)
-        val halfFracX = sidePx / vw / 2f
-        val halfFracY = sidePx / vh / 2f
-        // При повороте на 90/270 размеры изображения меняются местами
-        val iw: Int
-        val ih: Int
-        if (rotation == 90 || rotation == 270) {
-            iw = imgH; ih = imgW
-        } else {
-            iw = imgW; ih = imgH
+// --- методы управления подсветкой ---
+private fun setTorch(on: Boolean) {
+    torchOn = on
+    camera?.cameraControl?.enableTorch(on)
+}
+
+private fun isFlashAvailable(): Boolean {
+    return try {
+        val cm = getSystemService(Context.CAMERA_SERVICE) as CameraManager
+        cm.cameraIdList.any { id ->
+            cm.getCameraCharacteristics(id)
+                .get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
         }
-        if (iw == 0 || ih == 0) return true
-        val cx = box.exactCenterX() / iw
-        val cy = box.exactCenterY() / ih
-        return cx in 0.5f - halfFracX..0.5f + halfFracX &&
-                cy in 0.5f - halfFracY..0.5f + halfFracY
+    } catch (e: Exception) {
+        false
     }
+}
+
 
     // ---------- управление сканированием ----------
 
