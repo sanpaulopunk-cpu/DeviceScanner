@@ -45,9 +45,9 @@ class PrinterActivity : AppCompatActivity(), NiimbotPrinter.Listener {
         Button(this).apply {
             this.text = text
             isAllCaps = false
-            setTextColor(Color.WHITE)
+            setTextColor(ContextCompat.getColor(context, R.color.textPrimary))
             background = GradientDrawable().apply {
-                setColor(Color.argb(115, 25, 25, 25))
+                setColor(ContextCompat.getColor(context, R.color.surfaceRaised))
                 cornerRadius = px(14).toFloat()
             }
             setPadding(px(16), px(14), px(16), px(14))
