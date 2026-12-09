@@ -938,6 +938,14 @@ class MainActivity : AppCompatActivity() {
         previewView.visibility = View.GONE
         logoView.visibility = View.GONE
         overlayBackground.visibility = View.GONE
+        scanFrame.post {
+                (overlayBackground as ScanOverlayView).setHole(
+                    scanFrame.x,
+                    scanFrame.y,
+                    scanFrame.x + scanFrame.width,
+                    scanFrame.y + scanFrame.height
+                )
+            }
         scanFrame.visibility = View.GONE
         manualInputButton.visibility = View.GONE
         resultText.visibility = View.GONE
@@ -1432,6 +1440,15 @@ class MainActivity : AppCompatActivity() {
         logoView.visibility = View.GONE
         overlayBackground.visibility = View.VISIBLE
         scanFrame.visibility = View.VISIBLE
+        // «Вырез» под прицел: считаем после того, как рамка уляжется на экран
+            scanFrame.post {
+                (overlayBackground as ScanOverlayView).setHole(
+                    scanFrame.x,
+                    scanFrame.y,
+                    scanFrame.x + scanFrame.width,
+                    scanFrame.y + scanFrame.height
+                )
+            }
         manualInputButton.visibility = View.VISIBLE
         resultText.visibility = View.VISIBLE
 
@@ -1469,6 +1486,15 @@ class MainActivity : AppCompatActivity() {
         logoView.visibility = View.GONE
         overlayBackground.visibility = View.VISIBLE
         scanFrame.visibility = View.VISIBLE
+        // «Вырез» под прицел: считаем после того, как рамка уляжется на экран
+            scanFrame.post {
+                (overlayBackground as ScanOverlayView).setHole(
+                    scanFrame.x,
+                    scanFrame.y,
+                    scanFrame.x + scanFrame.width,
+                    scanFrame.y + scanFrame.height
+                )
+            }
         manualInputButton.visibility = View.VISIBLE
         resultText.visibility = View.VISIBLE
 
