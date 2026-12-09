@@ -86,12 +86,12 @@ class UniqueGroupsActivity : AppCompatActivity() {
 
     private fun generate() {
         val params = WizardState.params ?: return
-        val section = SectionGenerator.generate(
-            params,
-            WizardState.typicalNames,
-            WizardState.uniqueSuffix,
-            WizardState.exceptionFlats
-        )
+       val section = SectionGenerator.generate(
+    params = WizardState.params!!,
+    typicalGroupNames = WizardState.typicalNames,
+    uniqueSuffix = WizardState.uniqueSuffix,
+    typicalSlots = WizardState.typicalSlots   // ← вот эту строку добавить
+)
         saveTables(section)
     }
 
