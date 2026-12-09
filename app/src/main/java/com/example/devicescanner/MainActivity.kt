@@ -539,44 +539,72 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // Экспорт одной ППК/КС в Excel (для загрузки в ППК)
-    private fun exportToExcel(table: File) {
-        val data = mutableListOf<Triple<Int, String, String>>()
-        try {
-            table.readLines().forEach { line ->
-                val parts = line.split(";")
-                if (parts.size >= 3) {
-                    val num = parts[0].trim().toIntOrNull() ?: return@forEach
-                    data.add(Triple(num, parts[1].trim(), parts[2].trim()))
-                }
+   // Экспорт одной ППК/КС в Excel (для загрузки в ППК) — версия с этапами
+private fun exportToExcel(table: File) {
+    val data = mutableListOf<Triple<Int, String, String>>()
+    try {
+        table.readLines().forEach { line ->
+            val parts = line.split(";", limit = 3)
+            if (parts.size >= 3) {
+                val num = parts[0].trim().toIntOrNull() ?: return@forEach
+                data.add(Triple(num, parts[1].trim(), parts[2].trim()))
             }
-        } catch (e: Exception) {
-            Toast.makeText(this, "Ошибка чтения: ${e.message}", Toast.LENGTH_LONG).show()
-            return
         }
-        if (data.isEmpty()) {
-            Toast.makeText(this, "ППК/КС пуста — экспортировать нечего", Toast.LENGTH_SHORT).show()
-            return
-        }
-        analyzerExecutor.execute {
-            try {
-                val exportDir = File(filesRoot(), "export").apply { mkdirs() }
-                val out = File(exportDir, "${table.nameWithoutExtension}.xlsx")
-                writeXlsx(out, data)
-                runOnUiThread {
+    } catch (e: Exception) {
+        Toast.makeText(this, "Этап 0 упал: чтение — ${e.message}", Toast.LENGTH_LONG).show()
+        return
+    }
+    if (data.isEmpty()) {
+        Toast.makeText(this, "ППК/КС пуста — экспортировать нечего", Toast.LENGTH_SHORT).show()
+        return
+    }
+
+    val ctx = this
+    Toast.makeText(this, "Этап 1: задача поставлена в очередь", Toast.LENGTH_SHORT).show()
+
+    analyzerExecutor.execute {
+        try {
+            runOnUiThread {
+                Toast.makeText(ctx, "Этап 2: задача запущена, пишу XLSX", Toast.LENGTH_SHORT).show()
+            }
+
+            val exportDir = File(filesRoot(), "export").apply { mkdirs() }
+            val out = File(exportDir, "${table.nameWithoutExtension}.xlsx")
+            writeXlsx(out, data)
+
+            runOnUiThread {
+                if (out.exists() && out.length() > 0L) {
+                    Toast.makeText(
+                        ctx,
+                        "Этап 3: файл создан, ${out.length()} байт — открываю отправку",
+                        Toast.LENGTH_SHORT
+                    ).show()
                     shareFile(
                         out,
                         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                         "Отправить ППК/КС"
                     )
+                    Toast.makeText(ctx, "Этап 4: окно отправки показано", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(
+                        ctx,
+                        "Файл не создан или пуст: ${out.absolutePath}",
+                        Toast.LENGTH_LONG
+                    ).show()
                 }
-            } catch (e: Exception) {
-                runOnUiThread {
-                    Toast.makeText(this, "Ошибка экспорта: ${e.message}", Toast.LENGTH_LONG).show()
-                }
+            }
+        } catch (t: Throwable) {
+            android.util.Log.e("ExportExcel", "Сбой экспорта ${table.name}", t)
+            runOnUiThread {
+                Toast.makeText(
+                    ctx,
+                    "Сбой: ${t.javaClass.simpleName}: ${t.message}",
+                    Toast.LENGTH_LONG
+                ).show()
             }
         }
     }
+}
 
     // ---------- экспорт JSON (для передачи на другое устройство) ----------
 
