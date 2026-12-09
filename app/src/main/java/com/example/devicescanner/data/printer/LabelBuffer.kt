@@ -3,6 +3,7 @@ package com.example.devicescanner.data.printer
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
 
 // Буфер фрагментов: 10 этикеток 20x14 собираются в один холст 40x70,
 // который печатается одним куском. Потом режется на 10 частей.
@@ -51,6 +52,17 @@ object LabelBuffer {
             }
         }
 
+    // Печатаем лист повёрнутым на 90°: головка принтера не охватывает
+    // 560 пикселей (70 мм) по высоте, зато 320 (40 мм) — влезает.
+    // При печати разворачивается обратно, на бумаге фрагменты стоят вертикально.
+    private const val ROTATE_SHEET = true
+
+    private fun rotate90(src: Bitmap): Bitmap {
+        val m = Matrix()
+        m.postRotate(90f) // если на оттиске всё вверх ногами — смени на -90f
+        return Bitmap.createBitmap(src, 0, 0, src.width, src.height, m, true)
+    }
+
     // Собирает лист: фрагменты ложатся по строкам слева направо,
     // порядок на листе = порядок сканирования
     private fun buildLocked(renderOne: (Fragment) -> Bitmap): Bitmap {
@@ -62,6 +74,5 @@ object LabelBuffer {
             val row = i / COLS
             canvas.drawBitmap(renderOne(frag), (col * FRAG_W).toFloat(), (row * FRAG_H).toFloat(), null)
         }
-        return sheet
+        return if (ROTATE_SHEET) rotate90(sheet) else sheet
     }
-}
