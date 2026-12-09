@@ -112,47 +112,56 @@ object SectionGenerator {
     // ---------- генерация секции ----------
 
     fun generate(
-        params: GenerationParams,
-        typicalGroupNames: List<String>,
-        uniqueSuffix: String,
-        exceptionFlats: Map<Int, Int> = emptyMap()
-    ): Section {
-        val (startFloor, endFloor) = parseFloorsRange(params.floors)
-        val slots = mutableListOf<Slot>()
-        val zones = mutableListOf<Zone>()
+    params: GenerationParams,
+    typicalGroupNames: List<String>,
+    uniqueSuffix: String,
+    exceptionFlats: Map<Int, Int> = emptyMap()
+): Section {
+    val (startFloor, endFloor) = parseFloorsRange(params.floors)
+    val slots = mutableListOf<Slot>()
+    val zones = mutableListOf<Zone>()
 
-        // Типовые группы — общие для всей секции, их имена не зависят от этажа
-        typicalGroupNames.forEachIndexed { idx, name ->
-            zones.add(Zone(number = idx + 1, name = name, slotNumbers = emptyList()))
-        }
-
-        for (floor in startFloor..endFloor) {
-            val flats = flatsOnFloor(floor, params, exceptionFlats)
-            val base = firstFlatOnFloor(floor, startFloor, params, exceptionFlats)
-            for (i in 0 until flats) {
-                // groupId — номер группы ВНУТРИ ППК этажа: типовые 1..typicalGroups,
-                // динамические дальше. На следующем этаже счётчик снова с 1 —
-                // это выполняется само, т.к. i стартует с нуля на каждом этаже
-                slots.add(
-                    Slot(
-                        slotNumber = slots.size + 1,
-                        flatNumber = base + i,
-                        floor = floor,
-                        groupId = params.typicalGroups + i + 1,
-                        servicePPCNumber = floor
-                    )
-                )
-            }
-        }
-
-        return Section(
-            id = "section_${System.currentTimeMillis()}",
-            floors = (startFloor..endFloor).toList(),
-            zones = zones,
-            ppcs = emptyList(),
-            slots = slots
-        )
+    // Типовые группы — общие для всей секции, их имена не зависят от этажа
+    typicalGroupNames.forEachIndexed { idx, name ->
+        zones.add(Zone(number = idx + 1, name = name, slotNumbers = emptyList()))
     }
+
+    // Добавляем слоты для типовых групп
+    val typicalSlotStart = 1
+    typicalGroupNames.forEachIndexed { idx, _ ->
+        val slotsForGroup = WizardState.typicalSlots[idx + 1] ?: return@forEachIndexed
+        slotsForGroup.forEach { slotNumber ->
+            slots.add(Slot(slotNumber = slotNumber, flatNumber = 0, floor = 0, groupId = idx + 1, servicePPCNumber = 0))
+        }
+    }
+
+    for (floor in startFloor..endFloor) {
+        val flats = flatsOnFloor(floor, params, exceptionFlats)
+        val base = firstFlatOnFloor(floor, startFloor, params, exceptionFlats)
+        for (i in 0 until flats) {
+            // groupId — номер группы ВНУТРИ ППК этажа: типовые 1..typicalGroups,
+            // динамические дальше. На следующем этаже счётчик снова с 1 —
+            // это выполняется само, т.к. i стартует с нуля на каждом этаже
+            slots.add(
+                Slot(
+                    slotNumber = slots.size + 1,
+                    flatNumber = base + i,
+                    floor = floor,
+                    groupId = params.typicalGroups + i + 1,
+                    servicePPCNumber = floor
+                )
+            )
+        }
+    }
+
+    return Section(
+        id = "section_${System.currentTimeMillis()}",
+        floors = (startFloor..endFloor).toList(),
+        zones = zones,
+        ppcs = emptyList(),
+        slots = slots
+    )
+}
 
     // Имя динамической группы (сохранено для совместимости со старыми вызовами).
     // Теперь приписка стоит СПЕРЕДИ: «кв105», без пробелов —
