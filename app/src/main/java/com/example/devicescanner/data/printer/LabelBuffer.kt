@@ -76,3 +76,4 @@ object LabelBuffer {
         }
         return if (ROTATE_SHEET) rotate90(sheet) else sheet
     }
+}
