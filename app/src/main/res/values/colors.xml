@@ -1,4 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="colorPrimary">#2E7D32</color>
+    <color name="bg">#121212</color>            <!-- фон всех окон -->
+    <color name="surface">#1E1E1E</color>       <!-- карточки, панели -->
+    <color name="surfaceRaised">#2C2C2E</color> <!-- кнопки, поля -->
+    <color name="accent">#0A84FF</color>        <!-- главные действия -->
+    <color name="textPrimary">#FFFFFF</color>
+    <color name="textSecondary">#B0B0B0</color>
+    <color name="panelTranslucent">#CC1E1E1E</color> <!-- панели поверх камеры -->
+    <color name="danger">#FF453A</color>
+    <color name="success">#30D158</color>
 </resources>
