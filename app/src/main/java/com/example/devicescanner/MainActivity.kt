@@ -104,6 +104,8 @@ class MainActivity : AppCompatActivity() {
 
     private val analyzerExecutor = Executors.newSingleThreadExecutor()
     private val printExecutor = Executors.newSingleThreadExecutor()
+    // Отдельный поток для экспорта файлов, чтобы камера его не блокировала
+    private val exportExecutor = Executors.newSingleThreadExecutor()
     private val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
@@ -562,7 +564,7 @@ private fun exportToExcel(table: File) {
     val ctx = this
     Toast.makeText(this, "Этап 1: задача поставлена в очередь", Toast.LENGTH_SHORT).show()
 
-    analyzerExecutor.execute {
+    exportExecutor.execute {
         try {
             runOnUiThread {
                 Toast.makeText(ctx, "Этап 2: задача запущена, пишу XLSX", Toast.LENGTH_SHORT).show()
