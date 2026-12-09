@@ -3,7 +3,6 @@ package com.example.devicescanner.ui.printer
 import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
-import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
@@ -25,7 +24,6 @@ import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
-import com.example.devicescanner.data.printer.LabelPart
 import com.example.devicescanner.data.printer.LabelRenderer
 import com.example.devicescanner.data.printer.LabelSettings
 import com.example.devicescanner.data.printer.LabelSize
@@ -141,7 +139,9 @@ class PrinterActivity : AppCompatActivity(), NiimbotPrinter.Listener {
         content.removeAllViews()
         status.text = "Принтер: ${NiimbotPrinter.get().deviceName} — подключено"
         content.addView(button("🖨 Локальный режим") { localDialog() })
-        content.addView(button("⚙ Автоматизированный: настройки печати") { automatedDialog() })
+        content.addView(button("⚙ Автоматизированный: настройки печати") {
+            PrintSettingsDialog.show(this@PrinterActivity)
+        })
         content.addView(button("⏻ Отключить принтер") {
             NiimbotPrinter.get().disconnect("отключено пользователем")
             startScan()
@@ -271,73 +271,5 @@ class PrinterActivity : AppCompatActivity(), NiimbotPrinter.Listener {
             }
         }
         next()
-    }
-
-    // ---------- автоматизированный режим: настройки ----------
-
-    private fun automatedDialog() {
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(px(20), px(8), px(20), 0)
-        }
-
-        box.addView(TextView(this).apply { text = "Размер этикетки" })
-        val sizeGroup = RadioGroup(this)
-        val current = LabelSettings.size(this)
-        val sizeBtns = LabelSize.values().associateWith { s ->
-            RadioButton(this).apply { text = s.shortName; isChecked = s == current }
-        }
-
-        sizeBtns.forEach { (_, rb) -> sizeGroup.addView(rb) }
-        box.addView(sizeGroup)
-
-        val currentParts = LabelSettings.parts(this).toMutableList()
-        val partTitles = LabelPart.values().map { it.title }.toTypedArray()
-        for (i in 0 until 4) {
-            val b = Button(this).apply {
-                isAllCaps = false
-                text = "Строка ${i + 1}: ${currentParts[i]?.title ?: "— пусто —"} ▾"
-            }
-            b.setOnClickListener {
-                AlertDialog.Builder(this@PrinterActivity)
-                    .setTitle("Строка ${i + 1}")
-                    .setItems(partTitles + "— пусто —") { _, which ->
-                        val p = if (which < partTitles.size) LabelPart.values()[which] else null
-                        currentParts[i] = p
-                        b.text = "Строка ${i + 1}: ${p?.title ?: "— пусто —"} ▾"
-                    }
-                    .show()
-            }
-            box.addView(b)
-        }
-
-        box.addView(TextView(this).apply {
-            text = "Печать после привязки УСО"; setPadding(0, px(10), 0, 0)
-        })
-        val autoGroup = RadioGroup(this)
-        val modes = listOf("always" to "Всегда", "ask" to "Спрашивать", "never" to "Никогда")
-        val modeBtns = modes.associateWith { (k, t) ->
-            RadioButton(this).apply { text = t; isChecked = LabelSettings.autoMode(this@PrinterActivity) == k }
-        }
-        modeBtns.forEach { (_, rb) -> autoGroup.addView(rb) }
-        box.addView(autoGroup)
-
-        AlertDialog.Builder(this)
-            .setTitle("Автоматизированный режим")
-            .setView(ScrollView(this).apply { addView(box) })
-            .setPositiveButton("Сохранить") { _, _ ->
-                LabelSettings.setSize(
-                    this,
-                    sizeBtns.entries.firstOrNull { it.value.isChecked }?.key ?: LabelSize.S25x15
-                )
-                LabelSettings.setParts(this, currentParts)
-                LabelSettings.setAutoMode(
-                    this,
-                    modeBtns.entries.firstOrNull { it.value.isChecked }?.key?.first ?: "ask"
-                )
-                Toast.makeText(this, "Настройки печати сохранены", Toast.LENGTH_SHORT).show()
-            }
-            .setNegativeButton("Отмена", null)
-            .show()
     }
 }
