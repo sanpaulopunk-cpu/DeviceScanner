@@ -26,12 +26,11 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent">
 
-        <!-- Затемнение по краям (полупрозрачный чёрный) -->
-        <View
+        <!-- Затемнение по краям с прозрачным окном под прицел -->
+        <com.example.devicescanner.ui.ScanOverlayView
             android:id="@+id/overlayBackground"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:background="#AA000000"
             android:visibility="gone" />
 
         <!-- Квадрат 4x4 см (рамка прицела) -->
