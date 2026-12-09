@@ -14,6 +14,7 @@ class GenerationParamsActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_generation_params)
+        WizardState.reset() // каждая новая генерация начинается с чистого состояния
 
         val etFloors = findViewById<EditText>(R.id.etFloors)
         val etExclusions = findViewById<EditText>(R.id.etExclusions)
