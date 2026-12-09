@@ -21,12 +21,30 @@ object LabelSettings {
     private const val K_PARTS = "auto_parts"   // порядок частей через запятую
     private const val K_DENSITY = "density"
 
-    fun size(ctx: Context): LabelSize =
-        ctx.getSharedPreferences(PREFS, 0).getString(K_SIZE, null)
-            ?.let { LabelSize.byName(it) } ?: LabelSize.S25x15
+    // Название буферного режима в настройках размера.
+    // Отдельно от LabelSize, чтобы не менять enum — диалог настроек
+    // просто добавит четвёртый пункт с этим значением
+    const val BUFFER_SIZE_NAME = "40x70_buffer"
+
+    fun size(ctx: Context): LabelSize {
+        val raw = ctx.getSharedPreferences(PREFS, 0).getString(K_SIZE, null)
+        // Буферный режим — это не обычный размер: принтер печатает лист 40x70,
+        // а фрагменты рендерятся отдельно (см. MainActivity.renderOneFragment)
+        if (raw == BUFFER_SIZE_NAME) return LabelSize.S25x15 // страховка, в буфере не используется
+        return raw?.let { LabelSize.byName(it) } ?: LabelSize.S25x15
+    }
 
     fun setSize(ctx: Context, s: LabelSize) =
         ctx.getSharedPreferences(PREFS, 0).edit().putString(K_SIZE, s.shortName).apply()
+
+    // Выбор «40x70 буфер» из диалога настроек (значение — BUFFER_SIZE_NAME)
+    fun setBufferMode(ctx: Context) =
+        ctx.getSharedPreferences(PREFS, 0).edit().putString(K_SIZE, BUFFER_SIZE_NAME).apply()
+
+    // true, если выбран буферный режим: копим 10 фрагментов 20x14 и
+    // печатаем одним листом 40x70
+    fun isBufferMode(ctx: Context): Boolean =
+        ctx.getSharedPreferences(PREFS, 0).getString(K_SIZE, null) == BUFFER_SIZE_NAME
 
     fun autoMode(ctx: Context): String =
         ctx.getSharedPreferences(PREFS, 0).getString(K_AUTO, "ask") ?: "ask"
@@ -48,8 +66,10 @@ object LabelSettings {
         ctx.getSharedPreferences(PREFS, 0).edit()
             .putString(K_PARTS, ps.joinToString(",") { it?.name ?: "" }).apply()
 
+    // Плотность печати 1..5. По умолчанию 4 (~80%): тёмный чёткий оттиск
+    // без повышенного износа головки. Пятый — по желанию после теста
     fun density(ctx: Context): Int =
-        ctx.getSharedPreferences(PREFS, 0).getInt(K_DENSITY, 3)
+        ctx.getSharedPreferences(PREFS, 0).getInt(K_DENSITY, 5)
 
     fun setDensity(ctx: Context, d: Int) =
         ctx.getSharedPreferences(PREFS, 0).edit().putInt(K_DENSITY, d).apply()
