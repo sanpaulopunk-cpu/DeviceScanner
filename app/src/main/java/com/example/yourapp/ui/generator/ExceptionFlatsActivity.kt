@@ -38,9 +38,10 @@ class ExceptionFlatsActivity : AppCompatActivity() {
         }
 
         val root = LinearLayout(this@ExceptionFlatsActivity).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(px(16), px(16), px(16), px(16))
-        }
+    orientation = LinearLayout.VERTICAL
+    setBackgroundColor(Color.parseColor("#121212")) // тот же тёмный фон, что в остальных окнах
+    setPadding(px(16), px(16), px(16), px(16))
+}
         setContentView(root)
 
         root.addView(TextView(this@ExceptionFlatsActivity).apply {
