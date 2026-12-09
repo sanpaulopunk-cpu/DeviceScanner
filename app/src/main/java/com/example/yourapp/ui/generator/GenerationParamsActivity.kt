@@ -9,6 +9,9 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import com.example.devicescanner.R
 import com.example.yourapp.data.models.GenerationParams
+import androidx.core.content.ContextCompat.
+
+
 
 class GenerationParamsActivity : AppCompatActivity() {
 
@@ -65,9 +68,9 @@ class GenerationParamsActivity : AppCompatActivity() {
     }
 
     private fun setupEditTextColors(editText: EditText) {
-        editText.setBackgroundColor(Color.WHITE)
-        editText.setTextColor(Color.BLACK)
-        editText.highlightColor = Color.rgb(0, 122, 255)
+        editText.setBackgroundColor(ContextCompat.getColor(this, R.color.surfaceRaised))
+        editText.setTextColor(ContextCompat.getColor(this, R.color.textPrimary))
+        editText.setHintTextColor(ContextCompat.getColor(this, R.color.textSecondary))
     }
 
     // Разбор строки этажей: "3, 7, 10-12" → [3, 7, 10, 11, 12]
