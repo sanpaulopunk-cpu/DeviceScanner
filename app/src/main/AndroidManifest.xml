@@ -13,7 +13,7 @@
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
         android:label="DeviceScanner"
-        android:theme="@style/Theme.AppCompat.Light.NoActionBar">
+        android:theme="@style/Theme.DeviceScanner">
         <activity
         android:name=".ui.generator.GenerationParamsActivity"
         android:label="Мастер генерации — Параметры" >
