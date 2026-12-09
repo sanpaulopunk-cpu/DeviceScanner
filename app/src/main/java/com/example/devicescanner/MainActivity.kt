@@ -1767,7 +1767,7 @@ class MainActivity : AppCompatActivity() {
         val textParts = mutableListOf<String>()
         var qr: String? = null
         for (p in LabelSettings.parts(this)) when (p) {
-            LabelPart.SLOT -> textParts.add("Слот $num")
+            LabelPart.SLOT -> textParts.add(num.toString())
             LabelPart.TYPE -> if (type.isNotBlank()) textParts.add(type)
             LabelPart.GROUP -> findGroup(num)?.let { textParts.add(it) }
             LabelPart.PPK -> currentTable?.let { textParts.add(it.nameWithoutExtension) }
