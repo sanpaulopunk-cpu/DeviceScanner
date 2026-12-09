@@ -8,7 +8,7 @@ import android.widget.EditText
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import com.example.devicescanner.R
-import com.example.devicescanner.data.models.GenerationParams
+import com.example.yourapp.data.models.GenerationParams
 
 class GenerationParamsActivity : AppCompatActivity() {
 
