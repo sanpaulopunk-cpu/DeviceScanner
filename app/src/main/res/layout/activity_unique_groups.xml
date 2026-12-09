@@ -3,6 +3,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:padding="16dp">
+    android:background="@color/bg"
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -13,6 +14,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="Кусочек названия (например «кв»)"
+            android:textColor="@color/textPrimary"
             android:textSize="16sp"
             android:textStyle="bold" />
 
@@ -20,12 +22,15 @@
             android:id="@+id/etUniqueSuffix"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:textColor="@color/textPrimary"
+            android:textColorHint="@color/textSecondary"
             android:hint="кв" />
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="Группы квартир первого типового этажа — нажмите, чтобы задать слоты:"
+            android:textColor="@color/textPrimary"
             android:textSize="16sp"
             android:textStyle="bold" />
 
