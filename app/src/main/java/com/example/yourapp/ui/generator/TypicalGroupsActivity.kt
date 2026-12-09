@@ -1,4 +1,4 @@
-package com.example.yourapp.ui.generator
+package com.example.devicescanner.ui.generator
 
 import android.content.Intent
 import android.os.Bundle
