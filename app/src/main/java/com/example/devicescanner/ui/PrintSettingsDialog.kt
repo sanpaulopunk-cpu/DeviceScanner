@@ -1,4 +1,4 @@
-package com.example.devicescanner.ui
+package com.example.devicescanner.ui.printer
 
 import android.app.AlertDialog
 import android.content.Context
