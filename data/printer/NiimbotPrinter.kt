@@ -255,7 +255,7 @@ class NiimbotPrinter private constructor() {
             try {
                 if (!connected) throw IllegalStateException("принтер не подключён")
                 val w = bmp.width; val h = bmp.height
-                if (w > 384) throw IllegalStateException("ширина этикетки превышает печатающую головку")
+                if (w > 576) throw IllegalStateException("ширина этикетки превышает печатающую головку")
                 val mono = LabelRenderer.toMonochrome(bmp)
 
                 // 1. RFID рулона — опционально, печатаем и без него
