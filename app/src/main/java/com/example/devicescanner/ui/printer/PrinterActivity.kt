@@ -296,21 +296,48 @@ class PrinterActivity : AppCompatActivity(), NiimbotPrinter.Listener {
     }
 
     private fun parseRange(fromS: String, toS: String): List<String>? {
-        val from = fromS.replace(",", ".").toDoubleOrNull() ?: return null
-        val to = toS.replace(",", ".").toDoubleOrNull() ?: return null
-        if (from < 0 || to < 0) return null
-        if (to < from) return null
-        val dec = fromS.substringAfter(".", "").length.coerceIn(0, 3)
-        val step = when (dec) { 0 -> 1.0; 1 -> 0.1; 2 -> 0.01; else -> 0.001 }
+    try {
+        // Удаляем пробелы и заменяем запятые на точки
+        val fromStr = fromS.replace(" ", "").replace(",", ".")
+        val toStr = toS.replace(" ", "").replace(",", ".")
+
+        // Разделяем на целую и дробную части
+        val fromParts = fromStr.split(".").map { it.toIntOrNull() }
+        val toParts = toStr.split(".").map { it.toIntOrNull() }
+
+
+        if (fromParts.any { it == null } || toParts.any { it == null }) return null
+
+
+        val fromInt = fromParts[0]!!
+        val fromDec = fromParts.getOrElse(1) { 0 }
+        val toInt = toParts[0]!!
+        val toDec = toParts.getOrElse(1) { 0 }
+
+        // Определяем количество знаков после точки
+        val decPlaces = maxOf(fromParts.size - 1, toParts.size - 1)
+
+
         val out = mutableListOf<String>()
-        var v = from
-        while (v <= to + 1e-9) {
-            out.add(String.format(java.util.Locale.US, "%.${dec}f", v))
-            if (out.size > 250) return null
-            v = Math.round(v * 1000.0 + step * 1000.0) / 1000.0
+        var currentInt = fromInt
+        var currentDec = fromDec
+
+        while (currentInt < toInt || (currentInt == toInt && currentDec <= toDec)) {
+            out.add(String.format(java.util.Locale.US, "%.${decPlaces}f", currentInt + currentDec / 10.0.pow(decPlaces)))
+            if (out.size > 250) return null // Ограничение на 250 этикеток
+
+            // Увеличиваем дробную часть
+            currentDec++
+            if (currentDec >= 10.0.pow(decPlaces).toInt()) {
+                currentDec = 0
+                currentInt++
+            }
         }
         return out
+    } catch (e: Exception) {
+        return null
     }
+}
 
     // Прямая печать по одной, СТРОГО последовательно: следующая только
     // после завершения предыдущей. Прежний баг: этикетки уходили пачкой,
