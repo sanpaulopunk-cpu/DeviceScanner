@@ -1009,14 +1009,13 @@ class MainActivity : AppCompatActivity() {
 
         val tables = tablesIn(folder)
         if (tables.isEmpty()) {
-            AlertDialog.Builder(this)
-                .setTitle("ЖК/Дом «${folder.name}»")
-                .setMessage("Создайте первую ППК/КС в этом ЖК/Доме.")
-                .setPositiveButton("Создать") { _, _ ->
-                    createTable(folder, firstLaunch = true) { showTableList(folder) }
+            // Пустой дом — просто список с кнопкой создания, без диалогов
+            listContent.addView(sectionHeader("ЖК/Дом «${folder.name}»: ППК/КС 0 из $MAX_TABLES"))
+            listContent.addView(
+                listItemButton("＋ Создать ППК/КС") {
+                    createTable(folder) { showTableList(folder) }
                 }
-                .setNegativeButton("Позже") { _, _ -> showTableList(folder) }
-                .show()
+            )
             listScroll.visibility = View.VISIBLE
             return
         }
@@ -1108,7 +1107,7 @@ class MainActivity : AppCompatActivity() {
             } else {
                 folder.mkdirs()
                 // Новый дом — сразу обязательное создание первой ППК/КС
-                showTableList(folder, firstLaunch = true)
+                showTableList(folder)
             }
         }
     }
