@@ -64,6 +64,7 @@ object PrintSettingsDialog {
         densityGroup.check(LabelSettings.density(ctx).coerceIn(1, 5))
         root.addView(densityGroup)
 
+
         // ---------- Строки 1–4: состав наклейки ----------
         root.addView(label("Состав наклейки (Строки 1–4)"))
         val partOptions = LabelPart.values().map { it.title } + "— пусто —"
@@ -76,9 +77,9 @@ object PrintSettingsDialog {
                 )
                 val p = savedParts.getOrNull(i)
                 setSelection(
-                    if (p == null) partOptions.size - 1
-                    else LabelPart.values().indexOf(p)
-                )
+            if (p == null) partOptions.size - 1
+            else LabelPart.values().indexOf(p)
+            )
             })
             root.addView(spinners.last())
         }
@@ -95,6 +96,7 @@ object PrintSettingsDialog {
             })
         }
         root.addView(autoGroup)
+
 
         // ---------- Буфер 40×70: статус и ручная печать ----------
         // Важно: кнопки объявлены ДО refreshBufUi, иначе локальная функция
@@ -138,6 +140,8 @@ object PrintSettingsDialog {
             if (sel == sizeOptions.size - 1) LabelSettings.setBufferMode(ctx)
             else LabelSettings.setSize(ctx, LabelSize.values()[sel])
 
+
+            // Исправленная строка: берём ID радиокнопки и приводим к диапазону 1–5
             LabelSettings.setDensity(ctx, densityGroup.checkedRadioButtonId.coerceIn(1, 5))
 
             val parts = spinners.map { sp ->
@@ -178,10 +182,10 @@ object PrintSettingsDialog {
         NiimbotPrinter.get().printBitmap(sheet, 1, LabelSettings.density(ctx)) { err ->
             main.post {
                 Toast.makeText(
-                    ctx,
-                    if (err != null) "Печать: $err"
-                    else "Буфер выпущен: $count фрагментов, резать 2×5",
-                    Toast.LENGTH_SHORT
+                ctx,
+                if (err != null) "Печать: $err"
+                else "Буфер выпущен: $count фрагментов, резать 2×5",
+                Toast.LENGTH_SHORT
                 ).show()
             }
         }
