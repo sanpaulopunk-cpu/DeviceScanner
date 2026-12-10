@@ -100,6 +100,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tableButton: Button
     private lateinit var filesButton: Button
     private lateinit var btnTorch: Button
+    private lateinit var viewTableButton: Button
 
     // Экран со списками (создаётся программно)
     private lateinit var listScroll: ScrollView
@@ -950,6 +951,18 @@ class MainActivity : AppCompatActivity() {
         resultText.visibility = View.GONE
         btnTorch.isVisible = false
     }
+    // Обновляет кнопку просмотра: текст = название таблицы,
+    // видимость = есть ли выбранная ППК/КС
+    private fun updateTableButton() {
+        if (!::viewTableButton.isInitialized) return
+        val t = currentTable
+        if (t == null) {
+            viewTableButton.isVisible = false
+        } else {
+            viewTableButton.text = "📋 ${t.nameWithoutExtension}"
+            viewTableButton.isVisible = true
+        }
+    }
 
     private fun showMainAfterChoice() {
         listScroll.visibility = View.GONE
@@ -1205,6 +1218,30 @@ class MainActivity : AppCompatActivity() {
         }
 
         buildListContainer()
+        // Кнопка просмотра содержимого выбранной ППК/КС — видна и на главном
+        // экране, и во время сканирования (поверх превью камеры)
+        val root = findViewById<ViewGroup>(android.R.id.content)
+        viewTableButton = Button(this).apply {
+            text = ""
+            isAllCaps = false
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            visibility = View.GONE
+            background = GradientDrawable().apply {
+                setColor(Color.argb(140, 25, 25, 25))
+                cornerRadius = px(10).toFloat()
+            }
+            setPadding(px(12), px(8), px(12), px(8))
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                gravity = android.view.Gravity.TOP or android.view.Gravity.END
+                setMargins(0, px(36), px(8), 0) // чуть ниже плашки версии
+            }
+            setOnClickListener { showTable() }
+        }
+        root.addView(viewTableButton
         showFolderList()
         openJkFromIntent()
         showVersionLabel()
