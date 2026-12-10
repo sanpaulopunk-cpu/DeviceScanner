@@ -1708,6 +1708,92 @@ class MainActivity : AppCompatActivity() {
         dialog.setOnDismissListener { resumeScanning() }
         dialog.show()
     }
+    // Повторное сканирование УСО, которое уже в таблице:
+    // предлагаем перепривязать его в другой слот вместо отказа
+    private fun askRebindSlot(existingRow: DeviceRow, type: String, prodSn: String, hex: String) {
+        val input = EditText(this).apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            hint = "1–250"
+            setSingleLine(true)
+        }
+        val container = FrameLayout(this).apply {
+            setPadding(px(24), px(12), px(24), 0)
+            addView(input)
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle("Устройство уже в таблице")
+            .setMessage(
+                "Это УСО уже записано в слот ${existingRow.num}.\n" +
+                        "Тип: ${existingRow.type.ifBlank { "неизв." }}\n\n" +
+                        "Чтобы перенести его в другой слот, введите новый номер (1–250):"
+            )
+            .setView(container)
+            .setPositiveButton("Перепривязать", null)
+            .setNegativeButton("Оставить как есть", null)
+            .create()
+            .apply {
+                setOnShowListener {
+                    getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                        val num = input.text.toString().toIntOrNull()
+                        when {
+                            num == null || num < 1 || num > 250 -> {
+                                Toast.makeText(
+                                    this@MainActivity,
+                                    "Номер должен быть от 1 до 250",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                            num == existingRow.num -> {
+                                Toast.makeText(
+                                    this@MainActivity,
+                                    "Устройство уже в этом слоте",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                            else -> {
+                                val target = rows.find { it.num == num }
+                                val planned = target != null && target.serial.isBlank()
+                                if (target != null && !planned) {
+                                    AlertDialog.Builder(this@MainActivity)
+                                        .setTitle("Строка занята")
+                                        .setMessage(
+                                            "Слот $num уже занят:\n" +
+                                                    "Тип: ${target.type}\n" +
+                                                    "HEX: ${target.serial}\n\n" +
+                                                    "Заменить его перенесённым УСО?"
+                                        )
+                                        .setPositiveButton("Заменить") { _, _ ->
+                                            rows.remove(target)
+                                            moveDevice(existingRow, num)
+                                            dismiss()
+                                        }
+                                        .setNegativeButton("Оставить", null)
+                                        .show()
+                                } else {
+                                    moveDevice(existingRow, num)
+                                    dismiss()
+                                }
+                            }
+                        }
+                    }
+                }
+                setOnDismissListener { resumeScanning() }
+                show()
+            }
+    }
+
+    // Перенос записи УСО в другой слот: запись сохраняет тип, серийник,
+    // группу и подпись — меняется только номер слота
+    private fun moveDevice(row: DeviceRow, newNum: Int) {
+        rows.remove(row)
+        rows.add(row.copy(num = newNum))
+        rows.sortBy { it.num }
+        if (currentTable != null) {
+            saveCurrent()
+            Toast.makeText(this, "УСО перенесено в слот $newNum → «${currentTable!!.nameWithoutExtension}»", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     // serial здесь — HEX устройства (радио-ID)
     private fun addNewDevice(
