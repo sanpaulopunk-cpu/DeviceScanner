@@ -1718,9 +1718,9 @@ class MainActivity : AppCompatActivity() {
 
     // ---------- печать и буфер ----------
 
-    // Рисует ОДНУ мини-этикетку 20x14 для буфера, разделитель — из настроек
+    // Рисует ОДНУ мини-этикетку 20x14 для буфера
     private fun renderOneFragment(f: LabelBuffer.Fragment): Bitmap =
-        LabelRenderer.renderFragment20x14(f.texts, f.qr, LabelSettings.separator(this))
+        LabelRenderer.renderFragment20x14(f.texts, f.qr)
 
     // Отправка bitmap на принтер с сообщением по результату
     private fun printSheet(bmp: Bitmap, okMsg: String) {
@@ -1753,7 +1753,7 @@ class MainActivity : AppCompatActivity() {
             } else {
                 // ОБЫЧНЫЙ ПУТЬ: как раньше, одна этикетка
                 val size = LabelSettings.size(this)
-                val bmp = LabelRenderer.render(size, texts, qr, LabelSettings.separator(this))
+                val bmp = LabelRenderer.render(size, texts, qr)
                 printSheet(bmp, "Наклейка напечатана")
             }
         }
