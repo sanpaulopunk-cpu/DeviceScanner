@@ -8,7 +8,6 @@ import android.os.Looper
 import android.view.View
 import android.widget.ArrayAdapter
 import android.widget.Button
-import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.RadioButton
 import android.widget.RadioGroup
@@ -98,33 +97,29 @@ object PrintSettingsDialog {
         root.addView(autoGroup)
 
         // ---------- Буфер 40×70: статус и ручная печать ----------
-        root.addView(label("Буфер 40×70"))
-        val bufLabel = TextView(ctx).apply {
-            text = "Фрагментов: ${LabelBuffer.size} из ${LabelBuffer.CAPACITY}"
-            textSize = 14f
-            setTextColor(Color.WHITE)
+        // Важно: кнопки объявлены ДО refreshBufUi, иначе локальная функция
+        // не увидит переменные
+        val printBufBtn = Button(ctx).apply { isAllCaps = false }
+        val clearBufBtn = Button(ctx).apply {
+            isAllCaps = false
+            text = "🗑 Очистить буфер"
         }
-        root.addView(bufLabel)
 
         fun refreshBufUi() {
             val n = LabelBuffer.size
-            bufLabel.text = "Фрагментов: $n из ${LabelBuffer.CAPACITY}"
-            printBufBtn.text = if (n > 0) "🖨 Печать сейчас ($n из ${LabelBuffer.CAPACITY})" else "🖨 Печать сейчас (буфер пуст)"
+            printBufBtn.text =
+                if (n > 0) "🖨 Печать сейчас ($n из ${LabelBuffer.CAPACITY})"
+                else "🖨 Печать сейчас (буфер пуст)"
             printBufBtn.isEnabled = n > 0
             clearBufBtn.isEnabled = n > 0
         }
 
-        val printBufBtn = Button(ctx).apply { isAllCaps = false; text = "" }
         printBufBtn.setOnClickListener {
             flushBufferNow(ctx)
             refreshBufUi()
         }
         root.addView(printBufBtn)
 
-        val clearBufBtn = Button(ctx).apply {
-            isAllCaps = false
-            text = "🗑 Очистить буфер"
-        }
         clearBufBtn.setOnClickListener {
             LabelBuffer.clear()
             Toast.makeText(ctx, "Буфер очищен", Toast.LENGTH_SHORT).show()
