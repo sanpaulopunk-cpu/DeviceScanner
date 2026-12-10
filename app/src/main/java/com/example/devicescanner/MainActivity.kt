@@ -1265,7 +1265,7 @@ class MainActivity : AppCompatActivity() {
             }
             setOnClickListener { showTable() }
         }
-        root.addView(viewTableButton
+        root.addView(viewTableButton)
         showFolderList()
         openJkFromIntent()
         showVersionLabel()
