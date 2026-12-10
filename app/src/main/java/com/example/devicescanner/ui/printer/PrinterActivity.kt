@@ -158,11 +158,11 @@ class PrinterActivity : AppCompatActivity(), NiimbotPrinter.Listener {
 
     override fun onConnected(name: String) = runOnUiThread { showConnected() }
     override fun onDisconnected(reason: String) = runOnUiThread {
-    status.text = "Принтер отключён ($reason)"
-    Toast.makeText(this, "Печать прервана: принтер отключён", Toast.LENGTH_LONG).show()
-    LabelBuffer.clear()
-    startScan()
-}
+        status.text = "Принтер отключён ($reason)"
+        Toast.makeText(this, "Печать прервана: принтер отключён", Toast.LENGTH_LONG).show()
+        LabelBuffer.clear()
+        startScan()
+    }
     override fun onLog(line: String) {}
 
     // ---------- локальный режим ----------
@@ -173,26 +173,10 @@ class PrinterActivity : AppCompatActivity(), NiimbotPrinter.Listener {
             setPadding(px(20), px(8), px(20), 0)
         }
 
-        // Размер: обычные размеры + буфер 40×70
+        // Размер: обычные размеры из LabelSize + буфер 40×70
         box.addView(TextView(this).apply { text = "Размер этикетки / носителя" })
         val sizeOptions = LabelSize.values().map { it.shortName } + "40×70 буфер (10 шт 20×14)"
         val sizeGroup = RadioGroup(this)
-        // В localDialog(), после блока с sizeGroup:
-box.addView(TextView(this).apply {
-    text = "Размер этикетки"
-    setPadding(0, px(10), 0, 0)
-})
-val sizeGroup = RadioGroup(this)
-val sizes = listOf("20×14 мм", "70×40 мм", "40×70 буфер (10 шт 20×14)")
-sizes.forEachIndexed { i, name ->
-    sizeGroup.addView(RadioButton(this).apply {
-        text = name
-        id = i + 1
-        isChecked = i == 0 // по умолчанию 20×14
-    })
-}
-box.addView(sizeGroup)
-
         val currentIdx = if (LabelSettings.isBufferMode(this)) sizeOptions.lastIndex
         else LabelSize.values().indexOfFirst { it == LabelSettings.size(this) }.coerceAtLeast(0)
         sizeOptions.forEachIndexed { i, name ->
@@ -296,10 +280,7 @@ box.addView(sizeGroup)
     private fun parseRange(fromS: String, toS: String): List<String>? {
         val from = fromS.replace(",", ".").toDoubleOrNull() ?: return null
         val to = toS.replace(",", ".").toDoubleOrNull() ?: return null
-        if (from < 0 || to < 0) return null // отрицательные числа недопустимы
-        if (to - from > 250) return null // максимум 250 этикеток
-        val from = fromS.replace(",", ".").toDoubleOrNull() ?: return null
-        val to = toS.replace(",", ".").toDoubleOrNull() ?: return null
+        if (from < 0 || to < 0) return null
         if (to < from) return null
         val dec = fromS.substringAfter(".", "").length.coerceIn(0, 3)
         val step = when (dec) { 0 -> 1.0; 1 -> 0.1; 2 -> 0.01; else -> 0.001 }
@@ -363,17 +344,20 @@ box.addView(sizeGroup)
         fun step() {
             if (queue.isEmpty()) {
                 val rest = frags.size - fed
-                LabelBuffer.flush(true) { LabelRenderer.renderFragment20x14(it.texts, it.qr) }
-                    ?.let { sheet ->
-                        printBitmapDirect(sheet, "Последний лист: $rest этикеток + пустые ячейки")
-                    } ?: run {
-                        Toast.makeText(this, "Напечатано: $fed этикеток", Toast.LENGTH_SHORT).show()
-                    }
+                LabelBuffer.flush(true) {
+                    LabelRenderer.renderFragment20x14(it.texts, it.qr, LabelSettings.separator(this@PrinterActivity))
+                }?.let { sheet ->
+                    printBitmapDirect(sheet, "Последний лист: $rest этикеток + пустые ячейки")
+                } ?: run {
+                    Toast.makeText(this, "Напечатано: $fed этикеток", Toast.LENGTH_SHORT).show()
+                }
                 return
             }
             val f = queue.removeFirst()
             fed++
-            val sheet = LabelBuffer.add(f) { LabelRenderer.renderFragment20x14(it.texts, it.qr) }
+            val sheet = LabelBuffer.add(f) {
+                LabelRenderer.renderFragment20x14(it.texts, it.qr, LabelSettings.separator(this@PrinterActivity))
+            }
             if (sheet == null) {
                 step()
             } else {
@@ -384,18 +368,19 @@ box.addView(sizeGroup)
     }
 
     private fun printBitmapDirect(bmp: Bitmap, okMsg: String, onDone: (() -> Unit)? = null) {
-    NiimbotPrinter.get().printBitmap(bmp, 1, LabelSettings.density(this)) { err ->
-        mainHandler.post {
-            if (err != null) {
-                Toast.makeText(this, "Ошибка печати: $err", Toast.LENGTH_LONG).show()
-                LabelBuffer.clear() // сброс буфера при ошибке
-            } else {
-                Toast.makeText(this, okMsg, Toast.LENGTH_SHORT).show()
-                onDone?.invoke()
+        NiimbotPrinter.get().printBitmap(bmp, 1, LabelSettings.density(this)) { err ->
+            mainHandler.post {
+                if (err != null) {
+                    Toast.makeText(this, "Ошибка печати: $err", Toast.LENGTH_LONG).show()
+                    LabelBuffer.clear() // сброс буфера при ошибке
+                } else {
+                    Toast.makeText(this, okMsg, Toast.LENGTH_SHORT).show()
+                    onDone?.invoke()
+                }
             }
         }
     }
-}
+
     // ---------- печать из файла ППК/КС ----------
 
     private fun allTables(): List<Triple<File, File, Int>> {
@@ -533,7 +518,10 @@ box.addView(sizeGroup)
                 return
             }
             printBitmapDirect(
-                LabelRenderer.render(LabelSettings.size(this), f.texts, f.qr),
+                LabelRenderer.render(
+                    LabelSettings.size(this), f.texts, f.qr,
+                    LabelSettings.separator(this)
+                ),
                 "Наклейка напечатана"
             )
             return
