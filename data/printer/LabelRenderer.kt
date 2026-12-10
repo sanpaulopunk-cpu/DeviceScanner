@@ -11,7 +11,6 @@ import com.google.zxing.qrcode.QRCodeWriter
 object LabelRenderer {
     private const val DPM = 8f // 203 dpi = 8 точек на мм
 
-
     fun render(
         size: LabelSize,
         textLines: List<String>,
