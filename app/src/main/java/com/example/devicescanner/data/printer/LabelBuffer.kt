@@ -5,17 +5,18 @@ import android.graphics.Canvas
 import android.graphics.Color
 
 // Буфер мини-этикеток 20×14: копим 10 фрагментов и печатаем одним листом.
-// ОРИЕНТАЦИЯ ЛИСТА: bitmap 560×320 — ШИРИНА 560 px (70 мм) идёт ВДОЛЬ
-// подачи бумаги ( Printhead Niimbot печатает колонками поперёк ленты ),
-// ВЫСОТА 320 px (40 мм) — поперёк, по ширине головки. На выходе этикетка
-// выходит стороной 40 мм вперёд, раскладка на листе — 5 рядов × 2 наклейки
+//
+// ОРИЕНТАЦИЯ ЛИСТА: у головки Niimbot ширина 384 px (≈48 мм), контроль
+// идёт по ШИРИНЕ bitmap. Лента 40 мм = 320 px поперёк головки — влезает.
+// Вдоль подачи бумаги идёт ВЫСОТА bitmap: 70 мм = 560 px.
+// Итог: bitmap 320×560, на листе 5 рядов (вдоль подачи) × 2 наклейки
+// (поперёк). Наклейка №1 выходит из принтера первой
 object LabelBuffer {
 
     const val CAPACITY = 10
 
-    // Ячейка наклейки: 160 px (20 мм) вдоль подачи × 112 px (14 мм) поперёк
-    private const val CELL_ALONG = 160 // вдоль подачи ленты
-    private const val CELL_ACROSS = 112 // поперёк, по ширине головки
+    private const val CELL_ACROSS = 160 // поперёк головки: 20 мм
+    private const val CELL_ALONG  = 112 // вдоль подачи: 14 мм
 
     class Fragment(val texts: List<String>, val qr: String?)
 
@@ -42,22 +43,22 @@ object LabelBuffer {
         return composeSheet(snapshot, render)
     }
 
-    // Лист в печатной ориентации: 560×320 px.
-    // 5 колонок по 160 px вдоль подачи, 2 ряда по 112 px поперёк.
-    // Наклейка №1 выходит из принтера первой — она в самом начале ленты
+    // Лист 320×560 px: 5 рядов вдоль подачи × 2 наклейки поперёк.
+    // Пустые ячейки остаются белыми. Поворот текста на 90° уже сделан
+    // в renderFragment20x14
     private fun composeSheet(frags: List<Fragment>, render: (Fragment) -> Bitmap): Bitmap {
         val sheet = Bitmap.createBitmap(
-            CELL_ALONG * 5, CELL_ACROSS * 2, Bitmap.Config.ARGB_8888
+            CELL_ACROSS * 2, CELL_ALONG * 5, Bitmap.Config.ARGB_8888
         )
         val canvas = Canvas(sheet)
         canvas.drawColor(Color.WHITE)
         frags.forEachIndexed { i, f ->
-            val col = i % 5   // вдоль подачи
-            val row = i / 5   // поперёк
+            val col = i % 2 // поперёк: левая / правая в ряду
+            val row = i / 2 // вдоль подачи: ряды 1..5
             canvas.drawBitmap(
                 render(f),
-                (col * CELL_ALONG).toFloat(),
-                (row * CELL_ACROSS).toFloat(),
+                (col * CELL_ACROSS).toFloat(),
+                (row * CELL_ALONG).toFloat(),
                 null
             )
         }
