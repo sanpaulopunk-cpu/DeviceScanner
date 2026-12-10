@@ -1,5 +1,6 @@
 package com.example.devicescanner.data.printer
 
+
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -7,6 +8,7 @@ import android.graphics.Paint
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
+
 
 // Рендер этикетки: белый фон, чёрный текст, опциональный QR из zxing.
 // Текст центрируется и по горизонтали, и по вертикали; QR — справа,
@@ -16,19 +18,31 @@ object LabelRenderer {
     // 203 dpi у Niimbot = 8 точек на мм
     private const val DPM = 8f
 
+
     // Обычная этикетка из настроек: видимая высота цифр ~6 мм
-    fun render(size: LabelSize, textLines: List<String>, qrText: String?): Bitmap =
-        renderPx(size.widthPx, size.heightPx, textLines, qrText, 6f, 0.55f)
+    fun render(
+        size: LabelSize,
+        textLines: List<String>,
+        qrText: String?,
+        separator: String = " "  // разделитель между частями (по умолчанию — пробел)
+    ): Bitmap =
+        renderPx(size.widthPx, size.heightPx, textLines, qrText, 6f, 0.55f, separator)
 
     // Мини-этикетка 20x14 для буфера: шрифт поменьше (5 мм видимой высоты),
     // QR вполовину высоты фрагмента, чтобы строка текста влезала рядом
-    fun renderFragment20x14(textLines: List<String>, qrText: String?): Bitmap =
-        renderPx(160, 112, textLines, qrText, 5f, 0.5f)
+    fun renderFragment20x14(
+        textLines: List<String>,
+        qrText: String?,
+        separator: String = " "
+    ): Bitmap =
+        renderPx(160, 112, textLines, qrText, 5f, 0.5f, separator)
+
 
     /**
      * Универсальный рендер.
      * @param visibleMm  желаемая ВИДИМАЯ высота цифр в мм (без зоны выносных)
      * @param qrFraction доля высоты этикетки, которую занимает QR (0 — без QR)
+     * @param separator строка-разделитель между частями текста
      */
     fun renderPx(
         w: Int,
@@ -36,16 +50,19 @@ object LabelRenderer {
         textLines: List<String>,
         qrText: String?,
         visibleMm: Float,
-        qrFraction: Float
+        qrFraction: Float,
+        separator: String
     ): Bitmap {
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         canvas.drawColor(Color.WHITE)
 
+
         val qrSide = if (qrText != null && qrText.isNotBlank())
             (h * qrFraction).toInt().coerceAtLeast(40)
         else 0
         val textW = if (qrSide > 0) w - qrSide - 8 else w - 8
+
 
         val paint = Paint().apply {
             color = Color.BLACK
@@ -60,9 +77,12 @@ object LabelRenderer {
         var ts = visibleMm * DPM / 0.7f
         var wrapped: List<String> = emptyList()
         var tries = 0
+
         while (true) {
             paint.textSize = ts
-            wrapped = textLines.flatMap { wrap(it, paint, textW) }
+            // Объединяем строки с разделителем перед разбиением
+            val combinedText = textLines.joinToString(separator)
+            wrapped = wrap(combinedText, paint, textW)
             val fm = paint.fontMetrics
             val need = (fm.descent - fm.ascent) * wrapped.size
             if (need <= maxTotal || tries >= 8) break
@@ -92,8 +112,12 @@ object LabelRenderer {
         val out = mutableListOf<String>()
         var cur = ""
         for (ch in text) {
-            if (paint.measureText(cur + ch) > maxW) { out.add(cur); cur = ch.toString() }
-            else cur += ch
+            if (paint.measureText(cur + ch) > maxW) {
+                out.add(cur)
+                cur = ch.toString()
+            } else {
+                cur += ch
+            }
         }
         if (cur.isNotEmpty()) out.add(cur)
         return out
