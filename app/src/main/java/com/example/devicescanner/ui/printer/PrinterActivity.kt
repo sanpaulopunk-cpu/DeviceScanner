@@ -34,6 +34,7 @@ import com.example.devicescanner.data.printer.LabelSettings
 import com.example.devicescanner.data.printer.LabelSize
 import com.example.devicescanner.data.printer.NiimbotPrinter
 import java.io.File
+import com.example.devicescanner.data.naturalCompare
 
 class PrinterActivity : AppCompatActivity(), NiimbotPrinter.Listener {
 
@@ -431,10 +432,10 @@ class PrinterActivity : AppCompatActivity(), NiimbotPrinter.Listener {
         val root = getExternalFilesDir(null) ?: filesDir
         val out = mutableListOf<Triple<File, File, Int>>()
         root.listFiles { f -> f.isDirectory && f.name != "export" }
-            ?.sortedBy { it.name.lowercase() }
+            ?.sortedWith { a, b -> naturalCompare(a.name, b.name) }
             ?.forEach { folder ->
                 folder.listFiles { f -> f.isFile && f.name.endsWith(".csv") }
-                    ?.sortedBy { it.name.lowercase() }
+                    ?.sortedWith { a, b -> naturalCompare(a.nameWithoutExtension, b.nameWithoutExtension) }
                     ?.forEach { t -> out.add(Triple(folder, t, parseSlots(t).size)) }
             }
         return out
