@@ -1718,9 +1718,9 @@ class MainActivity : AppCompatActivity() {
 
     // ---------- печать и буфер ----------
 
-    // Рисует ОДНУ мини-этикетку 20x14 для буфера
+    // Рисует ОДНУ мини-этикетку 20x14 для буфера, разделитель — из настроек
     private fun renderOneFragment(f: LabelBuffer.Fragment): Bitmap =
-        LabelRenderer.renderFragment20x14(f.texts, f.qr)
+        LabelRenderer.renderFragment20x14(f.texts, f.qr, LabelSettings.separator(this))
 
     // Отправка bitmap на принтер с сообщением по результату
     private fun printSheet(bmp: Bitmap, okMsg: String) {
@@ -1753,7 +1753,7 @@ class MainActivity : AppCompatActivity() {
             } else {
                 // ОБЫЧНЫЙ ПУТЬ: как раньше, одна этикетка
                 val size = LabelSettings.size(this)
-                val bmp = LabelRenderer.render(size, texts, qr)
+                val bmp = LabelRenderer.render(size, texts, qr, LabelSettings.separator(this))
                 printSheet(bmp, "Наклейка напечатана")
             }
         }
@@ -1828,55 +1828,6 @@ class MainActivity : AppCompatActivity() {
         return g to r
     }
 
-    // Печать файла ППК/КС через буфер: слоты льются фрагментами,
-    // полные листы уходят сразу, последний — с добивкой пустыми ячейками
-    private fun printTableToBuffer(table: File) {
-        if (!NiimbotPrinter.get().connected) {
-            Toast.makeText(this, "Сначала подключите принтер (кнопка «🖨 Принтер»)", Toast.LENGTH_LONG).show()
-            return
-        }
-        val (fileGroups, fileRows) = parseTableFile(table)
-        val occupied = fileRows.filter { it.serial.isNotBlank() }.sortedBy { it.num }
-        if (occupied.isEmpty()) {
-            Toast.makeText(this, "В файле нет заполненных слотов", Toast.LENGTH_LONG).show()
-            return
-        }
-
-        fun go() {
-            val ppk = table.nameWithoutExtension
-            val groupOf: (Int) -> String? = { slot ->
-                fileRows.firstOrNull { it.num == slot }?.let { r ->
-                    if (r.groupNo > 0)
-                        fileGroups.firstOrNull { it.no == r.groupNo }?.name
-                    else r.legacyGroupName
-                }?.takeIf { it.isNotBlank() }
-            }
-            var printed = 0
-            occupied.forEach { r ->
-                val (texts, qr) = composedLabelFor(r.num, r.type, r.serial, "", ppk, groupOf)
-                val sheet = LabelBuffer.add(LabelBuffer.Fragment(texts, qr)) { renderOneFragment(it) }
-                if (sheet != null) {
-                    printed += LabelBuffer.CAPACITY
-                    printSheet(sheet, "Лист напечатан: $printed слотов")
-                }
-            }
-            val rest = occupied.size - printed
-            LabelBuffer.flush(true) { renderOneFragment(it) }?.let { sheet ->
-                printSheet(sheet, "Последний лист: $rest слотов + пустые ячейки")
-            }
-        }
-
-        if (LabelBuffer.size > 0) {
-            AlertDialog.Builder(this)
-                .setTitle("Буфер не пуст")
-                .setMessage("В буфере ${LabelBuffer.size} фрагментов. Очистить перед печатью файла?")
-                .setPositiveButton("Очистить и печатать") { _, _ -> LabelBuffer.clear(); go() }
-                .setNegativeButton("Печатать поверх") { _, _ -> go() }
-                .setNeutralButton("Отмена", null)
-                .show()
-        } else go()
-    }
-
     // Печать файла ППК/КС через буфер: фрагменты льются по одному,
     // листы печатаются строго последовательно, последний — с добивкой
     private fun printTableToBuffer(table: File) {
@@ -1909,8 +1860,9 @@ class MainActivity : AppCompatActivity() {
             }
             LabelBuffer.flush(true) { renderOneFragment(it) }?.let { sheets.add(it) }
             val rest = occupied.size - fed
+            val total = occupied.size
             printSheetsInOrder(sheets) {
-                Toast.makeText(this, "Готово: $occupied.size слотов", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Готово: $total слотов, последний лист: $rest + пустые ячейки", Toast.LENGTH_SHORT).show()
             }
         }
 
@@ -1946,6 +1898,35 @@ class MainActivity : AppCompatActivity() {
         }
         next()
     }
+
+    // Обобщённая сборка состава: работает и с открытой таблицей, и с файлом.
+    // ppkName — название ППК/КС для части LabelPart.PPK, groupOf — поиск группы по слоту
+    private fun composedLabelFor(
+        num: Int, type: String, serial: String, custom: String,
+        ppkName: String?, groupOf: (Int) -> String?
+    ): Pair<List<String>, String?> {
+        val textParts = mutableListOf<String>()
+        var qr: String? = null
+        for (p in LabelSettings.parts(this)) when (p) {
+            LabelPart.SLOT -> textParts.add(num.toString())
+            LabelPart.TYPE -> if (type.isNotBlank()) textParts.add(type)
+            LabelPart.GROUP -> groupOf(num)?.let { if (it.isNotBlank()) textParts.add(it) }
+            LabelPart.PPK -> ppkName?.let { textParts.add(it) }
+            LabelPart.QR_SERIAL -> if (qr == null) qr = serial
+            LabelPart.QR_HEX -> if (qr == null) qr = serial.uppercase()
+            LabelPart.SERIAL -> textParts.add(serial)
+            LabelPart.CUSTOM -> if (custom.isNotBlank()) textParts.add(custom)
+            null -> {}
+        }
+        return textParts to qr
+    }
+
+    private fun composedLabel(
+        num: Int, type: String, serial: String, custom: String
+    ): Pair<List<String>, String?> =
+        composedLabelFor(num, type, serial, custom, currentTable?.nameWithoutExtension) { slot ->
+            findGroup(slot)
+        }
 
     // Группа УСО: сначала из текущей таблицы-раскладки,
     // потом из файла раскладки рядом (старые таблицы)
