@@ -38,6 +38,13 @@ class ScanOverlayView @JvmOverloads constructor(
         canvas.drawRect(0f, h.bottom, width.toFloat(), height.toFloat(), paint)
         canvas.drawRect(0f, h.top, h.left, h.bottom, paint)
         canvas.drawRect(h.right, h.top, width.toFloat(), h.bottom, paint)
+
+        // лёгкая вуаль внутри окна: приглушает блики, не затемняя всерьёз
+        val veil = Paint().apply {
+            color = 0x33000000 // ~20% затемнения внутри квадрата
+            style = Paint.Style.FILL
+        }
+        canvas.drawRect(h, veil)
     }
 }
 
