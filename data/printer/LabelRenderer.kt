@@ -3,92 +3,131 @@ package com.example.devicescanner.data.printer
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.Paint
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 
+// Рендер этикетки: текстовые строки + опциональный QR.
 object LabelRenderer {
-    private const val DPM = 8f // 203 dpi = 8 точек на мм
 
-    fun render(
-        size: LabelSize,
-        textLines: List<String>,
-        qrText: String?,
-        separator: String = " "
-    ): Bitmap =
-        renderPx(size.widthPx, size.heightPx, textLines, qrText, 6f, 0.55f, separator)
+    private const val DPM = 8f // 203 dpi ≈ 8 точек на мм
 
-    fun renderFragment20x14(
-        textLines: List<String>,
-        qrText: String?,
-        separator: String = " "
-    ): Bitmap =
-        renderPx(160, 112, textLines, qrText, 5f, 0.5f, separator)
+    // Единый размер шрифта фрагментов буфера — у наклеек на листе
+    // больше не будет разной высоты цифр
+    private const val FRAGMENT_FONT_MM = 4f
+    private const val FRAGMENT_MIN_FONT_MM = 2f
 
-    // НОВЫЙ МЕТОД: 70x40 мм = 560x320 px
-    fun render70x40(
-        textLines: List<String>,
-        qrText: String?,
-        separator: String = " | "
-    ): Bitmap =
-        renderPx(560, 320, textLines, qrText, 8f, 0.7f, separator)
+    // Разделитель между частями состава: «слот · тип · hex»
+    const val FRAGMENT_SEPARATOR = " · "
 
-    fun renderPx(
-        w: Int,
-        h: Int,
-        textLines: List<String>,
-        qrText: String?,
-        visibleMm: Float,
-        qrFraction: Float,
-        separator: String
+    // Обычная этикетка: видимая высота цифр ~6 мм, без поворота
+    fun render(size: LabelSize, textLines: List<String>, qrText: String?): Bitmap =
+        renderUpright(size.widthPx, size.heightPx, textLines, qrText)
+
+    // Мини-фрагмент 20×14 для буфера: строки склеены разделителем,
+    // текст повёрнут на 90°. Содержимое рендерится в читаемой
+    // ориентации (14×20 мм), затем поворачивается в ячейку 20×14.
+    // Если текст на листе читается «не в ту сторону» — поменяй 90f на -90f
+    fun renderFragment20x14(textLines: List<String>, qrText: String?): Bitmap {
+        val text = textLines.filter { it.isNotBlank() }.joinToString(FRAGMENT_SEPARATOR)
+        val raw = renderFragmentContent(112, 160, text, qrText) // 14×20 мм
+        return Bitmap.createBitmap(
+            raw, 0, 0, raw.width, raw.height,
+            Matrix().apply { postRotate(90f) }, true
+        ) // после поворота — 160×112 (20×14 мм)
+    }
+
+    // Обычная этикетка: строки рисуются построчно, шрифт поджимается
+    private fun renderUpright(
+        w: Int, h: Int, textLines: List<String>, qrText: String?
     ): Bitmap {
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         canvas.drawColor(Color.WHITE)
 
-        val qrSide = if (qrText != null && qrText.isNotBlank())
-            (h * qrFraction).toInt().coerceAtLeast(40)
-        else 0
-        val textW = if (qrSide > 0) w - qrSide - 8 else w - 8
+        val qrSide = if (!qrText.isNullOrBlank())
+            (h * 0.55f).toInt().coerceAtLeast(40) else 0
+        val textW = if (qrSide > 0) w - qrSide - 6 else w - 8
 
         val paint = Paint().apply {
             color = Color.BLACK
-            isAntiAlias = false
             textAlign = Paint.Align.CENTER
+            isAntiAlias = false
+            textSize = 6f * DPM / 0.7f
         }
 
-        // Объединение строк с разделителем перед разбиением
-        val combinedText = textLines.joinToString(separator)
-        val wrapped = wrap(combinedText, paint, textW)
-
-        val maxTotal = h * 0.92f
-        var ts = visibleMm * DPM / 0.7f
-        var tries = 0
-
-        while (true) {
-            paint.textSize = ts
+        val lines = textLines.filter { it.isNotBlank() }
+        if (lines.isNotEmpty()) {
+            while (paint.textSize > 4f && lines.any { paint.measureText(it) > textW }) {
+                paint.textSize *= 0.92f
+            }
             val fm = paint.fontMetrics
             val lineH = fm.descent - fm.ascent
-            val need = lineH * wrapped.size
-            if (need <= maxTotal || tries >= 8) break
-            ts *= (maxTotal / need) * 0.98f
-            tries++
-        }
-
-        val fm = paint.fontMetrics
-        val lineH = fm.descent - fm.ascent
-        var y = (h - lineH * wrapped.size) / 2f - fm.ascent
-        val cx = textW / 2f
-
-        for (line in wrapped) {
-            canvas.drawText(line, cx, y, paint)
-            y += lineH
+            var y = (h - lineH * lines.size) / 2f - fm.ascent
+            for (l in lines) {
+                canvas.drawText(l, w / 2f, y, paint)
+                y += lineH
+            }
         }
 
         if (qrSide > 0) {
             val qr = qrBitmap(qrText!!, qrSide)
             canvas.drawBitmap(qr, (w - qr.width).toFloat(), (h - qr.height) / 2f, null)
+        }
+        return bmp
+    }
+
+    // Содержимое фрагмента в читаемой ориентации: QR сверху по центру,
+    // текст под ним. Строка сначала поджимается шрифтом, если не влезает
+    // в ширину; ниже минимума — переносится на несколько строк
+    private fun renderFragmentContent(
+        w: Int, h: Int, text: String, qrText: String?
+    ): Bitmap {
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        canvas.drawColor(Color.WHITE)
+
+        var textTop = 6f
+        if (!qrText.isNullOrBlank()) {
+            val qrSide = 80 // 10 мм
+            canvas.drawBitmap(qrBitmap(qrText, qrSide), (w - qrSide) / 2f, 4f, null)
+            textTop = 4f + qrSide + 4f
+        }
+        val textH = h - 4f - textTop
+
+        if (text.isNotBlank()) {
+            val paint = Paint().apply {
+                color = Color.BLACK
+                textAlign = Paint.Align.CENTER
+                isAntiAlias = false
+            }
+            val maxW = w - 8f
+            var ts = FRAGMENT_FONT_MM * DPM / 0.7f
+            val minTs = FRAGMENT_MIN_FONT_MM * DPM / 0.7f
+            while (ts > minTs && paint.measureText(text) > maxW) ts *= 0.92f
+            paint.textSize = ts
+
+            var lines = if (paint.measureText(text) <= maxW) listOf(text)
+            else wrap(text, paint, maxW.toInt())
+
+            // Если и в переносе не влезает по высоте — поджимаем дальше
+            var lineH = paint.fontMetrics.descent - paint.fontMetrics.ascent
+            var tries = 0
+            while (lineH * lines.size > textH && tries < 8) {
+                ts *= 0.9f
+                paint.textSize = ts
+                lineH = paint.fontMetrics.descent - paint.fontMetrics.ascent
+                lines = wrap(text, paint, maxW.toInt())
+                tries++
+            }
+
+            var y = textTop + (textH - lineH * lines.size) / 2f - paint.fontMetrics.ascent
+            for (l in lines) {
+                canvas.drawText(l, w / 2f, y, paint)
+                y += lineH
+            }
         }
         return bmp
     }
@@ -120,6 +159,7 @@ object LabelRenderer {
         return bmp
     }
 
+    // Преобразование в монохром: чёрный пиксель = true
     fun toMonochrome(src: Bitmap): BooleanArray {
         val w = src.width; val h = src.height
         val px = IntArray(w * h)
