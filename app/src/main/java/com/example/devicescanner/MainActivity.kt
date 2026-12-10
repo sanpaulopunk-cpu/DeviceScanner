@@ -942,15 +942,16 @@ class MainActivity : AppCompatActivity() {
 
     // Спрятать основной экран, когда показан список
     private fun hideMainForList() {
-        if (scanning) stopScanning()
-        previewView.visibility = View.GONE
-        logoView.visibility = View.GONE
-        overlayBackground.visibility = View.GONE
-        scanFrame.visibility = View.GONE
-        manualInputButton.visibility = View.GONE
-        resultText.visibility = View.GONE
-        btnTorch.isVisible = false
-    }
+    if (scanning) stopScanning()
+    previewView.visibility = View.GONE
+    logoView.visibility = View.GONE
+    overlayBackground.visibility = View.GONE
+    scanFrame.visibility = View.GONE
+    manualInputButton.visibility = View.GONE
+    resultText.visibility = View.GONE
+    btnTorch.isVisible = false
+    viewTableButton.isVisible = false  // Скрываем кнопку
+}
     // Обновляет кнопку просмотра: текст = название таблицы,
     // видимость = есть ли выбранная ППК/КС
     private fun updateTableButton() {
@@ -1072,6 +1073,7 @@ class MainActivity : AppCompatActivity() {
             }
         )
         listScroll.visibility = View.VISIBLE
+        updateTableButton()  // Добавляем эту строку
     }
 
 
@@ -1490,6 +1492,7 @@ class MainActivity : AppCompatActivity() {
 
         resultText.text = "Наведите камеру на QR-код устройства"
         scanButton.text = "Остановить сканирование"
+        updateTableButton()  // Добавляем эту строку
     }
 
     private fun stopScanning() {
@@ -1534,6 +1537,7 @@ class MainActivity : AppCompatActivity() {
 
         resultText.text = "Наведите камеру на следующий QR-код"
         scanButton.text = "Остановить сканирование"
+        updateTableButton()  // Добавляем эту строку
     }
 
     // Единая точка входа: и скан камеры, и ручной ввод.
