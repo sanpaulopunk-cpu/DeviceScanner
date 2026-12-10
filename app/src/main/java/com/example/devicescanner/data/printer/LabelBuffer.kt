@@ -4,15 +4,18 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 
-// Буфер мини-этикеток 20×14: копим 10 фрагментов и печатаем
-// одним листом 40×70. Раскладка листа — 5 РЯДОВ × 2 наклейки в ряду.
+// Буфер мини-этикеток 20×14: копим 10 фрагментов и печатаем одним листом.
+// ОРИЕНТАЦИЯ ЛИСТА: bitmap 560×320 — ШИРИНА 560 px (70 мм) идёт ВДОЛЬ
+// подачи бумаги ( Printhead Niimbot печатает колонками поперёк ленты ),
+// ВЫСОТА 320 px (40 мм) — поперёк, по ширине головки. На выходе этикетка
+// выходит стороной 40 мм вперёд, раскладка на листе — 5 рядов × 2 наклейки
 object LabelBuffer {
 
     const val CAPACITY = 10
 
-    // Размер ячейки листа в пикселях (203 dpi)
-    private const val CELL_W = 160 // 20 мм
-    private const val CELL_H = 112 // 14 мм
+    // Ячейка наклейки: 160 px (20 мм) вдоль подачи × 112 px (14 мм) поперёк
+    private const val CELL_ALONG = 160 // вдоль подачи ленты
+    private const val CELL_ACROSS = 112 // поперёк, по ширине головки
 
     class Fragment(val texts: List<String>, val qr: String?)
 
@@ -39,17 +42,24 @@ object LabelBuffer {
         return composeSheet(snapshot, render)
     }
 
-    // Лист 40×70 мм: 5 рядов по 2 наклейки. Пустые ячейки остаются
-    // белыми — отдельная отрисовка не нужна. Поворот текста внутри
-    // каждой ячейки уже сделан в renderFragment20x14
+    // Лист в печатной ориентации: 560×320 px.
+    // 5 колонок по 160 px вдоль подачи, 2 ряда по 112 px поперёк.
+    // Наклейка №1 выходит из принтера первой — она в самом начале ленты
     private fun composeSheet(frags: List<Fragment>, render: (Fragment) -> Bitmap): Bitmap {
-        val sheet = Bitmap.createBitmap(CELL_W * 2, CELL_H * 5, Bitmap.Config.ARGB_8888)
+        val sheet = Bitmap.createBitmap(
+            CELL_ALONG * 5, CELL_ACROSS * 2, Bitmap.Config.ARGB_8888
+        )
         val canvas = Canvas(sheet)
         canvas.drawColor(Color.WHITE)
         frags.forEachIndexed { i, f ->
-            val col = i % 2
-            val row = i / 2
-            canvas.drawBitmap(render(f), (col * CELL_W).toFloat(), (row * CELL_H).toFloat(), null)
+            val col = i % 5   // вдоль подачи
+            val row = i / 5   // поперёк
+            canvas.drawBitmap(
+                render(f),
+                (col * CELL_ALONG).toFloat(),
+                (row * CELL_ACROSS).toFloat(),
+                null
+            )
         }
         return sheet
     }
