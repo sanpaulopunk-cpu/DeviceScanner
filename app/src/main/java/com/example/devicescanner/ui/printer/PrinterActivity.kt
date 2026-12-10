@@ -295,49 +295,48 @@ class PrinterActivity : AppCompatActivity(), NiimbotPrinter.Listener {
             .show()
     }
 
+    // Диапазон «слотов» вида 2.1 — 2.10: здесь 2.10 ≠ 2.1, это номер
+    // слота десять в секции два, а не число с плавающей точкой.
+    // Шаг всегда +1 по младшей части
     private fun parseRange(fromS: String, toS: String): List<String>? {
-    try {
-        // Удаляем пробелы и заменяем запятые на точки
-        val fromStr = fromS.replace(" ", "").replace(",", ".")
-        val toStr = toS.replace(" ", "").replace(",", ".")
-
-        // Разделяем на целую и дробную части
-        val fromParts = fromStr.split(".").map { it.toIntOrNull() }
-        val toParts = toStr.split(".").map { it.toIntOrNull() }
-
-
-        if (fromParts.any { it == null } || toParts.any { it == null }) return null
-
-
-        val fromInt = fromParts[0]!!
-        val fromDec = fromParts.getOrElse(1) { 0 }
-        val toInt = toParts[0]!!
-        val toDec = toParts.getOrElse(1) { 0 }
-
-        // Определяем количество знаков после точки
-        val decPlaces = maxOf(fromParts.size - 1, toParts.size - 1)
-
+        val from = parseSlot(fromS) ?: return null
+        val to = parseSlot(toS) ?: return null
+        if (to < from) return null
+        val dotted = fromS.contains('.') || toS.contains('.') ||
+                fromS.contains(',') || toS.contains(',')
 
         val out = mutableListOf<String>()
-        var currentInt = fromInt
-        var currentDec = fromDec
-
-        while (currentInt < toInt || (currentInt == toInt && currentDec <= toDec)) {
-            out.add(String.format(java.util.Locale.US, "%.${decPlaces}f", currentInt + currentDec / 10.0.pow(decPlaces)))
-            if (out.size > 250) return null // Ограничение на 250 этикеток
-
-            // Увеличиваем дробную часть
-            currentDec++
-            if (currentDec >= 10.0.pow(decPlaces).toInt()) {
-                currentDec = 0
-                currentInt++
-            }
+        var cur = from
+        while (cur <= to) {
+            out.add(if (dotted) "${cur.major}.${cur.minor}" else "${cur.major}")
+            if (out.size > 250) return null
+            cur = Slot(cur.major, cur.minor + 1)
         }
         return out
-    } catch (e: Exception) {
-        return null
     }
-}
+
+    // Слот: старшая часть (секция) + младшая (номер слота).
+    // 2.10 = слот 10, а не «две целых одна десятая»
+    private data class Slot(val major: Int, val minor: Int) : Comparable<Slot> {
+        override fun compareTo(other: Slot): Int =
+            compareValuesBy(this, other, { it.major }, { it.minor })
+    }
+
+    private fun parseSlot(s: String): Slot? {
+        val t = s.trim().replace(",", ".")
+        if (t.isEmpty()) return null
+        val dot = t.indexOf('.')
+        return if (dot == -1) {
+            val m = t.toIntOrNull() ?: return null
+            if (m < 0) null else Slot(m, 0)
+        } else {
+            val maj = t.substring(0, dot).toIntOrNull() ?: return null
+            val dec = t.substring(dot + 1)
+            if (dec.isEmpty() || dec.length > 3) return null
+            val min = dec.toIntOrNull() ?: return null
+            if (maj < 0 || min < 0) null else Slot(maj, min)
+        }
+    }
 
     // Прямая печать по одной, СТРОГО последовательно: следующая только
     // после завершения предыдущей. Прежний баг: этикетки уходили пачкой,
