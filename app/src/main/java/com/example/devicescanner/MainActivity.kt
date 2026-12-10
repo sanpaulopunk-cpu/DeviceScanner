@@ -365,6 +365,7 @@ class MainActivity : AppCompatActivity() {
         val items = arrayOf(
             "✏ Переименовать",
             "📦 Переместить в другой ЖК/Дом",
+            "🖨 Печать на принтер (через буфер)",
             "📤 Экспорт в Excel (для загрузки в ППК)",
             "📤 Экспорт для передачи (JSON)",
             "🗑 Удалить ППК/КС"
@@ -375,14 +376,12 @@ class MainActivity : AppCompatActivity() {
                 when (which) {
                     0 -> renameTable(folder, table)
                     1 -> moveTable(folder, table)
-                    2 -> exportToExcel(table)
-                    3 -> exportTableJson(folder, table)
-                    4 -> deleteTable(folder, table)
+                    2 -> printTableToBuffer(table)
+                    3 -> exportToExcel(table)
+                    4 -> exportTableJson(folder, table)
+                    5 -> deleteTable(folder, table)
                 }
             }
-            .setNegativeButton("Отмена", null)
-            .show()
-    }
 
     private fun renameFolder(folder: File) {
         askName(
@@ -939,14 +938,7 @@ class MainActivity : AppCompatActivity() {
         previewView.visibility = View.GONE
         logoView.visibility = View.GONE
         overlayBackground.visibility = View.GONE
-        scanFrame.post {
-                (overlayBackground as ScanOverlayView).setHole(
-                    scanFrame.x,
-                    scanFrame.y,
-                    scanFrame.x + scanFrame.width,
-                    scanFrame.y + scanFrame.height
-                )
-            }
+        
         scanFrame.visibility = View.GONE
         manualInputButton.visibility = View.GONE
         resultText.visibility = View.GONE
@@ -1778,26 +1770,123 @@ class MainActivity : AppCompatActivity() {
     // Кнопка «Выпустить буфер»: повесь на пункт меню или кнопку в настройках
     private fun flushBuffer() {
         val count = LabelBuffer.size
-        val sheet = LabelBuffer.flush { renderOneFragment(it) }
+        val sheet = LabelBuffer.flush(true) { renderOneFragment(it) }
         if (sheet == null) {
             Toast.makeText(this, "Буфер пуст", Toast.LENGTH_SHORT).show()
         } else {
             printSheet(sheet, "Буфер выпущен: $count фрагментов")
         }
     }
+    // Разбор CSV-файла без изменения текущего состояния (rows/groups не трогаем)
+    private fun parseTableFile(file: File): Pair<List<GroupDef>, List<DeviceRow>> {
+        val g = mutableListOf<GroupDef>()
+        val r = mutableListOf<DeviceRow>()
+        try {
+            var section = "DEVICES"
+            var headerSeen = false
+            file.readLines().forEach { line ->
+                val t = line.trim()
+                when {
+                    t.startsWith("#GROUPS") -> { section = "GROUPS"; return@forEach }
+                    t.startsWith("#DEVICES") -> { section = "DEVICES"; return@forEach }
+                    t.isEmpty() -> return@forEach
+                }
+                if (section == "GROUPS") {
+                    val p = t.split(";")
+                    if (p.size >= 2) g.add(
+                        GroupDef(
+                            no = p[0].trim().toIntOrNull() ?: (g.size + 1),
+                            name = p[1].trim(),
+                            isDynamic = p.getOrNull(2)?.trim() == "Д"
+                        )
+                    )
+                    return@forEach
+                }
+                val p = t.split(";")
+                if (p[0].trim() == "№") { headerSeen = true; return@forEach }
+                val num = p[0].trim().toIntOrNull() ?: return@forEach
+                when {
+                    headerSeen && p.size >= 5 -> r.add(
+                        DeviceRow(num, p[1].trim(), p[3].trim(),
+                            prodSerial = p[2].trim(),
+                            groupNo = p[4].trim().toIntOrNull() ?: 0)
+                    )
+                    p.size >= 6 -> r.add(
+                        DeviceRow(num, p[4].trim(), p[5].trim(),
+                            legacyGroupName = p[3].trim())
+                    )
+                    p.size >= 3 -> r.add(
+                        DeviceRow(num, p[1].trim(), p[2].trim(),
+                            label = p.getOrNull(3)?.trim() ?: "")
+                    )
+                }
+            }
+        } catch (_: Exception) {}
+        return g to r
+    }
 
-    // Сборка состава по порядку 4 строк из настроек.
-    // serial здесь — HEX, поэтому для QR_HEX достаточно привести к верхнему регистру
-    private fun composedLabel(
-        num: Int, type: String, serial: String, custom: String
+    // Печать файла ППК/КС через буфер: слоты льются фрагментами,
+    // полные листы уходят сразу, последний — с добивкой пустыми ячейками
+    private fun printTableToBuffer(table: File) {
+        if (!NiimbotPrinter.get().connected) {
+            Toast.makeText(this, "Сначала подключите принтер (кнопка «🖨 Принтер»)", Toast.LENGTH_LONG).show()
+            return
+        }
+        val (fileGroups, fileRows) = parseTableFile(table)
+        val occupied = fileRows.filter { it.serial.isNotBlank() }.sortedBy { it.num }
+        if (occupied.isEmpty()) {
+            Toast.makeText(this, "В файле нет заполненных слотов", Toast.LENGTH_LONG).show()
+            return
+        }
+
+        fun go() {
+            val ppk = table.nameWithoutExtension
+            val groupOf: (Int) -> String? = { slot ->
+                fileRows.firstOrNull { it.num == slot }?.let { r ->
+                    if (r.groupNo > 0)
+                        fileGroups.firstOrNull { it.no == r.groupNo }?.name
+                    else r.legacyGroupName
+                }?.takeIf { it.isNotBlank() }
+            }
+            var printed = 0
+            occupied.forEach { r ->
+                val (texts, qr) = composedLabelFor(r.num, r.type, r.serial, "", ppk, groupOf)
+                val sheet = LabelBuffer.add(LabelBuffer.Fragment(texts, qr)) { renderOneFragment(it) }
+                if (sheet != null) {
+                    printed += LabelBuffer.CAPACITY
+                    printSheet(sheet, "Лист напечатан: $printed слотов")
+                }
+            }
+            val rest = occupied.size - printed
+            LabelBuffer.flush(true) { renderOneFragment(it) }?.let { sheet ->
+                printSheet(sheet, "Последний лист: $rest слотов + пустые ячейки")
+            }
+        }
+
+        if (LabelBuffer.size > 0) {
+            AlertDialog.Builder(this)
+                .setTitle("Буфер не пуст")
+                .setMessage("В буфере ${LabelBuffer.size} фрагментов. Очистить перед печатью файла?")
+                .setPositiveButton("Очистить и печатать") { _, _ -> LabelBuffer.clear(); go() }
+                .setNegativeButton("Печатать поверх") { _, _ -> go() }
+                .setNeutralButton("Отмена", null)
+                .show()
+        } else go()
+    }
+
+     // Обобщённая сборка состава: работает и с открытой таблицей, и с файлом.
+    // ppkName — название ППК/КС для части LabelPart.PPK, groupOf — поиск группы по слоту
+    private fun composedLabelFor(
+        num: Int, type: String, serial: String, custom: String,
+        ppkName: String?, groupOf: (Int) -> String?
     ): Pair<List<String>, String?> {
         val textParts = mutableListOf<String>()
         var qr: String? = null
         for (p in LabelSettings.parts(this)) when (p) {
             LabelPart.SLOT -> textParts.add(num.toString())
             LabelPart.TYPE -> if (type.isNotBlank()) textParts.add(type)
-            LabelPart.GROUP -> findGroup(num)?.let { textParts.add(it) }
-            LabelPart.PPK -> currentTable?.let { textParts.add(it.nameWithoutExtension) }
+            LabelPart.GROUP -> groupOf(num)?.let { if (it.isNotBlank()) textParts.add(it) }
+            LabelPart.PPK -> ppkName?.let { textParts.add(it) }
             LabelPart.QR_SERIAL -> if (qr == null) qr = serial
             LabelPart.QR_HEX -> if (qr == null) qr = serial.uppercase()
             LabelPart.SERIAL -> textParts.add(serial)
@@ -1806,6 +1895,13 @@ class MainActivity : AppCompatActivity() {
         }
         return textParts to qr
     }
+
+    private fun composedLabel(
+        num: Int, type: String, serial: String, custom: String
+    ): Pair<List<String>, String?> =
+        composedLabelFor(num, type, serial, custom, currentTable?.nameWithoutExtension) {
+            findGroup(it)
+        }
 
     // Группа УСО: сначала из текущей таблицы-раскладки,
     // потом из файла раскладки рядом (старые таблицы)
