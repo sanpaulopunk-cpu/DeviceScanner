@@ -959,17 +959,14 @@ class MainActivity : AppCompatActivity() {
         currentFolder = null
 
         val folders = allFolders()
-        if (folders.isEmpty()) {
-            listContent.removeAllViews()
-            // Первый запуск: без ЖК/Дома дальше нельзя
-            AlertDialog.Builder(this)
-                .setTitle("ЖК/Дом")
-                .setMessage("ЖК/Домов пока нет. Создайте новый ЖК/Дом.")
-                .setCancelable(false)
-                .setPositiveButton("Создать") { _, _ -> createFolder() }
-                .show()
-            return
-        }
+if (folders.isEmpty()) {
+    // Первый запуск: без навязывания — просто список с кнопкой создания
+    listContent.removeAllViews()
+    listContent.addView(sectionHeader("ЖК/Дом (0 из $MAX_FOLDERS)"))
+    listContent.addView(listItemButton("＋ Создать ЖК/Дом") { createFolder() })
+    listScroll.visibility = View.VISIBLE
+    return
+}
 
         listContent.removeAllViews()
         listContent.addView(sectionHeader("ЖК/Дом (${folders.size} из $MAX_FOLDERS)"))
@@ -998,16 +995,15 @@ class MainActivity : AppCompatActivity() {
 
         val tables = tablesIn(folder)
         if (tables.isEmpty()) {
-            if (firstLaunch) {
-                AlertDialog.Builder(this)
-                    .setTitle("ЖК/Дом «${folder.name}»")
-                    .setMessage("Создайте первую ППК/КС в этом ЖК/Доме.")
-                    .setCancelable(false)
-                    .setPositiveButton("Создать") { _, _ ->
-                        createTable(folder, firstLaunch = true) { showTableList(folder) }
-                    }
-                    .show()
-            } else {
+    AlertDialog.Builder(this)
+        .setTitle("ЖК/Дом «${folder.name}»")
+        .setMessage("Создайте первую ППК/КС в этом ЖК/Доме.")
+        .setPositiveButton("Создать") { _, _ ->
+            createTable(folder, firstLaunch = true) { showTableList(folder) }
+        }
+        .setNegativeButton("Позже") { _, _ -> showTableList(folder) }
+        .show()
+} else {
                 AlertDialog.Builder(this)
                     .setTitle("ЖК/Дом «${folder.name}»")
                     .setMessage("В ЖК/Доме нет ППК/КС. Создать новую ППК/КС?")
