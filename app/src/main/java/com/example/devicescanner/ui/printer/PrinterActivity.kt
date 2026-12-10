@@ -294,6 +294,10 @@ box.addView(sizeGroup)
     private fun parseRange(fromS: String, toS: String): List<String>? {
         val from = fromS.replace(",", ".").toDoubleOrNull() ?: return null
         val to = toS.replace(",", ".").toDoubleOrNull() ?: return null
+        if (from < 0 || to < 0) return null // отрицательные числа недопустимы
+        if (to - from > 250) return null // максимум 250 этикеток
+        val from = fromS.replace(",", ".").toDoubleOrNull() ?: return null
+        val to = toS.replace(",", ".").toDoubleOrNull() ?: return null
         if (to < from) return null
         val dec = fromS.substringAfter(".", "").length.coerceIn(0, 3)
         val step = when (dec) { 0 -> 1.0; 1 -> 0.1; 2 -> 0.01; else -> 0.001 }
@@ -378,21 +382,18 @@ box.addView(sizeGroup)
     }
 
     private fun printBitmapDirect(bmp: Bitmap, okMsg: String, onDone: (() -> Unit)? = null) {
-        NiimbotPrinter.get().printBitmap(bmp, 1, LabelSettings.density(this)) { err ->
-            mainHandler.post {
-                Toast.makeText(
-                    this,
-                    if (err != null) "Печать: $err" else okMsg,
-                    Toast.LENGTH_SHORT
-                ).show()
-                // цепочка продолжается только при успехе; при ошибке
-                // остаток фрагментов остаётся в буфере — дозапечатать
-                // можно кнопкой «Печать сейчас» в настройках
-                if (err == null) onDone?.invoke()
+    NiimbotPrinter.get().printBitmap(bmp, 1, LabelSettings.density(this)) { err ->
+        mainHandler.post {
+            if (err != null) {
+                Toast.makeText(this, "Ошибка печати: $err", Toast.LENGTH_LONG).show()
+                LabelBuffer.clear() // сброс буфера при ошибке
+            } else {
+                Toast.makeText(this, okMsg, Toast.LENGTH_SHORT).show()
+                onDone?.invoke()
             }
         }
     }
-
+}
     // ---------- печать из файла ППК/КС ----------
 
     private fun allTables(): List<Triple<File, File, Int>> {
