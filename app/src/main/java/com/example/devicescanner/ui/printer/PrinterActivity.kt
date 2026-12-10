@@ -175,6 +175,22 @@ class PrinterActivity : AppCompatActivity(), NiimbotPrinter.Listener {
         box.addView(TextView(this).apply { text = "Размер этикетки / носителя" })
         val sizeOptions = LabelSize.values().map { it.shortName } + "40×70 буфер (10 шт 20×14)"
         val sizeGroup = RadioGroup(this)
+        // В localDialog(), после блока с sizeGroup:
+box.addView(TextView(this).apply {
+    text = "Размер этикетки"
+    setPadding(0, px(10), 0, 0)
+})
+val sizeGroup = RadioGroup(this)
+val sizes = listOf("20×14 мм", "70×40 мм", "40×70 буфер (10 шт 20×14)")
+sizes.forEachIndexed { i, name ->
+    sizeGroup.addView(RadioButton(this).apply {
+        text = name
+        id = i + 1
+        isChecked = i == 0 // по умолчанию 20×14
+    })
+}
+box.addView(sizeGroup)
+
         val currentIdx = if (LabelSettings.isBufferMode(this)) sizeOptions.lastIndex
         else LabelSize.values().indexOfFirst { it == LabelSettings.size(this) }.coerceAtLeast(0)
         sizeOptions.forEachIndexed { i, name ->
