@@ -363,7 +363,7 @@ class PrinterActivity : AppCompatActivity(), NiimbotPrinter.Listener {
             if (queue.isEmpty()) {
                 val rest = frags.size - fed
                 LabelBuffer.flush(true) {
-                    LabelRenderer.renderFragment20x14(it.texts, it.qr, LabelSettings.separator(this@PrinterActivity))
+                    LabelRenderer.renderFragment20x14(it.texts, it.qr)
                 }?.let { sheet ->
                     printBitmapDirect(sheet, "Последний лист: $rest этикеток + пустые ячейки")
                 } ?: run {
@@ -374,7 +374,7 @@ class PrinterActivity : AppCompatActivity(), NiimbotPrinter.Listener {
             val f = queue.removeFirst()
             fed++
             val sheet = LabelBuffer.add(f) {
-                LabelRenderer.renderFragment20x14(it.texts, it.qr, LabelSettings.separator(this@PrinterActivity))
+                LabelRenderer.renderFragment20x14(it.texts, it.qr)
             }
             if (sheet == null) {
                 step()
@@ -536,10 +536,7 @@ class PrinterActivity : AppCompatActivity(), NiimbotPrinter.Listener {
                 return
             }
             printBitmapDirect(
-                LabelRenderer.render(
-                    LabelSettings.size(this), f.texts, f.qr,
-                    LabelSettings.separator(this)
-                ),
+                LabelRenderer.render(LabelSettings.size(this), f.texts, f.qr),
                 "Наклейка напечатана"
             )
             return
@@ -554,10 +551,7 @@ class PrinterActivity : AppCompatActivity(), NiimbotPrinter.Listener {
                 val f = fragOf(it.next())
                 if (f.qr == null && f.texts.isEmpty()) { next(); return }
                 printBitmapDirect(
-                    LabelRenderer.render(
-                        LabelSettings.size(this), f.texts, f.qr,
-                        LabelSettings.separator(this)
-                    ),
+                    LabelRenderer.render(LabelSettings.size(this), f.texts, f.qr),
                     "Наклейка напечатана"
                 ) { next() }
             }
