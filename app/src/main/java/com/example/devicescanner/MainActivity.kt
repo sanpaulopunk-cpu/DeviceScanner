@@ -59,6 +59,7 @@ import com.example.devicescanner.data.DeviceTypes
 import com.example.devicescanner.BuildConfig
 import com.example.yourapp.ui.generator.GenerationParamsActivity
 import com.example.devicescanner.ui.ScanOverlayView
+import com.example.devicescanner.ui.printer.PrintSettingsDialog
 
 class MainActivity : AppCompatActivity() {
 
@@ -955,20 +956,24 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showFolderList() {
-        hideMainForList()
-        currentFolder = null
+    hideMainForList()
+    currentFolder = null
 
-        val folders = allFolders()
-if (folders.isEmpty()) {
-    // Первый запуск: без навязывания — просто список с кнопкой создания
+    val folders = allFolders()
     listContent.removeAllViews()
-    listContent.addView(sectionHeader("ЖК/Дом (0 из $MAX_FOLDERS)"))
-    listContent.addView(listItemButton("＋ Создать ЖК/Дом") { createFolder() })
-    listScroll.visibility = View.VISIBLE
-    return
-}
 
-        listContent.removeAllViews()
+    // Принтер и настройки печати доступны всегда, даже без ЖК/Дом
+    listContent.addView(listItemButton("🖨 Принтер") {
+        startActivity(Intent(this, PrinterActivity::class.java))
+    })
+    listContent.addView(listItemButton("⚙ Настройки печати") {
+        PrintSettingsDialog.show(this)
+    })
+
+    if (folders.isEmpty()) {
+        listContent.addView(sectionHeader("ЖК/Дом (0 из $MAX_FOLDERS)"))
+        listContent.addView(listItemButton("＋ Создать ЖК/Дом") { createFolder() })
+    } else {
         listContent.addView(sectionHeader("ЖК/Дом (${folders.size} из $MAX_FOLDERS)"))
         folders.forEach { f ->
             listContent.addView(
@@ -980,20 +985,29 @@ if (folders.isEmpty()) {
             )
         }
         listContent.addView(listItemButton("＋ Создать ЖК/Дом") { createFolder() })
-        listScroll.visibility = View.VISIBLE
     }
+    listScroll.visibility = View.VISIBLE
+}
 
     private fun showTableList(folder: File, firstLaunch: Boolean = false) {
         hideMainForList()
         currentFolder = folder
 
         // Кнопка «Назад» добавляется всегда, ДО любых проверок на пустоту
-        listContent.removeAllViews()
-        listContent.addView(
-            listItemButton("← Назад к списку ЖК/Дом") { showFolderList() }
-        )
+       listContent.removeAllViews()
+listContent.addView(
+    listItemButton("← Назад к списку ЖК/Дом") { showFolderList() }
+)
 
-        val tables = tablesIn(folder)
+// Принтер и настройки печати — доступны до создания ППК/КС
+listContent.addView(listItemButton("🖨 Принтер") {
+    startActivity(Intent(this, PrinterActivity::class.java))
+})
+listContent.addView(listItemButton("⚙ Настройки печати") {
+    PrintSettingsDialog.show(this)
+})
+
+val tables = tablesIn(folder)
         if (tables.isEmpty()) {
     AlertDialog.Builder(this)
         .setTitle("ЖК/Дом «${folder.name}»")
@@ -1016,10 +1030,7 @@ if (folders.isEmpty()) {
             listScroll.visibility = View.VISIBLE
             return
         }
-        listContent.addView(listItemButton("🖨 Принтер") {
-            startActivity(Intent(this, PrinterActivity::class.java))
-        })
-
+        
         listContent.addView(
             sectionHeader("ЖК/Дом «${folder.name}»: ППК/КС ${tables.size} из $MAX_TABLES")
         )
