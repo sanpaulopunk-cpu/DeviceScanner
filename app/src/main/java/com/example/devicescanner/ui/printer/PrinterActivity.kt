@@ -158,9 +158,11 @@ class PrinterActivity : AppCompatActivity(), NiimbotPrinter.Listener {
 
     override fun onConnected(name: String) = runOnUiThread { showConnected() }
     override fun onDisconnected(reason: String) = runOnUiThread {
-        status.text = "Принтер отключён ($reason)"
-        startScan()
-    }
+    status.text = "Принтер отключён ($reason)"
+    Toast.makeText(this, "Печать прервана: принтер отключён", Toast.LENGTH_LONG).show()
+    LabelBuffer.clear()
+    startScan()
+}
     override fun onLog(line: String) {}
 
     // ---------- локальный режим ----------
