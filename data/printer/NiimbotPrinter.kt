@@ -123,7 +123,7 @@ class NiimbotPrinter private constructor() {
                 handler.post { listener?.onDisconnected("это не принтер Niimbot") }
                 return
             }
-           writeChar = ch
+            writeChar = ch
             g.setCharacteristicNotification(ch, true)
             for (d in ch.descriptors) {
                 d.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
@@ -133,10 +133,22 @@ class NiimbotPrinter private constructor() {
             handler.post { listener?.onConnected(deviceName) }
         }
 
+        // Новый колбэк (Android 13+)
         override fun onCharacteristicChanged(
             g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray
         ) {
             feedRx(value)
+        }
+
+        // Старый колбэк (Android 12 и ниже): система вызывает именно его,
+        // без него данные от принтера не доходили бы до feedRx
+        @Deprecated("Совместимость с Android < 13")
+        override fun onCharacteristicChanged(
+            g: BluetoothGatt, c: BluetoothGattCharacteristic
+        ) {
+            @Suppress("DEPRECATION")
+            val v = c.value
+            if (v != null) feedRx(v)
         }
 
         override fun onCharacteristicWrite(
