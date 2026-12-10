@@ -1673,12 +1673,8 @@ class MainActivity : AppCompatActivity() {
                     }
                     rows.any { it.serial == hex } -> {
                         val existingRow = rows.first { it.serial == hex }
-                        Toast.makeText(
-                            this,
-                            "Устройство уже в таблице (строка ${existingRow.num})",
-                            Toast.LENGTH_LONG
-                        ).show()
                         dialog.dismiss()
+                        askRebindSlot(existingRow, type, prodSn, hex)
                     }
                     else -> {
                         val existingDevice = rows.find { it.num == num }
