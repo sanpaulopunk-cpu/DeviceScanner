@@ -23,6 +23,9 @@ android {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
+        debug {
+            versionNameSuffix "-b${System.getenv("GITHUB_RUN_NUMBER") ?: "local"}"
+        }
     }
 
     compileOptions {
