@@ -1877,34 +1877,75 @@ class MainActivity : AppCompatActivity() {
         } else go()
     }
 
-    // Обобщённая сборка состава: работает и с открытой таблицей, и с файлом.
-    // ppkName — название ППК/КС для части LabelPart.PPK, groupOf — поиск группы по слоту
-    private fun composedLabelFor(
-        num: Int, type: String, serial: String, custom: String,
-        ppkName: String?, groupOf: (Int) -> String?
-    ): Pair<List<String>, String?> {
-        val textParts = mutableListOf<String>()
-        var qr: String? = null
-        for (p in LabelSettings.parts(this)) when (p) {
-            LabelPart.SLOT -> textParts.add(num.toString())
-            LabelPart.TYPE -> if (type.isNotBlank()) textParts.add(type)
-            LabelPart.GROUP -> groupOf(num)?.let { if (it.isNotBlank()) textParts.add(it) }
-            LabelPart.PPK -> ppkName?.let { textParts.add(it) }
-            LabelPart.QR_SERIAL -> if (qr == null) qr = serial
-            LabelPart.QR_HEX -> if (qr == null) qr = serial.uppercase()
-            LabelPart.SERIAL -> textParts.add(serial)
-            LabelPart.CUSTOM -> if (custom.isNotBlank()) textParts.add(custom)
-            null -> {}
+    // Печать файла ППК/КС через буфер: фрагменты льются по одному,
+    // листы печатаются строго последовательно, последний — с добивкой
+    private fun printTableToBuffer(table: File) {
+        if (!NiimbotPrinter.get().connected) {
+            Toast.makeText(this, "Сначала подключите принтер (кнопка «🖨 Принтер»)", Toast.LENGTH_LONG).show()
+            return
         }
-        return textParts to qr
+        val (fileGroups, fileRows) = parseTableFile(table)
+        val occupied = fileRows.filter { it.serial.isNotBlank() }.sortedBy { it.num }
+        if (occupied.isEmpty()) {
+            Toast.makeText(this, "В файле нет заполненных слотов", Toast.LENGTH_LONG).show()
+            return
+        }
+
+        fun go() {
+            val ppk = table.nameWithoutExtension
+            val groupOf: (Int) -> String? = { slot ->
+                fileRows.firstOrNull { it.num == slot }?.let { r ->
+                    if (r.groupNo > 0)
+                        fileGroups.firstOrNull { it.no == r.groupNo }?.name
+                    else r.legacyGroupName
+                }?.takeIf { it.isNotBlank() }
+            }
+            val sheets = mutableListOf<Bitmap>()
+            var fed = 0
+            occupied.forEach { r ->
+                val (texts, qr) = composedLabelFor(r.num, r.type, r.serial, "", ppk, groupOf)
+                LabelBuffer.add(LabelBuffer.Fragment(texts, qr)) { renderOneFragment(it) }
+                    ?.let { s -> fed += LabelBuffer.CAPACITY; sheets.add(s) }
+            }
+            LabelBuffer.flush(true) { renderOneFragment(it) }?.let { sheets.add(it) }
+            val rest = occupied.size - fed
+            printSheetsInOrder(sheets) {
+                Toast.makeText(this, "Готово: $occupied.size слотов", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        if (LabelBuffer.size > 0) {
+            AlertDialog.Builder(this)
+                .setTitle("Буфер не пуст")
+                .setMessage("В буфере ${LabelBuffer.size} фрагментов. Очистить перед печатью файла?")
+                .setPositiveButton("Очистить и печатать") { _, _ -> LabelBuffer.clear(); go() }
+                .setNegativeButton("Печатать поверх") { _, _ -> go() }
+                .setNeutralButton("Отмена", null)
+                .show()
+        } else go()
     }
 
-    private fun composedLabel(
-        num: Int, type: String, serial: String, custom: String
-    ): Pair<List<String>, String?> =
-        composedLabelFor(num, type, serial, custom, currentTable?.nameWithoutExtension) { slot ->
-            findGroup(slot)
+    // Печать списка листов строго по одному: следующий — после завершения
+    // предыдущего. При ошибке цепочка останавливается
+    private fun printSheetsInOrder(sheets: List<Bitmap>, onDone: (ok: Boolean) -> Unit) {
+        if (sheets.isEmpty()) { onDone(true); return }
+        val it = sheets.iterator()
+        var idx = 0
+        fun next() {
+            if (!it.hasNext()) { onDone(true); return }
+            idx++
+            val bmp = it.next()
+            NiimbotPrinter.get().printBitmap(bmp, 1, LabelSettings.density(this)) { err ->
+                runOnUiThread {
+                    if (err != null) {
+                        Toast.makeText(this, "Печать листа $idx: $err", Toast.LENGTH_LONG).show()
+                        onDone(false)
+                    } else next()
+                }
+            }
         }
+        next()
+    }
 
     // Группа УСО: сначала из текущей таблицы-раскладки,
     // потом из файла раскладки рядом (старые таблицы)
