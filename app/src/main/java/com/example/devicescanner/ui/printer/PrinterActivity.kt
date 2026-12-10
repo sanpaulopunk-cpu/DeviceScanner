@@ -120,7 +120,9 @@ class PrinterActivity : AppCompatActivity(), NiimbotPrinter.Listener {
             val name = dev.name ?: return
             if (!seen.add(dev.address)) return
             content.addView(button(name) {
-                adapter?.bluetoothLeScanner?.stopScan(this)
+                try {
+                    adapter?.bluetoothLeScanner?.stopScan(this)
+                } catch (_: Exception) {}
                 status.text = "Подключение к «$name»…"
                 NiimbotPrinter.get().connect(this@PrinterActivity, dev)
             })
@@ -136,11 +138,24 @@ class PrinterActivity : AppCompatActivity(), NiimbotPrinter.Listener {
             Toast.makeText(this, "Bluetooth выключен", Toast.LENGTH_LONG).show()
             return
         }
-        scanner.startScan(scanCb)
+        try {
+            scanner.startScan(scanCb)
+        } catch (_: Exception) {
+            Toast.makeText(this, "Не удалось запустить сканирование", Toast.LENGTH_LONG).show()
+            return
+        }
         content.addView(button("⟳ Обновить поиск") {
-            scanner.stopScan(scanCb)
+            try { scanner.stopScan(scanCb) } catch (_: Exception) {}
             startScan()
         })
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        try {
+            adapter?.bluetoothLeScanner?.stopScan(scanCb)
+        } catch (_: Exception) {}
+        NiimbotPrinter.get().listener = null
     }
 
     private fun showConnected() {
@@ -215,10 +230,11 @@ class PrinterActivity : AppCompatActivity(), NiimbotPrinter.Listener {
 
         // Пользовательский текст — используется как часть CUSTOM
         // при печати из файла (в автоматическом режиме он задаётся при скане)
-        box.addView(EditText(this).apply {
+        val etCustom = EditText(this).apply {
             hint = "Подпись (свой текст на наклейке, необязательно)"
             inputType = android.text.InputType.TYPE_CLASS_TEXT
-        })
+        }
+        box.addView(etCustom)
 
         rbRange.setOnClickListener {
             etFrom.visibility = View.VISIBLE; etTo.visibility = View.VISIBLE
@@ -243,14 +259,16 @@ class PrinterActivity : AppCompatActivity(), NiimbotPrinter.Listener {
                     if (idx in LabelSize.values().indices)
                         LabelSettings.setSize(this, LabelSize.values()[idx])
                 }
-                val custom = box.getChildAt(box.childCount - 1).let {
-                    if (it is EditText) it.text.toString().trim() else ""
-                }
+                val custom = etCustom.text.toString().trim()
                 when {
                     rbFile.isChecked -> pickFile(useBuffer, custom)
                     rbList.isChecked -> {
                         val texts = etList.text.toString().lines()
                             .map { it.trim() }.filter { it.isNotEmpty() }
+                        if (texts.isEmpty()) {
+                            Toast.makeText(this, "Список пуст", Toast.LENGTH_LONG).show()
+                            return@setPositiveButton
+                        }
                         if (texts.any { it.length > 16 }) {
                             Toast.makeText(this, "Надписи длиннее 16 символов", Toast.LENGTH_LONG).show()
                             return@setPositiveButton
@@ -476,7 +494,7 @@ class PrinterActivity : AppCompatActivity(), NiimbotPrinter.Listener {
             return
         }
         fun go() = feedSlots(ppkName, slots, useBuffer, custom)
-        if (LabelBuffer.size > 0) {
+        if (useBuffer && LabelBuffer.size > 0) {
             AlertDialog.Builder(this)
                 .setTitle("Буфер не пуст")
                 .setMessage("В буфере ${LabelBuffer.size} фрагментов. Очистить перед печатью файла?")
@@ -526,6 +544,24 @@ class PrinterActivity : AppCompatActivity(), NiimbotPrinter.Listener {
             )
             return
         }
-        feedBuffer(slots.map(fragOf))
+        if (useBuffer) {
+            feedBuffer(slots.map(fragOf))
+        } else {
+            // Прямая печать нескольких слотов: по одному, строго последовательно
+            val it = slots.iterator()
+            fun next() {
+                if (!it.hasNext()) return
+                val f = fragOf(it.next())
+                if (f.qr == null && f.texts.isEmpty()) { next(); return }
+                printBitmapDirect(
+                    LabelRenderer.render(
+                        LabelSettings.size(this), f.texts, f.qr,
+                        LabelSettings.separator(this)
+                    ),
+                    "Наклейка напечатана"
+                ) { next() }
+            }
+            next()
+        }
     }
 }
