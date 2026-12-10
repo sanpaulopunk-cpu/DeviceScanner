@@ -14,21 +14,21 @@ object LabelRenderer {
 
     private const val DPM = 8f // 203 dpi ≈ 8 точек на мм
 
-    // Единый размер шрифта фрагментов буфера — у наклеек на листе
-    // больше не будет разной высоты цифр
+    // Единый стартовый кегль фрагментов буфера — все наклейки на листе
+    // с одинаковыми цифрами
     private const val FRAGMENT_FONT_MM = 4f
-    private const val FRAGMENT_MIN_FONT_MM = 2f
 
-    // Разделитель между частями состава: «слот · тип · hex»
-    const val FRAGMENT_SEPARATOR = " · "
+    // Разделитель между частями состава: «1.1.7» = служебный номер,
+    // точка, слот. Точка вшивается в строку и печатается всегда
+    const val FRAGMENT_SEPARATOR = "."
 
     // Обычная этикетка: видимая высота цифр ~6 мм, без поворота
     fun render(size: LabelSize, textLines: List<String>, qrText: String?): Bitmap =
         renderUpright(size.widthPx, size.heightPx, textLines, qrText)
 
-    // Мини-фрагмент 20×14 для буфера: строки склеены разделителем,
-    // текст повёрнут на 90°. Содержимое рендерится в читаемой
-    // ориентации (14×20 мм), затем поворачивается в ячейку 20×14.
+    // Мини-фрагмент 20×14 для буфера: все части склеены в ОДНУ строку,
+    // текст повёрнут на 90°. Содержимое рисуется в читаемой ориентации
+    // (14×20 мм), затем поворачивается в ячейку 20×14.
     // Если текст на листе читается «не в ту сторону» — поменяй 90f на -90f
     fun renderFragment20x14(textLines: List<String>, qrText: String?): Bitmap {
         val text = textLines.filter { it.isNotBlank() }.joinToString(FRAGMENT_SEPARATOR)
@@ -80,8 +80,8 @@ object LabelRenderer {
     }
 
     // Содержимое фрагмента в читаемой ориентации: QR сверху по центру,
-    // текст под ним. Строка сначала поджимается шрифтом, если не влезает
-    // в ширину; ниже минимума — переносится на несколько строк
+    // текст под ним. ПЕРЕНОСА НЕТ: шрифт поджимается до тех пор, пока
+    // строка не влезет в ширину целиком, и рисуется одной строкой
     private fun renderFragmentContent(
         w: Int, h: Int, text: String, qrText: String?
     ): Bitmap {
@@ -105,47 +105,23 @@ object LabelRenderer {
             }
             val maxW = w - 8f
             var ts = FRAGMENT_FONT_MM * DPM / 0.7f
-            val minTs = FRAGMENT_MIN_FONT_MM * DPM / 0.7f
-            while (ts > minTs && paint.measureText(text) > maxW) ts *= 0.92f
+
+            // Обычный шаг поджатия
+            while (ts > 4f && paint.measureText(text) > maxW) ts *= 0.92f
+
+            // Последний пропорциональный дожим: строка гарантированно
+            // влезает целиком, каким бы длинной она ни была
             paint.textSize = ts
+            val measured = paint.measureText(text)
+            if (measured > maxW) ts = ts * maxW / measured
 
-            var lines = if (paint.measureText(text) <= maxW) listOf(text)
-            else wrap(text, paint, maxW.toInt())
-
-            // Если и в переносе не влезает по высоте — поджимаем дальше
-            var lineH = paint.fontMetrics.descent - paint.fontMetrics.ascent
-            var tries = 0
-            while (lineH * lines.size > textH && tries < 8) {
-                ts *= 0.9f
-                paint.textSize = ts
-                lineH = paint.fontMetrics.descent - paint.fontMetrics.ascent
-                lines = wrap(text, paint, maxW.toInt())
-                tries++
-            }
-
-            var y = textTop + (textH - lineH * lines.size) / 2f - paint.fontMetrics.ascent
-            for (l in lines) {
-                canvas.drawText(l, w / 2f, y, paint)
-                y += lineH
-            }
+            paint.textSize = ts
+            val fm = paint.fontMetrics
+            val lineH = fm.descent - fm.ascent
+            val y = textTop + (textH - lineH) / 2f - fm.ascent
+            canvas.drawText(text, w / 2f, y, paint)
         }
         return bmp
-    }
-
-    private fun wrap(text: String, paint: Paint, maxW: Int): List<String> {
-        if (paint.measureText(text) <= maxW) return listOf(text)
-        val out = mutableListOf<String>()
-        var cur = ""
-        for (ch in text) {
-            if (paint.measureText(cur + ch) > maxW) {
-                out.add(cur)
-                cur = ch.toString()
-            } else {
-                cur += ch
-            }
-        }
-        if (cur.isNotEmpty()) out.add(cur)
-        return out
     }
 
     fun qrBitmap(text: String, sidePx: Int): Bitmap {
