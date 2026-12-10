@@ -2,14 +2,17 @@ package com.example.devicescanner.ui
 
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
+import android.util.AttributeSet
 import android.view.View
 
 // Затемнение по краям с прозрачным «окном» под прицел.
 // Если окно не задано — закрашивает весь экран (старое поведение).
-class ScanOverlayView(context: Context) : View(context) {
+class ScanOverlayView @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null
+) : View(context, attrs) {
 
     private val paint = Paint().apply {
         color = 0xAA000000.toInt() // тот же полупрозрачный чёрный, что был
@@ -17,7 +20,7 @@ class ScanOverlayView(context: Context) : View(context) {
     }
 
     // Прямоугольник «дырки» в координатах этого View
-    var hole: RectF? = null
+    private var hole: RectF? = null
 
     fun setHole(left: Float, top: Float, right: Float, bottom: Float) {
         hole = RectF(left, top, right, bottom)
@@ -37,3 +40,4 @@ class ScanOverlayView(context: Context) : View(context) {
         canvas.drawRect(h.right, h.top, width.toFloat(), h.bottom, paint)
     }
 }
+
