@@ -1189,7 +1189,7 @@ class MainActivity : AppCompatActivity() {
 
     // ---------- жизненный цикл ----------
 
-    override fun onCreate(savedInstanceState: Bundle?) {
+        override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
@@ -1242,34 +1242,12 @@ class MainActivity : AppCompatActivity() {
         }
 
         buildListContainer()
-        // Кнопка просмотра содержимого выбранной ППК/КС — видна и на главном
-        // экране, и во время сканирования (поверх превью камеры)
-        val root = findViewById<ViewGroup>(android.R.id.content)
-        viewTableButton = Button(this).apply {
-            text = ""
-            isAllCaps = false
-            textSize = 12f
-            setTextColor(Color.WHITE)
-            visibility = View.GONE
-            background = GradientDrawable().apply {
-                setColor(Color.argb(140, 25, 25, 25))
-                cornerRadius = px(10).toFloat()
-            }
-            setPadding(px(12), px(8), px(12), px(8))
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                gravity = android.view.Gravity.TOP or android.view.Gravity.END
-                setMargins(0, px(36), px(8), 0) // чуть ниже плашки версии
-            }
-            setOnClickListener { showTable() }
-        }
-        root.addView(viewTableButton)
+
         showFolderList()
         openJkFromIntent()
         showVersionLabel()
     }
+
 
     // Плашка с версией сборки в правом верхнем углу главного экрана
     private fun showVersionLabel() {
