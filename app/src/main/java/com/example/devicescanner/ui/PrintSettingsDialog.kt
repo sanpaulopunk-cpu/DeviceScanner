@@ -3,24 +3,25 @@ package com.example.devicescanner.ui.printer
 import android.app.AlertDialog
 import android.content.Context
 import android.graphics.Color
-import android.view.Gravity
+import android.os.Handler
+import android.os.Looper
 import android.view.View
+import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.Spinner
-import android.widget.ArrayAdapter
 import android.widget.TextView
 import android.widget.Toast
+import com.example.devicescanner.data.printer.LabelBuffer
 import com.example.devicescanner.data.printer.LabelPart
+import com.example.devicescanner.data.printer.LabelRenderer
 import com.example.devicescanner.data.printer.LabelSettings
 import com.example.devicescanner.data.printer.LabelSize
+import com.example.devicescanner.data.printer.NiimbotPrinter
 
-// Диалог настроек печати (замена старого).
-// Все группы — RadioGroup: только один выбор, снять отмеченное нельзя.
-// Вариант «40x70 буфер» хранится отдельным значением (BUFFER_SIZE_NAME).
 object PrintSettingsDialog {
 
     fun show(ctx: Context) {
@@ -33,7 +34,7 @@ object PrintSettingsDialog {
 
         fun label(text: String) = TextView(ctx).apply {
             this.text = text
-            setTextColor(Color.GRAY)
+            setTextColor(0xB0B0B0.toInt())
             textSize = 13f
         }
 
@@ -44,10 +45,9 @@ object PrintSettingsDialog {
         sizeOptions.forEachIndexed { i, name ->
             sizeGroup.addView(RadioButton(ctx).apply {
                 this.text = name
-                id = i + 1 // стабильные id: 1..4
+                id = i + 1
             })
         }
-        // Начальная отметка: ровно одна
         val currentSize = if (LabelSettings.isBufferMode(ctx)) 3
         else LabelSize.values().indexOfFirst { it == LabelSettings.size(ctx) }.coerceAtLeast(0)
         sizeGroup.check(currentSize + 1)
@@ -97,6 +97,41 @@ object PrintSettingsDialog {
         }
         root.addView(autoGroup)
 
+        // ---------- Буфер 40×70: статус и ручная печать ----------
+        root.addView(label("Буфер 40×70"))
+        val bufLabel = TextView(ctx).apply {
+            text = "Фрагментов: ${LabelBuffer.size} из ${LabelBuffer.CAPACITY}"
+            textSize = 14f
+            setTextColor(Color.WHITE)
+        }
+        root.addView(bufLabel)
+
+        fun refreshBufUi() {
+            val n = LabelBuffer.size
+            bufLabel.text = "Фрагментов: $n из ${LabelBuffer.CAPACITY}"
+            printBufBtn.text = if (n > 0) "🖨 Печать сейчас ($n из ${LabelBuffer.CAPACITY})" else "🖨 Печать сейчас (буфер пуст)"
+            printBufBtn.isEnabled = n > 0
+            clearBufBtn.isEnabled = n > 0
+        }
+
+        val printBufBtn = Button(ctx).apply { isAllCaps = false; text = "" }
+        printBufBtn.setOnClickListener {
+            flushBufferNow(ctx)
+            refreshBufUi()
+        }
+        root.addView(printBufBtn)
+
+        val clearBufBtn = Button(ctx).apply {
+            isAllCaps = false
+            text = "🗑 Очистить буфер"
+        }
+        clearBufBtn.setOnClickListener {
+            LabelBuffer.clear()
+            Toast.makeText(ctx, "Буфер очищен", Toast.LENGTH_SHORT).show()
+            refreshBufUi()
+        }
+        root.addView(clearBufBtn)
+
         val dialog = AlertDialog.Builder(ctx)
             .setTitle("Настройки печати")
             .setView(root)
@@ -127,5 +162,33 @@ object PrintSettingsDialog {
         dialog.setButton(AlertDialog.BUTTON_POSITIVE, "Сохранить") { _, _ -> save() }
         dialog.setButton(AlertDialog.BUTTON_NEGATIVE, "Отмена") { _, _ -> dialog.dismiss() }
         dialog.show()
+        refreshBufUi()
+    }
+
+    // Ручной выпуск буфера: печатает то, что накопилось, добивая лист пустыми ячейками
+    private fun flushBufferNow(ctx: Context) {
+        if (!NiimbotPrinter.get().connected) {
+            Toast.makeText(ctx, "Принтер не подключён", Toast.LENGTH_LONG).show()
+            return
+        }
+        val count = LabelBuffer.size
+        val sheet = LabelBuffer.flush(padEmpty = true) { f ->
+            LabelRenderer.renderFragment20x14(f.texts, f.qr)
+        }
+        if (sheet == null) {
+            Toast.makeText(ctx, "Буфер пуст", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val main = Handler(Looper.getMainLooper())
+        NiimbotPrinter.get().printBitmap(sheet, 1, LabelSettings.density(ctx)) { err ->
+            main.post {
+                Toast.makeText(
+                    ctx,
+                    if (err != null) "Печать: $err"
+                    else "Буфер выпущен: $count фрагментов, резать 2×5",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
     }
 }
