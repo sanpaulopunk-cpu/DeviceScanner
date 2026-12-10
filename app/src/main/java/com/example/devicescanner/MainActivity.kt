@@ -920,25 +920,47 @@ class MainActivity : AppCompatActivity() {
     // ---------- экран списков ----------
 
     private fun buildListContainer() {
-        val root = findViewById<ViewGroup>(android.R.id.content)
-        val scroll = ScrollView(this).apply {
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
-            )
-            clipToPadding = false
-            // Отступ снизу, чтобы список не залезал под кнопки «Начать сканирование» и «ППК/КС»
-            setPadding(0, px(12), 0, px(170))
-        }
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-        scroll.addView(content)
-        root.addView(scroll)
-        scroll.visibility = View.GONE
-        listScroll = scroll
-        listContent = content
+    val root = findViewById<ViewGroup>(android.R.id.content)
+    val scroll = ScrollView(this).apply {
+        layoutParams = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        )
+        clipToPadding = false
+        setPadding(0, px(12), 0, px(170))
     }
+    val content = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+    }
+    scroll.addView(content)
+    root.addView(scroll)
+    scroll.visibility = View.GONE
+    listScroll = scroll
+    listContent = content
+
+    // Создание кнопки просмотра содержимого
+    viewTableButton = Button(this).apply {
+        text = ""
+        isAllCaps = false
+        textSize = 12f
+        setTextColor(Color.WHITE)
+        visibility = View.GONE
+        background = GradientDrawable().apply {
+            setColor(Color.argb(140, 25, 25, 25))
+            cornerRadius = px(10).toFloat()
+        }
+        setPadding(px(12), px(8), px(12), px(8))
+        layoutParams = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT
+        ).apply {
+            gravity = android.view.Gravity.TOP or android.view.Gravity.END
+            setMargins(0, px(36), px(8), 0) // чуть ниже плашки версии
+        }
+        setOnClickListener { showTable() }
+    }
+    root.addView(viewTableButton)
+}
 
     // Спрятать основной экран, когда показан список
     private fun hideMainForList() {
@@ -955,21 +977,21 @@ class MainActivity : AppCompatActivity() {
     // Обновляет кнопку просмотра: текст = название таблицы,
     // видимость = есть ли выбранная ППК/КС
     private fun updateTableButton() {
-        if (!::viewTableButton.isInitialized) return
-        val t = currentTable
-        if (t == null) {
-            viewTableButton.isVisible = false
-        } else {
-            viewTableButton.text = "📋 ${t.nameWithoutExtension}"
-            viewTableButton.isVisible = true
-        }
+    if (!::viewTableButton.isInitialized) return
+    val t = currentTable
+    if (t == null) {
+        viewTableButton.visibility = View.GONE
+    } else {
+        viewTableButton.text = "📋 ${t.nameWithoutExtension}"
+        viewTableButton.visibility = View.VISIBLE
     }
-
+}
     private fun showMainAfterChoice() {
         listScroll.visibility = View.GONE
         logoView.visibility = View.VISIBLE
         resultText.visibility = View.VISIBLE
         resultText.text = "ППК/КС выбрана. Нажмите «Начать сканирование»"
+        updateTableButton()
     }
 
     private fun showFolderList() {
