@@ -540,17 +540,24 @@ class PrinterActivity : AppCompatActivity(), NiimbotPrinter.Listener {
         val parts = LabelSettings.parts(this)
         val fragOf: (Triple<Int, String, String>) -> LabelBuffer.Fragment = { (num, type, serial) ->
             val texts = mutableListOf<String>()
-            var qr: String? = null
-            for (p in parts) when (p) {
-                LabelPart.SLOT -> texts.add(num.toString())
-                LabelPart.TYPE -> if (type.isNotBlank()) texts.add(type)
-                LabelPart.PPK -> texts.add(ppkName)
-                LabelPart.QR_SERIAL -> if (qr == null) qr = serial
-                LabelPart.QR_HEX -> if (qr == null) qr = serial.uppercase()
-                LabelPart.SERIAL -> texts.add(serial)
-                LabelPart.CUSTOM -> if (custom.isNotBlank()) texts.add(custom)
-                else -> {}
-            }
+var qr: String? = null
+
+val partsList = mutableListOf<String>() // собираем все текстовые части в один список
+
+for (p in parts) when (p) {
+    LabelPart.SLOT -> partsList.add(num.toString())
+    LabelPart.TYPE -> if (type.isNotBlank()) partsList.add(type)
+    LabelPart.PPK -> partsList.add(ppkName)
+    LabelPart.QR_SERIAL -> if (qr == null) qr = serial
+    LabelPart.QR_HEX -> if (qr == null) qr = serial.uppercase()
+    LabelPart.SERIAL -> partsList.add(serial)
+    LabelPart.CUSTOM -> if (custom.isNotBlank()) partsList.add(custom)
+    else -> {}
+}
+
+// Склеиваем все части в одну строку с точкой-разделителем
+val fullText = partsList.joinToString(separator = ".")
+texts.add(fullText)
             LabelBuffer.Fragment(texts, qr)
         }
 
