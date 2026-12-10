@@ -7,7 +7,7 @@ import android.bluetooth.BluetoothManager
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
 import android.content.pm.PackageManager
-import android.graphics.Color
+import android.graphics.Bitmap
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
@@ -166,18 +166,22 @@ class PrinterActivity : AppCompatActivity(), NiimbotPrinter.Listener {
     // ---------- локальный режим ----------
 
     private fun localDialog() {
-        val size = LabelSettings.size(this)
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(px(20), px(8), px(20), 0)
         }
 
-        box.addView(TextView(this).apply { text = "Размер этикетки" })
+        // Размер: обычные размеры + буфер 40×70
+        box.addView(TextView(this).apply { text = "Размер этикетки / носителя" })
+        val sizeOptions = LabelSize.values().map { it.shortName } + "40×70 буфер (10 шт 20×14)"
         val sizeGroup = RadioGroup(this)
-        val sizeBtns = LabelSize.values().associateWith { s ->
-            RadioButton(this).apply { text = s.shortName; isChecked = s == size }
+        val currentIdx = if (LabelSettings.isBufferMode(this)) sizeOptions.lastIndex
+        else LabelSize.values().indexOfFirst { it == LabelSettings.size(this) }.coerceAtLeast(0)
+        sizeOptions.forEachIndexed { i, name ->
+            sizeGroup.addView(RadioButton(this).apply {
+                text = name; id = i + 1; isChecked = i == currentIdx
+            })
         }
-        sizeBtns.forEach { (_, rb) -> sizeGroup.addView(rb) }
         box.addView(sizeGroup)
 
         box.addView(TextView(this).apply {
@@ -207,6 +211,13 @@ class PrinterActivity : AppCompatActivity(), NiimbotPrinter.Listener {
         etList.visibility = View.GONE
         box.addView(etList)
 
+        // Пользовательский текст — используется как часть CUSTOM
+        // при печати из файла (в автоматическом режиме он задаётся при скане)
+        box.addView(EditText(this).apply {
+            hint = "Подпись (свой текст на наклейке, необязательно)"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT
+        })
+
         rbRange.setOnClickListener {
             etFrom.visibility = View.VISIBLE; etTo.visibility = View.VISIBLE
             etList.visibility = View.GONE
@@ -224,11 +235,17 @@ class PrinterActivity : AppCompatActivity(), NiimbotPrinter.Listener {
             .setTitle("Локальная печать")
             .setView(ScrollView(this).apply { addView(box) })
             .setPositiveButton("Печатать") { _, _ ->
-                val chosen = sizeBtns.entries.firstOrNull { it.value.isChecked }?.key
-                    ?: LabelSize.S25x15
-                LabelSettings.setSize(this, chosen)
+                val useBuffer = sizeGroup.checkedRadioButtonId == sizeOptions.size
+                if (!useBuffer) {
+                    val idx = sizeGroup.checkedRadioButtonId - 1
+                    if (idx in LabelSize.values().indices)
+                        LabelSettings.setSize(this, LabelSize.values()[idx])
+                }
+                val custom = box.getChildAt(box.childCount - 1).let {
+                    if (it is EditText) it.text.toString().trim() else ""
+                }
                 when {
-                    rbFile.isChecked -> pickFile()
+                    rbFile.isChecked -> pickFile(useBuffer, custom)
                     rbList.isChecked -> {
                         val texts = etList.text.toString().lines()
                             .map { it.trim() }.filter { it.isNotEmpty() }
@@ -236,7 +253,10 @@ class PrinterActivity : AppCompatActivity(), NiimbotPrinter.Listener {
                             Toast.makeText(this, "Надписи длиннее 16 символов", Toast.LENGTH_LONG).show()
                             return@setPositiveButton
                         }
-                        printTexts(chosen, texts)
+                        if (useBuffer)
+                            feedBuffer(texts.map { LabelBuffer.Fragment(listOf(it), null) })
+                        else
+                            printTexts(LabelSettings.size(this), texts)
                     }
                     else -> {
                         val list = parseRange(etFrom.text.toString(), etTo.text.toString())
@@ -244,7 +264,10 @@ class PrinterActivity : AppCompatActivity(), NiimbotPrinter.Listener {
                             Toast.makeText(this, "Проверьте диапазон (максимум 250 этикеток)", Toast.LENGTH_LONG).show()
                             return@setPositiveButton
                         }
-                        printTexts(chosen, list)
+                        if (useBuffer)
+                            feedBuffer(list.map { LabelBuffer.Fragment(listOf(it), null) })
+                        else
+                            printTexts(LabelSettings.size(this), list)
                     }
                 }
             }
@@ -268,6 +291,9 @@ class PrinterActivity : AppCompatActivity(), NiimbotPrinter.Listener {
         return out
     }
 
+    // Прямая печать по одной, СТРОГО последовательно: следующая только
+    // после завершения предыдущей. Прежний баг: этикетки уходили пачкой,
+    // принтер отвечал ошибкой, печаталась только первая
     private fun printTexts(size: LabelSize, texts: List<String>) {
         if (texts.isEmpty()) {
             Toast.makeText(this, "Нечего печатать", Toast.LENGTH_SHORT).show()
@@ -282,14 +308,77 @@ class PrinterActivity : AppCompatActivity(), NiimbotPrinter.Listener {
             }
             val text = it.next()
             val bmp = LabelRenderer.render(size, listOf(text), null)
-            printBitmapDirect(bmp, "Напечатано: ${++printed}")
+            NiimbotPrinter.get().printBitmap(bmp, 1, LabelSettings.density(this)) { err ->
+                mainHandler.post {
+                    if (err != null) {
+                        Toast.makeText(this, "Печать: $err", Toast.LENGTH_LONG).show()
+                    } else {
+                        printed++
+                        next()
+                    }
+                }
+            }
         }
         next()
     }
 
+    // ---------- буферная подача ----------
+
+    // Фрагменты льются в LabelBuffer по одному. Полный лист (10 шт)
+    // печатается, и ТОЛЬКО после его завершения подаётся следующий фрагмент.
+    // Последний неполный лист печатается с добивкой пустыми ячейками.
+    private fun feedBuffer(frags: List<LabelBuffer.Fragment>) {
+        if (!NiimbotPrinter.get().connected) {
+            Toast.makeText(this, "Принтер не подключён", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (frags.isEmpty()) {
+            Toast.makeText(this, "Нечего печатать", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val queue = ArrayDeque(frags)
+        var fed = 0
+        fun step() {
+            if (queue.isEmpty()) {
+                val rest = frags.size - fed
+                LabelBuffer.flush(true) { LabelRenderer.renderFragment20x14(it.texts, it.qr) }
+                    ?.let { sheet ->
+                        printBitmapDirect(sheet, "Последний лист: $rest этикеток + пустые ячейки")
+                    } ?: run {
+                        Toast.makeText(this, "Напечатано: $fed этикеток", Toast.LENGTH_SHORT).show()
+                    }
+                return
+            }
+            val f = queue.removeFirst()
+            fed++
+            val sheet = LabelBuffer.add(f) { LabelRenderer.renderFragment20x14(it.texts, it.qr) }
+            if (sheet == null) {
+                step()
+            } else {
+                printBitmapDirect(sheet, "Лист напечатан (10 этикеток, резать 2×5)") { step() }
+            }
+        }
+        step()
+    }
+
+    private fun printBitmapDirect(bmp: Bitmap, okMsg: String, onDone: (() -> Unit)? = null) {
+        NiimbotPrinter.get().printBitmap(bmp, 1, LabelSettings.density(this)) { err ->
+            mainHandler.post {
+                Toast.makeText(
+                    this,
+                    if (err != null) "Печать: $err" else okMsg,
+                    Toast.LENGTH_SHORT
+                ).show()
+                // цепочка продолжается только при успехе; при ошибке
+                // остаток фрагментов остаётся в буфере — дозапечатать
+                // можно кнопкой «Печать сейчас» в настройках
+                if (err == null) onDone?.invoke()
+            }
+        }
+    }
+
     // ---------- печать из файла ППК/КС ----------
 
-    // Все ППК/КС во всех ЖК/Дом: (папка, файл, занятых слотов)
     private fun allTables(): List<Triple<File, File, Int>> {
         val root = getExternalFilesDir(null) ?: filesDir
         val out = mutableListOf<Triple<File, File, Int>>()
@@ -303,7 +392,6 @@ class PrinterActivity : AppCompatActivity(), NiimbotPrinter.Listener {
         return out
     }
 
-    // Занятые слоты файла: (№, тип, серийник/HEX)
     private fun parseSlots(file: File): List<Triple<Int, String, String>> {
         val out = mutableListOf<Triple<Int, String, String>>()
         try {
@@ -334,7 +422,7 @@ class PrinterActivity : AppCompatActivity(), NiimbotPrinter.Listener {
         return out.sortedBy { it.first }
     }
 
-    private fun pickFile() {
+    private fun pickFile(useBuffer: Boolean, custom: String) {
         val tables = allTables()
         if (tables.isEmpty()) {
             Toast.makeText(this, "Нет ни одной ППК/КС в хранилище приложения", Toast.LENGTH_LONG).show()
@@ -343,12 +431,12 @@ class PrinterActivity : AppCompatActivity(), NiimbotPrinter.Listener {
         val names = tables.map { (f, t, n) -> "${f.name} / ${t.nameWithoutExtension} (слотов: $n)" }.toTypedArray()
         AlertDialog.Builder(this)
             .setTitle("Выберите ППК/КС")
-            .setItems(names) { _, which -> chooseSlots(tables[which].second) }
+            .setItems(names) { _, which -> chooseSlots(tables[which].second, useBuffer, custom) }
             .setNegativeButton("Отмена", null)
             .show()
     }
 
-    private fun chooseSlots(file: File) {
+    private fun chooseSlots(file: File, useBuffer: Boolean, custom: String) {
         val slots = parseSlots(file)
         if (slots.isEmpty()) {
             Toast.makeText(this, "В файле нет заполненных слотов", Toast.LENGTH_LONG).show()
@@ -366,19 +454,24 @@ class PrinterActivity : AppCompatActivity(), NiimbotPrinter.Listener {
                 if (sel.isEmpty()) {
                     Toast.makeText(this, "Ничего не выбрано", Toast.LENGTH_SHORT).show()
                 } else {
-                    printSelectedSlots(file.nameWithoutExtension, sel)
+                    printSelectedSlots(file.nameWithoutExtension, sel, useBuffer, custom)
                 }
             }
             .setNegativeButton("Отмена", null)
             .show()
     }
 
-    private fun printSelectedSlots(ppkName: String, slots: List<Triple<Int, String, String>>) {
+    private fun printSelectedSlots(
+        ppkName: String,
+        slots: List<Triple<Int, String, String>>,
+        useBuffer: Boolean,
+        custom: String
+    ) {
         if (!NiimbotPrinter.get().connected) {
             Toast.makeText(this, "Принтер не подключён", Toast.LENGTH_LONG).show()
             return
         }
-        fun go() = feedSlots(ppkName, slots)
+        fun go() = feedSlots(ppkName, slots, useBuffer, custom)
         if (LabelBuffer.size > 0) {
             AlertDialog.Builder(this)
                 .setTitle("Буфер не пуст")
@@ -390,8 +483,12 @@ class PrinterActivity : AppCompatActivity(), NiimbotPrinter.Listener {
         } else go()
     }
 
-    // Один слот — сразу на принтер, 2+ — через буфер с добивкой последнего листа
-    private fun feedSlots(ppkName: String, slots: List<Triple<Int, String, String>>) {
+    private fun feedSlots(
+        ppkName: String,
+        slots: List<Triple<Int, String, String>>,
+        useBuffer: Boolean,
+        custom: String
+    ) {
         val parts = LabelSettings.parts(this)
         val fragOf: (Triple<Int, String, String>) -> LabelBuffer.Fragment = { (num, type, serial) ->
             val texts = mutableListOf<String>()
@@ -403,12 +500,14 @@ class PrinterActivity : AppCompatActivity(), NiimbotPrinter.Listener {
                 LabelPart.QR_SERIAL -> if (qr == null) qr = serial
                 LabelPart.QR_HEX -> if (qr == null) qr = serial.uppercase()
                 LabelPart.SERIAL -> texts.add(serial)
+                LabelPart.CUSTOM -> if (custom.isNotBlank()) texts.add(custom)
                 else -> {}
             }
             LabelBuffer.Fragment(texts, qr)
         }
 
-        if (slots.size == 1) {
+        // Прямая печать только когда буфер не выбран и слот один
+        if (!useBuffer && slots.size == 1) {
             val f = fragOf(slots[0])
             if (f.qr == null && f.texts.isEmpty()) {
                 Toast.makeText(this, "Состав наклейки пуст — проверьте настройки", Toast.LENGTH_LONG).show()
@@ -420,27 +519,6 @@ class PrinterActivity : AppCompatActivity(), NiimbotPrinter.Listener {
             )
             return
         }
-
-        var printed = 0
-        for (s in slots) {
-            LabelBuffer.add(fragOf(s)) { LabelRenderer.renderFragment20x14(it.texts, it.qr) }
-                ?.let { sheet ->
-                    printed += LabelBuffer.CAPACITY
-                    printBitmapDirect(sheet, "Лист напечатан: $printed слотов")
-                }
-        }
-        val rest = slots.size - printed
-        LabelBuffer.flush(true) { LabelRenderer.renderFragment20x14(it.texts, it.qr) }
-            ?.let { sheet ->
-                printBitmapDirect(sheet, "Последний лист: $rest слотов + пустые ячейки")
-            }
-    }
-
-    private fun printBitmapDirect(bmp: android.graphics.Bitmap, okMsg: String) {
-        NiimbotPrinter.get().printBitmap(bmp, 1, LabelSettings.density(this)) { err ->
-            mainHandler.post {
-                Toast.makeText(this, if (err != null) "Печать: $err" else okMsg, Toast.LENGTH_SHORT).show()
-            }
-        }
+        feedBuffer(slots.map(fragOf))
     }
 }
