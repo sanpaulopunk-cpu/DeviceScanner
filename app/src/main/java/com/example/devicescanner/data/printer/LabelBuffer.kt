@@ -48,8 +48,8 @@ object LabelBuffer {
     // в renderFragment20x14
     private fun composeSheet(frags: List<Fragment>, render: (Fragment) -> Bitmap): Bitmap {
         val sheet = Bitmap.createBitmap(
-            CELL_ACROSS * 2, CELL_ALONG * 5, Bitmap.Config.ARGB_8888
-        )
+    CELL_ACROSS * 2, CELL_ALONG * 5, Bitmap.Config.ARGB_8888
+) // ширина 320, высота 560
         val canvas = Canvas(sheet)
         canvas.drawColor(Color.WHITE)
         frags.forEachIndexed { i, f ->
