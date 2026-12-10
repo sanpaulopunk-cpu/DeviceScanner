@@ -360,7 +360,7 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    // Меню для ППК/КС: переименовать / переместить / экспорт Excel / экспорт JSON / удалить
+    // Меню для ППК/КС: переименовать / переместить / печать / экспорты / удалить
     private fun showTableMenu(folder: File, table: File) {
         val items = arrayOf(
             "✏ Переименовать",
@@ -382,6 +382,9 @@ class MainActivity : AppCompatActivity() {
                     5 -> deleteTable(folder, table)
                 }
             }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
 
     private fun renameFolder(folder: File) {
         askName(
@@ -938,7 +941,6 @@ class MainActivity : AppCompatActivity() {
         previewView.visibility = View.GONE
         logoView.visibility = View.GONE
         overlayBackground.visibility = View.GONE
-        
         scanFrame.visibility = View.GONE
         manualInputButton.visibility = View.GONE
         resultText.visibility = View.GONE
@@ -1434,14 +1436,14 @@ class MainActivity : AppCompatActivity() {
         overlayBackground.visibility = View.VISIBLE
         scanFrame.visibility = View.VISIBLE
         // «Вырез» под прицел: считаем после того, как рамка уляжется на экран
-            scanFrame.post {
-                (overlayBackground as ScanOverlayView).setHole(
-                    scanFrame.x,
-                    scanFrame.y,
-                    scanFrame.x + scanFrame.width,
-                    scanFrame.y + scanFrame.height
-                )
-            }
+        scanFrame.post {
+            (overlayBackground as ScanOverlayView).setHole(
+                scanFrame.x,
+                scanFrame.y,
+                scanFrame.x + scanFrame.width,
+                scanFrame.y + scanFrame.height
+            )
+        }
         manualInputButton.visibility = View.VISIBLE
         resultText.visibility = View.VISIBLE
 
@@ -1480,14 +1482,14 @@ class MainActivity : AppCompatActivity() {
         overlayBackground.visibility = View.VISIBLE
         scanFrame.visibility = View.VISIBLE
         // «Вырез» под прицел: считаем после того, как рамка уляжется на экран
-            scanFrame.post {
-                (overlayBackground as ScanOverlayView).setHole(
-                    scanFrame.x,
-                    scanFrame.y,
-                    scanFrame.x + scanFrame.width,
-                    scanFrame.y + scanFrame.height
-                )
-            }
+        scanFrame.post {
+            (overlayBackground as ScanOverlayView).setHole(
+                scanFrame.x,
+                scanFrame.y,
+                scanFrame.x + scanFrame.width,
+                scanFrame.y + scanFrame.height
+            )
+        }
         manualInputButton.visibility = View.VISIBLE
         resultText.visibility = View.VISIBLE
 
@@ -1777,6 +1779,7 @@ class MainActivity : AppCompatActivity() {
             printSheet(sheet, "Буфер выпущен: $count фрагментов")
         }
     }
+
     // Разбор CSV-файла без изменения текущего состояния (rows/groups не трогаем)
     private fun parseTableFile(file: File): Pair<List<GroupDef>, List<DeviceRow>> {
         val g = mutableListOf<GroupDef>()
@@ -1874,7 +1877,7 @@ class MainActivity : AppCompatActivity() {
         } else go()
     }
 
-     // Обобщённая сборка состава: работает и с открытой таблицей, и с файлом.
+    // Обобщённая сборка состава: работает и с открытой таблицей, и с файлом.
     // ppkName — название ППК/КС для части LabelPart.PPK, groupOf — поиск группы по слоту
     private fun composedLabelFor(
         num: Int, type: String, serial: String, custom: String,
@@ -1899,8 +1902,8 @@ class MainActivity : AppCompatActivity() {
     private fun composedLabel(
         num: Int, type: String, serial: String, custom: String
     ): Pair<List<String>, String?> =
-        composedLabelFor(num, type, serial, custom, currentTable?.nameWithoutExtension) {
-            findGroup(it)
+        composedLabelFor(num, type, serial, custom, currentTable?.nameWithoutExtension) { slot ->
+            findGroup(slot)
         }
 
     // Группа УСО: сначала из текущей таблицы-раскладки,
