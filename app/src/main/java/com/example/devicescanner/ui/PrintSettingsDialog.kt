@@ -171,7 +171,7 @@ object PrintSettingsDialog {
             return
         }
         val count = LabelBuffer.size
-        val sheet = LabelBuffer.flush(padEmpty = true) { f ->
+        val sheet = LabelBuffer.flush(pad = true) { f ->
             LabelRenderer.renderFragment20x14(f.texts, f.qr)
         }
         if (sheet == null) {
