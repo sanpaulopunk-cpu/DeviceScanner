@@ -989,48 +989,38 @@ class MainActivity : AppCompatActivity() {
     listScroll.visibility = View.VISIBLE
 }
 
-    private fun showTableList(folder: File, firstLaunch: Boolean = false) {
+        private fun showTableList(folder: File, firstLaunch: Boolean = false) {
         hideMainForList()
         currentFolder = folder
 
         // Кнопка «Назад» добавляется всегда, ДО любых проверок на пустоту
-       listContent.removeAllViews()
-listContent.addView(
-    listItemButton("← Назад к списку ЖК/Дом") { showFolderList() }
-)
+        listContent.removeAllViews()
+        listContent.addView(
+            listItemButton("← Назад к списку ЖК/Дом") { showFolderList() }
+        )
 
-// Принтер и настройки печати — доступны до создания ППК/КС
-listContent.addView(listItemButton("🖨 Принтер") {
-    startActivity(Intent(this, PrinterActivity::class.java))
-})
-listContent.addView(listItemButton("⚙ Настройки печати") {
-    PrintSettingsDialog.show(this)
-})
+        // Принтер и настройки печати — доступны до создания ППК/КС
+        listContent.addView(listItemButton("🖨 Принтер") {
+            startActivity(Intent(this, PrinterActivity::class.java))
+        })
+        listContent.addView(listItemButton("⚙ Настройки печати") {
+            PrintSettingsDialog.show(this)
+        })
 
-val tables = tablesIn(folder)
+        val tables = tablesIn(folder)
         if (tables.isEmpty()) {
-    AlertDialog.Builder(this)
-        .setTitle("ЖК/Дом «${folder.name}»")
-        .setMessage("Создайте первую ППК/КС в этом ЖК/Доме.")
-        .setPositiveButton("Создать") { _, _ ->
-            createTable(folder, firstLaunch = true) { showTableList(folder) }
-        }
-        .setNegativeButton("Позже") { _, _ -> showTableList(folder) }
-        .show()
-} else {
-                AlertDialog.Builder(this)
-                    .setTitle("ЖК/Дом «${folder.name}»")
-                    .setMessage("В ЖК/Доме нет ППК/КС. Создать новую ППК/КС?")
-                    .setPositiveButton("Создать") { _, _ ->
-                        createTable(folder) { showTableList(folder) }
-                    }
-                    .setNegativeButton("Назад") { _, _ -> showFolderList() }
-                    .show()
-            }
+            AlertDialog.Builder(this)
+                .setTitle("ЖК/Дом «${folder.name}»")
+                .setMessage("Создайте первую ППК/КС в этом ЖК/Доме.")
+                .setPositiveButton("Создать") { _, _ ->
+                    createTable(folder, firstLaunch = true) { showTableList(folder) }
+                }
+                .setNegativeButton("Позже") { _, _ -> showTableList(folder) }
+                .show()
             listScroll.visibility = View.VISIBLE
             return
         }
-        
+
         listContent.addView(
             sectionHeader("ЖК/Дом «${folder.name}»: ППК/КС ${tables.size} из $MAX_TABLES")
         )
@@ -1068,6 +1058,7 @@ val tables = tablesIn(folder)
         )
         listScroll.visibility = View.VISIBLE
     }
+
 
     // Диалоги — только для создания и переименования
     private fun askName(
