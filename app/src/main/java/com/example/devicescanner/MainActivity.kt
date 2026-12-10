@@ -60,6 +60,7 @@ import com.example.devicescanner.BuildConfig
 import com.example.yourapp.ui.generator.GenerationParamsActivity
 import com.example.devicescanner.ui.ScanOverlayView
 import com.example.devicescanner.ui.printer.PrintSettingsDialog
+import com.example.devicescanner.data.naturalCompare
 
 class MainActivity : AppCompatActivity() {
 
@@ -212,11 +213,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun allFolders(): List<File> =
         filesRoot().listFiles { f -> f.isDirectory && f.name !in serviceDirs }
-            ?.sortedBy { it.name.lowercase() } ?: emptyList()
+            ?.sortedWith { a, b -> naturalCompare(a.name, b.name) }
+            ?: emptyList()
 
     private fun tablesIn(folder: File): List<File> =
         folder.listFiles { f -> f.isFile && f.name.endsWith(".csv") }
-            ?.sortedBy { it.name.lowercase() } ?: emptyList()
+            ?.sortedWith { a, b -> naturalCompare(a.nameWithoutExtension, b.nameWithoutExtension) }
+            ?: emptyList()
 
     private fun countRows(file: File): Int = try {
         var section = "DEVICES"
