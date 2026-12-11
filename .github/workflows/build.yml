@@ -1,6 +1,10 @@
 name: Build APK
 on: [push, workflow_dispatch]
 
+# Разрешаем action'у создавать релизы и теги
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -21,8 +25,16 @@ jobs:
       - name: Build debug APK
         run: gradle assembleDebug --no-daemon
 
+      - name: Publish to Releases
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: b${{ github.run_number }}
+          name: DeviceScanner b${{ github.run.number }}
+          files: app/build/outputs/apk/debug/*.apk
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: DeviceScanner-debug
-          path: app/build/outputs/apk/debug/*.apk
+          Code
