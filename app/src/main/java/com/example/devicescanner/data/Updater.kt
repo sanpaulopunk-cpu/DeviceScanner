@@ -57,17 +57,19 @@ object Updater {
                     }
                     apkUrl ?: return@Thread
                     activity.runOnUiThread {
-                        prefs.edit().putInt("lastSeen", remote).apply()
-                        AlertDialog.Builder(activity)
-                            .setTitle("Доступна новая сборка")
-                            .setMessage(
-                                "Установить $tag?\n" +
-                                        "Сейчас на телефоне: ${BuildConfig.VERSION_NAME}"
-                            )
-                            .setPositiveButton("Установить") { _, _ -> download(activity, apkUrl) }
-                            .setNegativeButton("Позже", null)
-                            .show()
-                    }
+    AlertDialog.Builder(activity)
+        .setTitle("Доступна новая сборка")
+        .setMessage(
+            "Установить $tag?\n" +
+                    "Сейчас на телефоне: ${BuildConfig.VERSION_NAME}"
+        )
+        .setPositiveButton("Установить") { _, _ ->
+            prefs.edit().putInt("lastSeen", remote).apply()
+            download(activity, apkUrl)
+        }
+        .setNegativeButton("Позже", null)
+        .show()
+}
                 }
             } catch (_: Exception) {
                 // нет сети или API недоступен — просто пропускаем проверку
