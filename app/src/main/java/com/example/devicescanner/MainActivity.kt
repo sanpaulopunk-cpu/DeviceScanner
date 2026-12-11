@@ -61,6 +61,7 @@ import com.example.yourapp.ui.generator.GenerationParamsActivity
 import com.example.devicescanner.ui.ScanOverlayView
 import com.example.devicescanner.ui.printer.PrintSettingsDialog
 import com.example.devicescanner.data.naturalCompare
+import com.example.devicescanner.data.Updater
 
 class MainActivity : AppCompatActivity() {
 
