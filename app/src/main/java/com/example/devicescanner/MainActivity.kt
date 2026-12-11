@@ -1671,11 +1671,11 @@ class MainActivity : AppCompatActivity() {
                     num == null || num < 1 || num > 250 -> {
                         Toast.makeText(this, "Номер должен быть от 1 до 250", Toast.LENGTH_SHORT).show()
                     }
-                    rows.any { it.serial == hex } -> {
-                        val existingRow = rows.first { it.serial == hex }
-                        dialog.dismiss()
-                        askRebindSlot(existingRow, type, prodSn, hex)
-                    }
+                    hex.isNotBlank() && rows.any { it.serial == hex } -> {
+    val existingRow = rows.first { it.serial == hex }
+    dialog.dismiss()
+    askRebindSlot(existingRow, type, prodSn, hex)
+}
                     else -> {
                         val existingDevice = rows.find { it.num == num }
                         val planned = existingDevice != null && existingDevice.serial.isBlank()
@@ -2041,7 +2041,10 @@ class MainActivity : AppCompatActivity() {
             LabelPart.CUSTOM -> if (custom.isNotBlank()) textParts.add(custom)
             null -> {}
         }
-        return textParts to qr
+        // Автоматический режим: все части всегда одной строкой.
+        // Разделитель — точка, как в буферных фрагментах (FRAGMENT_SEPARATOR)
+        val line = textParts.joinToString(".")
+        return (if (line.isNotBlank()) listOf(line) else emptyList()) to qr
     }
 
     private fun composedLabel(
