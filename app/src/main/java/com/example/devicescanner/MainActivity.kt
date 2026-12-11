@@ -71,7 +71,7 @@ class MainActivity : AppCompatActivity() {
 
     // serial — HEX устройства (радио-ID), он нужен для привязки к ППК.
     // prodSerial — производственный серийник 1106…, сохраняется отдельно.
-    // groupNo — номер группы внутри ППК (нумерация всегда с 1)
+    // groupNo — номер группы внутри ППК (нумерация всегда с 1).
     data class DeviceRow(
         val num: Int,                 // № слота
         val type: String,             // тип УСО
