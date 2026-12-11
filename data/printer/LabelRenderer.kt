@@ -63,6 +63,11 @@ object LabelRenderer {
             while (paint.textSize > 4f && lines.any { paint.measureText(it) > textW }) {
                 paint.textSize *= 0.92f
             }
+            // Финальный дожим: одиночная строка гарантированно влезает
+            if (lines.size == 1) {
+                val measured = paint.measureText(lines[0])
+                if (measured > textW) paint.textSize = paint.textSize * textW / measured
+            }
             val fm = paint.fontMetrics
             val lineH = fm.descent - fm.ascent
             var y = (h - lineH * lines.size) / 2f - fm.ascent
