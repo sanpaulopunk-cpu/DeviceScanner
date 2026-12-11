@@ -1246,6 +1246,7 @@ class MainActivity : AppCompatActivity() {
         showFolderList()
         openJkFromIntent()
         showVersionLabel()
+        Updater.check(this)
     }
 
 
