@@ -19,7 +19,7 @@ import java.util.concurrent.TimeUnit
 object Updater {
 
     // ← ЗАМЕНИ на реальный путь репозитория: владелец/имя
-    private const val REPO = "sanpaulopunk-cpu/DEVICE-SCANNER"
+    private const val REPO = "sanpaulopunk-cpu/DeviceScanner"
 
     private val http = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
