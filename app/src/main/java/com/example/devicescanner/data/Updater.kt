@@ -13,7 +13,7 @@ import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.TimeUnit
 
-// Проверка обновлений через GitHub Releases.
+// Проверка обновлений через GitHub Releases
 // Приложение при запуске спрашивает последний релиз, сравнивает номер
 // сборки со своей плашкой и предлагает установить, если есть новее
 object Updater {
