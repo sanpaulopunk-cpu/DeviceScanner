@@ -9,6 +9,7 @@ import android.widget.LinearLayout
 import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.ScrollView
+import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import com.example.devicescanner.data.CompositeBinding
 import com.example.devicescanner.data.DeviceTypes
@@ -19,7 +20,7 @@ import com.example.devicescanner.data.SubDevice
 // Шаг 2: чекбоксы 9 частей (АМР обязателен: в FULL-режиме привязан всегда, в AMEND скрыт).
 // Шаг 3: сводка «слот → часть → HEX» → подтверждение.
 // Результат возвращается вызывающему экрану строкой "slot;hex;title" построчно —
-// там она раскладывается в таблицу привязок (см. врезку в экране сканирования).
+// там она раскладывается в таблицу привязок (см. onActivityResult в MainActivity).
 
 class AmrBindActivity : AppCompatActivity() {
 
@@ -74,7 +75,7 @@ class AmrBindActivity : AppCompatActivity() {
         if (amend) {
             // при допривязке режим подряд не всегда уместен — оставляем оба,
             // но «подряд» перескочит уже занятые слоты сам
-            box.addView(android.widget.TextView(this).apply {
+            box.addView(TextView(this).apply {
                 text = "Непривязанные части будут предложены на следующем шаге."
                 setPadding(0, 16, 0, 0)
             })
@@ -100,7 +101,7 @@ class AmrBindActivity : AppCompatActivity() {
     // ===== Шаг 2: выбор частей =====
 
     private fun showPartsDialog(consecutive: Boolean, startSlot: Int, amend: Boolean) {
-        val preset = intent.getStringExtraArray(EXTRA_PRESET)?.toSet() ?: emptySet()
+        val preset = intent.getStringArrayExtra(EXTRA_PRESET)?.toSet() ?: emptySet()
 
         val box = ScrollView(this).apply { setPadding(64, 32, 64, 8) }
         val inner = LinearLayout(this).apply {
