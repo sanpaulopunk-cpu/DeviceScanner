@@ -849,7 +849,7 @@ class MainActivity : AppCompatActivity() {
         return             // до логики импорта не доходим
     }
     // ... дальше — твоя логика импорта без изменений
-}
+
         // ===== Импорт файлов =====
         if (requestCode != IMPORT_REQUEST_CODE || resultCode != RESULT_OK) {
             importTarget = null
@@ -1890,6 +1890,7 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "УСО перенесено в слот $newNum → «${currentTable!!.nameWithoutExtension}»", Toast.LENGTH_SHORT).show()
         }
     }
+    
 
     // serial здесь — HEX устройства (радио-ID)
     private fun addNewDevice(
