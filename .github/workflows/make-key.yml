@@ -1,0 +1,21 @@
+name: Generate keystore (one-time)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  make-key:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Generate keystore
+        run: |
+          keytool -genkeypair -v \
+            -keystore release-key.jks \
+            -alias devicescanner \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass devicescan2026 -keypass devicescan2026 \
+            -dname "CN=DeviceScanner"
+          echo "===== КОПИРУЙ СТРОКУ НИЖЕ ЦЕЛИКОМ ====="
+          base64 -w0 release-key.jks
+          echo "===== КОНЕЦ ====="
+
