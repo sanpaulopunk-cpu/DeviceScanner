@@ -3,21 +3,24 @@ plugins {
     id 'org.jetbrains.kotlin.android' version '1.9.24'
 }
 
+
 android {
     namespace 'com.example.devicescanner'
     compileSdk 34
+
+
     signingConfigs {
-    getByName("debug") {
-        val ksFile = file("debug.keystore")
-        if (ksFile.exists()) {
-            storeFile = ksFile
-            storePassword = System.getenv("KEYSTORE_PASSWORD")
-            keyAlias = System.getenv("KEY_ALIAS")
-            keyPassword = System.getenv("KEY_PASSWORD")
+        getByName("debug") {
+            val ksFile = file("debug.keystore")
+            if (ksFile.exists()) {
+                storeFile = ksFile
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS")
+                keyPassword = System.getenv("KEY_PASSWORD")
+            }
+            // если файла нет (локальный запуск) — работает стандартный debug-ключ
         }
-        // если файла нет (локальный запуск) — работает стандартный debug-ключ
     }
-}
 
     defaultConfig {
         applicationId "com.example.devicescanner"
@@ -25,7 +28,6 @@ android {
         targetSdk 34
         versionCode 1
         versionName "1.0"
-        
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -52,7 +54,6 @@ android {
     buildFeatures {
         buildConfig true
         viewBinding true
-        viewBinding true
     }
 }
 
@@ -70,14 +71,14 @@ dependencies {
     implementation "androidx.camera:camera-camera2:$camerax_version"
     implementation "androidx.camera:camera-lifecycle:$camerax_version"
     implementation "androidx.camera:camera-view:$camerax_version"
-
     implementation 'androidx.lifecycle:lifecycle-viewmodel-ktx:2.7.0'
     implementation 'androidx.activity:activity-ktx:1.8.2'
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3'
-    \
-    
+
+
     // ML Kit Barcode Scanning
     implementation 'com.google.mlkit:barcode-scanning:17.2.0'
+
 
     // OkHttp
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
