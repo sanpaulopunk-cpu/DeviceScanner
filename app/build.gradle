@@ -6,6 +6,18 @@ plugins {
 android {
     namespace 'com.example.devicescanner'
     compileSdk 34
+    signingConfigs {
+    getByName("debug") {
+        val ksFile = file("debug.keystore")
+        if (ksFile.exists()) {
+            storeFile = ksFile
+            storePassword = System.getenv("KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("KEY_ALIAS")
+            keyPassword = System.getenv("KEY_PASSWORD")
+        }
+        // если файла нет (локальный запуск) — работает стандартный debug-ключ
+    }
+}
 
     defaultConfig {
         applicationId "com.example.devicescanner"
