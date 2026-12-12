@@ -62,6 +62,7 @@ import com.example.devicescanner.ui.ScanOverlayView
 import com.example.devicescanner.ui.printer.PrintSettingsDialog
 import com.example.devicescanner.data.naturalCompare
 import com.example.devicescanner.data.Updater
+import com.example.devicescanner.data.CompositeBinding
 
 class MainActivity : AppCompatActivity() {
 
@@ -87,6 +88,7 @@ class MainActivity : AppCompatActivity() {
         const val MAX_TABLES = 250
         const val MAX_ROWS = 250     // максимум УСО в одной ППК/КС
         const val CAMERA_REQUEST_CODE = 100
+        private const val REQ_AMR = 4101   // запрос мастера привязки АМР-4
         const val IMPORT_REQUEST_CODE = 101
         const val SCAN_FRAME_SIDE_CM = 4f // Размер прицела 4×4 см
     }
@@ -1607,7 +1609,7 @@ class MainActivity : AppCompatActivity() {
                     if (localType != null && sn != null) {
                         // Тип уже знаем локально — с сайта берём только HEX
                         if (hex.isNotEmpty()) {
-                            askRowNumber(localType, sn, hex)
+                            if (!handleComposite(sn, hex)) askRowNumber(localType, sn, hex)
                         } else {
                             Toast.makeText(this, "HEX не найден на странице", Toast.LENGTH_LONG).show()
                             askRowNumber(localType, sn, "")
@@ -1620,7 +1622,8 @@ class MainActivity : AppCompatActivity() {
                             append("HEX: ${hex.ifEmpty { "не найден" }}")
                         }
                         if (siteType.isNotEmpty() && hex.isNotEmpty()) {
-                            askRowNumber(siteType, hex, hex)
+                            val snFromUrl = url.substringAfterLast("/")
+                            if (!handleComposite(snFromUrl, hex)) askRowNumber(siteType, hex, hex)
                         } else {
                             resumeScanning()
                         }
@@ -1640,6 +1643,83 @@ class MainActivity : AppCompatActivity() {
             }
         }
     }
+    // ===== Составные УСО (АМР-4) =====
+
+// Перехватчик: определяет, составное ли отсканированное устройство (или часть блока),
+// и запускает мастер привязки/допривязки.
+// Возвращает true, если сценарий перехвачен (обычный путь askRowNumber не запускается).
+private fun handleComposite(prodSn: String, hex: String): Boolean {
+    val comp = DeviceTypes.compositeOf(prodSn)      // АМР-4 распознаётся по коду модели (62)
+    val boundHexes = rows.map { it.serial }         // HEX всех привязанных записей таблицы
+    val decision = CompositeBinding.analyze(hex, boundHexes) ?: return false
+
+    // Перехватываем только реальные составные: серийник кода АМР
+    // либо HEX, попадающий в уже привязанный блок АМР-4
+    if (comp == null && !decision.blockFound) return false
+
+    if (decision.blockFound && decision.missing.isEmpty()) {
+        AlertDialog.Builder(this)
+            .setTitle("АМР-4")
+            .setMessage("Блок привязан полностью.\nБаза: ${decision.baseHex}")
+            .setPositiveButton("Ок", null)
+            .setOnDismissListener { resumeScanning() }
+            .show()
+        return true
+    }
+
+    val intent = Intent(this, AmrBindActivity::class.java)
+        .putExtra(AmrBindActivity.EXTRA_BASE_HEX, decision.baseHex)
+        .putExtra(AmrBindActivity.EXTRA_OCCUPIED, rows.map { it.num }.toIntArray())
+        .putExtra(AmrBindActivity.EXTRA_MAX_SLOT, 250)
+    if (decision.blockFound) {
+        // блок есть, есть непривязанное — допривязка
+        intent.putExtra(AmrBindActivity.EXTRA_MODE, AmrBindActivity.MODE_AMEND)
+        intent.putExtra(
+            AmrBindActivity.EXTRA_PRESET,
+            decision.missing.map { it.title }.toTypedArray()
+        )
+    } else {
+        // первый запуск: полный мастер
+        intent.putExtra(AmrBindActivity.EXTRA_MODE, AmrBindActivity.MODE_FULL)
+    }
+    resultText.text = "Составное УСО: АМР-4 (база ${decision.baseHex})\nОткрываю мастер привязки…"
+    startActivityForResult(intent, REQ_AMR)
+    return true
+}
+
+// Приём результата мастера: раскладываем строки "slot;hex;title" в таблицу
+override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+    super.onActivityResult(requestCode, resultCode, data)
+    if (requestCode == REQ_AMR) {
+        if (resultCode == RESULT_OK && data != null) {
+            val payload = data.getStringExtra(AmrBindActivity.RESULT_RECORDS).orEmpty()
+            for (line in payload.split("\n")) {
+                if (line.isBlank()) continue
+                val p = line.split(";", limit = 3)
+                if (p.size < 3) continue
+                val slot = p[0].toIntOrNull() ?: continue
+                val hex = p[1]
+                val title = p[2]
+                rows.removeAll { it.num == slot }   // слот мог быть занят плановой строкой
+                rows.add(DeviceRow(slot, title, hex, prodSerial = "", label = title))
+            }
+            rows.sortBy { it.num }
+            if (currentTable != null) {
+                saveCurrent()
+                Toast.makeText(
+                    this,
+                    "Записано в «${currentTable!!.nameWithoutExtension}»",
+                    Toast.LENGTH_SHORT
+                ).show()
+            } else {
+                Toast.makeText(this, "Записано. Выберите ППК/КС", Toast.LENGTH_LONG).show()
+                showFolderList()
+            }
+        }
+        resumeScanning()   // и после успешной привязки, и после отмены мастера
+    }
+}
+
 
     // Выбор порядкового номера строки: 1..250, с возможностью замены.
     // prodSn — производственный серийник (только для показа в диалоге),
