@@ -1,0 +1,198 @@
+package com.example.devicescanner
+
+import android.app.AlertDialog
+import android.content.Intent
+import android.os.Bundle
+import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
+import android.widget.ScrollView
+import androidx.appcompat.app.AppCompatActivity
+import com.example.devicescanner.data.CompositeBinding
+import com.example.devicescanner.data.DeviceTypes
+import com.example.devicescanner.data.SubDevice
+
+// Мастер привязки АМР-4.
+// Шаг 1: режим — «подряд со слота N» (с перескоком занятых) или «раскидать вручную».
+// Шаг 2: чекбоксы 9 частей (АМР обязателен: в FULL-режиме привязан всегда, в AMEND скрыт).
+// Шаг 3: сводка «слот → часть → HEX» → подтверждение.
+// Результат возвращается вызывающему экрану строкой "slot;hex;title" построчно —
+// там она раскладывается в таблицу привязок (см. врезку в экране сканирования).
+
+class AmrBindActivity : AppCompatActivity() {
+
+    companion object {
+        const val EXTRA_BASE_HEX = "baseHex"        // HEX самогО АМР (базы блока)
+        const val EXTRA_OCCUPIED = "occupiedSlots"  // IntArray занятых слотов секции
+        const val EXTRA_MAX_SLOT = "maxSlot"        // последний слот секции
+        const val EXTRA_MODE = "mode"               // "FULL" | "AMEND"
+        const val EXTRA_PRESET = "presetTitles"     // Array<String>: части для допривязки
+        const val RESULT_RECORDS = "records"        // результат: "slot;hex;title" построчно
+        const val MODE_FULL = "FULL"
+        const val MODE_AMEND = "AMEND"
+    }
+
+    private lateinit var baseHex: String
+    private val occupied = mutableSetOf<Int>()
+    private var maxSlot = 64
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        baseHex = intent.getStringExtra(EXTRA_BASE_HEX) ?: run { finish(); return }
+        occupied.addAll(intent.getIntArrayExtra(EXTRA_OCCUPIED)?.toList() ?: emptyList())
+        maxSlot = intent.getIntExtra(EXTRA_MAX_SLOT, 64)
+        showModeDialog()
+    }
+
+    // ===== Шаг 1: режим привязки =====
+
+    private fun showModeDialog() {
+        val amend = intent.getStringExtra(EXTRA_MODE) == MODE_AMEND
+        val firstFree = (1..maxSlot).firstOrNull { it !in occupied } ?: 1
+
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(64, 32, 64, 8)
+        }
+
+        val rg = RadioGroup(this)
+        val rbConsecutive = RadioButton(this).apply { text = "Привязать подряд со слота:" }
+        val rbManual = RadioButton(this).apply { text = "Раскидать вручную" }
+        rbConsecutive.isChecked = true
+        rg.addView(rbConsecutive)
+        rg.addView(rbManual)
+        box.addView(rg)
+
+        val slotInput = EditText(this).apply {
+            setText(firstFree.toString())
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+        }
+        box.addView(slotInput)
+
+        if (amend) {
+            // при допривязке режим подряд не всегда уместен — оставляем оба,
+            // но «подряд» перескочит уже занятые слоты сам
+            box.addView(android.widget.TextView(this).apply {
+                text = "Непривязанные части будут предложены на следующем шаге."
+                setPadding(0, 16, 0, 0)
+            })
+        }
+
+        rg.setOnCheckedChangeListener { _, checkedId ->
+            slotInput.isEnabled = (checkedId == rbConsecutive.id)
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle(if (amend) "Допривязка АМР-4" else "Привязка АМР-4")
+            .setView(box)
+            .setPositiveButton("Далее") { _, _ ->
+                val consecutive = rbConsecutive.isChecked
+                val startSlot = slotInput.text.toString().toIntOrNull() ?: firstFree
+                showPartsDialog(consecutive, startSlot, amend)
+            }
+            .setNegativeButton("Отмена") { _, _ -> finish() }
+            .setCancelable(false)
+            .show()
+    }
+
+    // ===== Шаг 2: выбор частей =====
+
+    private fun showPartsDialog(consecutive: Boolean, startSlot: Int, amend: Boolean) {
+        val preset = intent.getStringExtraArray(EXTRA_PRESET)?.toSet() ?: emptySet()
+
+        val box = ScrollView(this).apply { setPadding(64, 32, 64, 8) }
+        val inner = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            box.addView(this)
+        }
+
+        // АМР: в FULL привязан всегда и заблокирован, в AMEND уже привязан — не показываем
+        if (!amend) {
+            inner.addView(CheckBox(this).apply {
+                text = "АМР (обязательно)"
+                isChecked = true
+                isEnabled = false
+            })
+        }
+
+        val parts = DeviceTypes.AMR4.subDevices.drop(1)   // все, кроме обязательного АМР
+        val checks = parts.map { sub ->
+            CheckBox(this).apply {
+                text = sub.title
+                isChecked = sub.title in preset           // при допривязке предвыбор недостающих
+            } to sub
+        }
+        checks.forEach { (cb, _) -> inner.addView(cb) }
+
+        AlertDialog.Builder(this)
+            .setTitle("Что привязать?")
+            .setView(box)
+            .setPositiveButton("Далее") { _, _ ->
+                val picked = checks.filter { (cb, _) -> cb.isChecked }.map { (_, sub) -> sub }
+                if (picked.isEmpty()) { finish(); return@setPositiveButton }
+                val records = mutableListOf<CompositeBinding.SlotRecord>()
+                if (consecutive) {
+                    records.addAll(CompositeBinding.planConsecutive(
+                        baseHex, picked, startSlot
+                    ) { slot -> slot in occupied || slot > maxSlot })
+                } else {
+                    manualAssign(picked.sortedBy { it.offset }, records, 0)
+                    return@setPositiveButton   // сводка откроется из manualAssign
+                }
+                showSummary(records)
+            }
+            .setNegativeButton("Отмена") { _, _ -> finish() }
+            .setCancelable(false)
+            .show()
+    }
+
+    // ===== Шаг 2б: ручная раскидка — слот на каждую часть =====
+
+    private fun manualAssign(
+        picked: List<SubDevice>,
+        records: MutableList<CompositeBinding.SlotRecord>,
+        index: Int
+    ) {
+        if (index == picked.size) { showSummary(records); return }
+        val sub = picked[index]
+        val free = (1..maxSlot).filter { it !in occupied }
+        AlertDialog.Builder(this)
+            .setTitle("${sub.title} — выберите слот")
+            .setItems(free.map { "Слот $it" }.toTypedArray()) { _, which ->
+                val slot = free[which]
+                occupied.add(slot)
+                DeviceTypes.partHex(baseHex, sub.offset)?.let { hex ->
+                    records += CompositeBinding.SlotRecord(
+                        slot = slot, hex = hex,
+                        title = sub.title, deviceType = DeviceTypes.AMR4.title,
+                        parentCode = baseHex.uppercase()
+                    )
+                }
+                manualAssign(picked, records, index + 1)
+            }
+            .setNegativeButton("Отмена") { _, _ -> finish() }
+            .setCancelable(false)
+            .show()
+    }
+
+    // ===== Шаг 3: сводка =====
+
+    private fun showSummary(records: List<CompositeBinding.SlotRecord>) {
+        val text = records.joinToString("\n") { r -> "Слот ${r.slot}: ${r.title} — HEX ${r.hex}" }
+        AlertDialog.Builder(this)
+            .setTitle("Сводка")
+            .setMessage(text)
+            .setPositiveButton("Привязать") { _, _ ->
+                setResult(RESULT_OK, Intent().putExtra(
+                    RESULT_RECORDS,
+                    records.joinToString("\n") { "${it.slot};${it.hex};${it.title}" }
+                ))
+                finish()
+            }
+            .setNegativeButton("Отмена") { _, _ -> finish() }
+            .setCancelable(false)
+            .show()
+    }
+}
