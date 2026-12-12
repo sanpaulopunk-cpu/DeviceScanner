@@ -803,9 +803,43 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    // Приём выбранного файла и разбор по типу
+    // Приём результата: и мастер привязки АМР-4, и выбор файла для импорта.
+    // Функция одна, потому что в активности может быть только один onActivityResult
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+
+        // ===== Составные УСО (АМР-4): приём результата мастера =====
+        if (requestCode == REQ_AMR) {
+            if (resultCode == RESULT_OK && data != null) {
+                val payload = data.getStringExtra(AmrBindActivity.RESULT_RECORDS).orEmpty()
+                for (line in payload.split("\n")) {
+                    if (line.isBlank()) continue
+                    val p = line.split(";", limit = 3)
+                    if (p.size < 3) continue
+                    val slot = p[0].toIntOrNull() ?: continue
+                    val hex = p[1]
+                    val title = p[2]
+                    rows.removeAll { it.num == slot }   // слот мог быть занят плановой строкой
+                    rows.add(DeviceRow(slot, title, hex, prodSerial = "", label = title))
+                }
+                rows.sortBy { it.num }
+                if (currentTable != null) {
+                    saveCurrent()
+                    Toast.makeText(
+                        this,
+                        "Записано в «${currentTable!!.nameWithoutExtension}»",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else {
+                    Toast.makeText(this, "Записано. Выберите ППК/КС", Toast.LENGTH_LONG).show()
+                    showFolderList()
+                }
+            }
+            resumeScanning()   // и после успешной привязки, и после отмены мастера
+            return             // до логики импорта не доходим
+        }
+
+        // ===== Импорт файлов =====
         if (requestCode != IMPORT_REQUEST_CODE || resultCode != RESULT_OK) {
             importTarget = null
             return
@@ -1643,83 +1677,50 @@ class MainActivity : AppCompatActivity() {
             }
         }
     }
+
     // ===== Составные УСО (АМР-4) =====
 
-// Перехватчик: определяет, составное ли отсканированное устройство (или часть блока),
-// и запускает мастер привязки/допривязки.
-// Возвращает true, если сценарий перехвачен (обычный путь askRowNumber не запускается).
-private fun handleComposite(prodSn: String, hex: String): Boolean {
-    val comp = DeviceTypes.compositeOf(prodSn)      // АМР-4 распознаётся по коду модели (62)
-    val boundHexes = rows.map { it.serial }         // HEX всех привязанных записей таблицы
-    val decision = CompositeBinding.analyze(hex, boundHexes) ?: return false
+    // Перехватчик: определяет, составное ли отсканированное устройство (или часть блока),
+    // и запускает мастер привязки/допривязки.
+    // Возвращает true, если сценарий перехвачен (обычный путь askRowNumber не запускается).
+    private fun handleComposite(prodSn: String, hex: String): Boolean {
+        val comp = DeviceTypes.compositeOf(prodSn)      // АМР-4 распознаётся по коду модели (62)
+        val boundHexes = rows.map { it.serial }         // HEX всех привязанных записей таблицы
+        val decision = CompositeBinding.analyze(hex, boundHexes) ?: return false
 
-    // Перехватываем только реальные составные: серийник кода АМР
-    // либо HEX, попадающий в уже привязанный блок АМР-4
-    if (comp == null && !decision.blockFound) return false
+        // Перехватываем только реальные составные: серийник кода АМР
+        // либо HEX, попадающий в уже привязанный блок АМР-4
+        if (comp == null && !decision.blockFound) return false
 
-    if (decision.blockFound && decision.missing.isEmpty()) {
-        AlertDialog.Builder(this)
-            .setTitle("АМР-4")
-            .setMessage("Блок привязан полностью.\nБаза: ${decision.baseHex}")
-            .setPositiveButton("Ок", null)
-            .setOnDismissListener { resumeScanning() }
-            .show()
+        if (decision.blockFound && decision.missing.isEmpty()) {
+            AlertDialog.Builder(this)
+                .setTitle("АМР-4")
+                .setMessage("Блок привязан полностью.\nБаза: ${decision.baseHex}")
+                .setPositiveButton("Ок", null)
+                .setOnDismissListener { resumeScanning() }
+                .show()
+            return true
+        }
+
+        val intent = Intent(this, AmrBindActivity::class.java)
+            .putExtra(AmrBindActivity.EXTRA_BASE_HEX, decision.baseHex)
+            .putExtra(AmrBindActivity.EXTRA_OCCUPIED, rows.map { it.num }.toIntArray())
+            .putExtra(AmrBindActivity.EXTRA_MAX_SLOT, 250)
+        if (decision.blockFound) {
+            // блок есть, есть непривязанное — допривязка
+            intent.putExtra(AmrBindActivity.EXTRA_MODE, AmrBindActivity.MODE_AMEND)
+            intent.putExtra(
+                AmrBindActivity.EXTRA_PRESET,
+                decision.missing.map { it.title }.toTypedArray()
+            )
+        } else {
+            // первый запуск: полный мастер
+            intent.putExtra(AmrBindActivity.EXTRA_MODE, AmrBindActivity.MODE_FULL)
+        }
+        resultText.text = "Составное УСО: АМР-4 (база ${decision.baseHex})\nОткрываю мастер привязки…"
+        startActivityForResult(intent, REQ_AMR)
         return true
     }
-
-    val intent = Intent(this, AmrBindActivity::class.java)
-        .putExtra(AmrBindActivity.EXTRA_BASE_HEX, decision.baseHex)
-        .putExtra(AmrBindActivity.EXTRA_OCCUPIED, rows.map { it.num }.toIntArray())
-        .putExtra(AmrBindActivity.EXTRA_MAX_SLOT, 250)
-    if (decision.blockFound) {
-        // блок есть, есть непривязанное — допривязка
-        intent.putExtra(AmrBindActivity.EXTRA_MODE, AmrBindActivity.MODE_AMEND)
-        intent.putExtra(
-            AmrBindActivity.EXTRA_PRESET,
-            decision.missing.map { it.title }.toTypedArray()
-        )
-    } else {
-        // первый запуск: полный мастер
-        intent.putExtra(AmrBindActivity.EXTRA_MODE, AmrBindActivity.MODE_FULL)
-    }
-    resultText.text = "Составное УСО: АМР-4 (база ${decision.baseHex})\nОткрываю мастер привязки…"
-    startActivityForResult(intent, REQ_AMR)
-    return true
-}
-
-// Приём результата мастера: раскладываем строки "slot;hex;title" в таблицу
-override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-    super.onActivityResult(requestCode, resultCode, data)
-    if (requestCode == REQ_AMR) {
-        if (resultCode == RESULT_OK && data != null) {
-            val payload = data.getStringExtra(AmrBindActivity.RESULT_RECORDS).orEmpty()
-            for (line in payload.split("\n")) {
-                if (line.isBlank()) continue
-                val p = line.split(";", limit = 3)
-                if (p.size < 3) continue
-                val slot = p[0].toIntOrNull() ?: continue
-                val hex = p[1]
-                val title = p[2]
-                rows.removeAll { it.num == slot }   // слот мог быть занят плановой строкой
-                rows.add(DeviceRow(slot, title, hex, prodSerial = "", label = title))
-            }
-            rows.sortBy { it.num }
-            if (currentTable != null) {
-                saveCurrent()
-                Toast.makeText(
-                    this,
-                    "Записано в «${currentTable!!.nameWithoutExtension}»",
-                    Toast.LENGTH_SHORT
-                ).show()
-            } else {
-                Toast.makeText(this, "Записано. Выберите ППК/КС", Toast.LENGTH_LONG).show()
-                showFolderList()
-            }
-        }
-        resumeScanning()   // и после успешной привязки, и после отмены мастера
-    }
-}
-
 
     // Выбор порядкового номера строки: 1..250, с возможностью замены.
     // prodSn — производственный серийник (только для показа в диалоге),
@@ -1754,10 +1755,10 @@ override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) 
                         Toast.makeText(this, "Номер должен быть от 1 до 250", Toast.LENGTH_SHORT).show()
                     }
                     hex.isNotBlank() && rows.any { it.serial == hex } -> {
-    val existingRow = rows.first { it.serial == hex }
-    dialog.dismiss()
-    askRebindSlot(existingRow, type, prodSn, hex)
-}
+                        val existingRow = rows.first { it.serial == hex }
+                        dialog.dismiss()
+                        askRebindSlot(existingRow, type, prodSn, hex)
+                    }
                     else -> {
                         val existingDevice = rows.find { it.num == num }
                         val planned = existingDevice != null && existingDevice.serial.isBlank()
