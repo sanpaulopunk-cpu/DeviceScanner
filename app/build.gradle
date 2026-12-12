@@ -3,24 +3,24 @@ plugins {
     id 'org.jetbrains.kotlin.android' version '1.9.24'
 }
 
-
 android {
     namespace 'com.example.devicescanner'
     compileSdk 34
 
 
     signingConfigs {
-        getByName("debug") {
-            val ksFile = file("debug.keystore")
+        debug {
+            def ksFile = file("debug.keystore")
             if (ksFile.exists()) {
-                storeFile = ksFile
-                storePassword = System.getenv("KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("KEY_ALIAS")
-                keyPassword = System.getenv("KEY_PASSWORD")
+                storeFile ksFile
+                storePassword System.getenv("KEYSTORE_PASSWORD")
+                keyAlias System.getenv("KEY_ALIAS")
+                keyPassword System.getenv("KEY_PASSWORD")
             }
             // если файла нет (локальный запуск) — работает стандартный debug-ключ
         }
     }
+
 
     defaultConfig {
         applicationId "com.example.devicescanner"
@@ -83,10 +83,8 @@ dependencies {
     // OkHttp
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
 
-
     // Jsoup
     implementation 'org.jsoup:jsoup:1.16.1'
-
     testImplementation 'junit:junit:4.13.2'
     androidTestImplementation 'androidx.test.ext:junit:1.1.5'
     androidTestImplementation 'androidx.test.espresso:espresso-core:3.5.1'
