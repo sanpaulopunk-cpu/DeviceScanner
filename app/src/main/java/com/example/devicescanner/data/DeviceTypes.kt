@@ -76,10 +76,10 @@ object DeviceTypes {
 
     // ---------- Работа с HEX блока АМР-4 ----------
 
-    private fun hexToInt(hex: String): Int? =
+    fun hexToInt(hex: String): Int? =
         hex.trim().removePrefix("0x").removePrefix("0X").toIntOrNull(16)
 
-    private fun intToHex(value: Int): String = value.toString(16).uppercase()
+    fun intToHex(value: Int): String = value.toString(16).uppercase()
 
     // HEX части блока: базовый HEX (сам АМР) минус смещение.
     // partHex("642b9", 2) → "642B7"
