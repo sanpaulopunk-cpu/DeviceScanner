@@ -1011,11 +1011,10 @@ private fun showTableMenu(folder: File, table: File) {
     root.addView(viewTableButton)
 }
     // Дозаполнение HEX для строк, привязанных без интернета:
+// Дозаполнение HEX для строк, привязанных без интернета:
 // запускаем тот же запрос, что и при привязке, для каждой строки с пустым HEX
-// Дозаполнение HEX для строк, привязанных без интернета
-// Дозаполнение HEX для строк, привязанных без интернета
-val targets = if (row != null) listOf(row)
-              else rows.filter { it.serial.isBlank() && it.prodSerial.isNotBlank() }
+private fun refreshMissingHex() {
+    val targets = rows.filter { it.serial.isBlank() }
     if (targets.isEmpty()) {
         Toast.makeText(this, "Все строки уже с HEX", Toast.LENGTH_SHORT).show()
         return
@@ -1028,13 +1027,17 @@ val targets = if (row != null) listOf(row)
     exportExecutor.execute {
         val updated = mutableListOf<DeviceRow>()
         var failed = 0
-        for (r in targets) {
+        for (row in targets) {
             val hex: String? = try {
-                lookupHex(r)
+                lookupHex(row)
             } catch (e: Exception) {
                 null
             }
-            if (hex.isNullOrBlank()) failed++ else updated += r.copy(serial = hex)
+            if (hex.isNullOrBlank()) {
+                failed++
+            } else {
+                updated += row.copy(serial = hex)
+            }
         }
         runOnUiThread {
             if (updated.isNotEmpty()) {
@@ -1054,7 +1057,6 @@ val targets = if (row != null) listOf(row)
     }
 }
 
-
 private fun isOnline(): Boolean {
     val cm = getSystemService(android.content.Context.CONNECTIVITY_SERVICE)
             as android.net.ConnectivityManager
@@ -1062,24 +1064,27 @@ private fun isOnline(): Boolean {
     val caps = cm.getNetworkCapabilities(net) ?: return false
     return caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
 }
+
 // Получение HEX по производственному серийнику — тот же запрос,
 // что при обычной привязке, только по одной строке
 private fun lookupHex(row: DeviceRow): String? {
     val sn = row.prodSerial
     if (sn.isBlank()) return null
     return try {
-        val url = "https://devices.rubetek.com/sn/$sn"
-        val response = http.newCall(Request.Builder().url(url).build()).execute()
+        val response = http.newCall(
+            Request.Builder().url("https://devices.rubetek.com/sn/$sn").build()
+        ).execute()
         val html = response.body?.string().orEmpty()
         response.close()
         "HEX:\\s*([a-fA-F0-9]+)".toRegex()
-            .find(Jsoup.parse(html, url).text())
+            .find(Jsoup.parse(html, "https://devices.rubetek.com/sn/$sn").text())
             ?.groupValues?.get(1)
             ?.takeIf { it.isNotBlank() }
     } catch (e: Exception) {
         null
     }
 }
+
 
     // Спрятать основной экран, когда показан список
     private fun hideMainForList() {
