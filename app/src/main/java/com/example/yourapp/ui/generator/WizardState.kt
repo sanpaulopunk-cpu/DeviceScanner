@@ -6,6 +6,8 @@ object WizardState {
     var jkName: String = ""
     var params: com.example.yourapp.data.models.GenerationParams? = null
     var ppcNames: List<String> = emptyList()
+    // после строки: var ppcNames: List<String> = emptyList()
+    var ppcNameByFloor: MutableMap<Int, String> = mutableMapOf()
     var typicalNames: List<String> = emptyList()
     var typicalSlots: MutableMap<Int, Set<Int>> = mutableMapOf()
     var uniqueSuffix: String = "кв"
@@ -21,6 +23,8 @@ object WizardState {
         jkName = ""
         params = null
         ppcNames = emptyList()
+        // в reset(), после exceptionFloorList.clear():
+        ppcNameByFloor.clear()
         typicalNames = emptyList()
         typicalSlots.clear()
         uniqueSuffix = "кв"
