@@ -2,7 +2,7 @@ package com.example.devicescanner.data.printer
 
 import android.content.Context
 
-// Настройки печати Niimbot: размер этикетки, режим буфера, плотность,
+// Настройки печати Niimbot: размер этикетки, режим буфера, плотность.
 // состав наклейки (4 строки), режим авто-печати и разделитель частей.
 // Всё хранится в SharedPreferences приложения.
 object LabelSettings {
