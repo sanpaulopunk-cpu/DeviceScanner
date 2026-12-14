@@ -1148,74 +1148,69 @@ private fun lookupHex(row: DeviceRow): String? {
 }
 
         private fun showTableList(folder: File, firstLaunch: Boolean = false) {
-        hideMainForList()
-        currentFolder = folder
+    hideMainForList()
+    currentFolder = folder
 
-        // Кнопка «Назад» добавляется всегда, ДО любых проверок на пустоту
-        listContent.removeAllViews()
+    // Кнопка «Назад» добавляется всегда, ДО любых проверок на пустоту
+    listContent.removeAllViews()
+    listContent.addView(
+        listItemButton("← Назад к списку ЖК/Дом") { showFolderList() }
+    )
+
+    // Принтер и настройки печати — доступны до создания ППК/КС
+    listContent.addView(listItemButton("🖨 Принтер") {
+        startActivity(Intent(this, PrinterActivity::class.java))
+    })
+    listContent.addView(listItemButton("⚙ Настройки печати") {
+        PrintSettingsDialog.show(this)
+    })
+
+    val tables = tablesIn(folder)
+    listContent.addView(
+        sectionHeader("ЖК/Дом «${folder.name}»: ППК/КС ${tables.size} из $MAX_TABLES")
+    )
+
+    // Существующие таблицы — только если они есть
+    tables.forEach { t ->
         listContent.addView(
-            listItemButton("← Назад к списку ЖК/Дом") { showFolderList() }
-        )
-
-        // Принтер и настройки печати — доступны до создания ППК/КС
-        listContent.addView(listItemButton("🖨 Принтер") {
-            startActivity(Intent(this, PrinterActivity::class.java))
-        })
-        listContent.addView(listItemButton("⚙ Настройки печати") {
-            PrintSettingsDialog.show(this)
-        })
-
-        val tables = tablesIn(folder)
-        if (tables.isEmpty()) {
-            // Пустой дом — просто список с кнопкой создания, без диалогов
-            listContent.addView(sectionHeader("ЖК/Дом «${folder.name}»: ППК/КС 0 из $MAX_TABLES"))
-            listContent.addView(
-                listItemButton("＋ Создать ППК/КС") {
-                    createTable(folder) { showTableList(folder) }
-                }
+            listItemRow(
+                "${t.nameWithoutExtension} — занято слотов: ${countRows(t)} из 250",
+                onClick = {
+                    loadTable(t)
+                    showMainAfterChoice()
+                },
+                onMenu = { showTableMenu(folder, t) }
             )
-            listScroll.visibility = View.VISIBLE
-            return
-        }
-
-        listContent.addView(
-            sectionHeader("ЖК/Дом «${folder.name}»: ППК/КС ${tables.size} из $MAX_TABLES")
         )
-        tables.forEach { t ->
-            listContent.addView(
-                listItemRow(
-                    "${t.nameWithoutExtension} — занято слотов: ${countRows(t)} из 250",
-                    onClick = {
-                        loadTable(t)
-                        showMainAfterChoice()
-                    },
-                    onMenu = { showTableMenu(folder, t) }
-                )
-            )
-        }
-        // Просмотр содержимого выбранной таблицы, если она из этого ЖК/Дома
-        if (currentTable != null && currentTable!!.parentFile == folder) {
-            listContent.addView(
-                listItemButton("Просмотреть содержимое «${currentTable!!.nameWithoutExtension}»") {
-                    showTable()
-                }
-            )
-        }
-        listContent.addView(
-            listItemButton("＋ Создать ППК/КС") {
-                createTable(folder) { showTableList(folder) }
-            }
-        )
-        listContent.addView(
-            listItemButton("+++ Мастер генерации ППК/КС") {
-                val intent = Intent(this, GenerationParamsActivity::class.java)
-                intent.putExtra("JK_NAME", folder.name)
-                startActivity(intent)
-            }
-        )
-        listScroll.visibility = View.VISIBLE
-        updateTableButton()  // Добавляем эту строку
     }
+
+    // Просмотр содержимого выбранной таблицы, если она из этого ЖК/Дома
+    if (currentTable != null && currentTable!!.parentFile == folder) {
+        listContent.addView(
+            listItemButton("Просмотреть содержимое «${currentTable!!.nameWithoutExtension}»") {
+                showTable()
+            }
+        )
+    }
+
+    // Эти две кнопки — всегда, независимо от наличия ППК/КС
+    listContent.addView(
+        listItemButton("＋ Создать ППК/КС") {
+            createTable(folder) { showTableList(folder) }
+        }
+    )
+    listContent.addView(
+        listItemButton("+++ Мастер генерации ППК/КС") {
+            val intent = Intent(this, GenerationParamsActivity::class.java)
+            intent.putExtra("JK_NAME", folder.name)
+            startActivity(intent)
+        }
+    )
+
+    listScroll.visibility = View.VISIBLE
+    updateTableButton()
+}
+
 
 
     // Диалоги — только для создания и переименования
