@@ -87,6 +87,13 @@
             android:textColor="@color/textPrimary"
             android:textColorHint="@color/textSecondary"
             android:hint="241" />
+        <EditText
+    android:id="@+id/etSection"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:hint="Секция (например, 1)"
+    android:inputType="number"
+    android:singleLine="true" />
 
         <Button
             android:id="@+id/btnNext"
