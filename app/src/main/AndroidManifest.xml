@@ -28,6 +28,9 @@
         <activity
             android:name="com.example.yourapp.ui.generator.ExceptionFlatsActivity"
             android:exported="false" />
+        <activity
+        android:name=".AmrBindActivity"
+        android:exported="false" />
 
         <activity
             android:name=".SplashActivity"
