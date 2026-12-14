@@ -369,31 +369,32 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    // Меню для ППК/КС: переименовать / переместить / печать / экспорты / удалить
-    private fun showTableMenu(folder: File, table: File) {
-        val items = arrayOf(
-            "✏ Переименовать",
-            "📦 Переместить в другой ЖК/Дом",
-            "🖨 Печать на принтер (через буфер)",
-            "📤 Экспорт в Excel (для загрузки в ППК)",
-            "📤 Экспорт для передачи (JSON)",
-            "🗑 Удалить ППК/КС"
-        )
-        AlertDialog.Builder(this)
-            .setTitle("ППК/КС «${table.nameWithoutExtension}»")
-            .setItems(items) { _, which ->
-                when (which) {
-                    0 -> renameTable(folder, table)
-                    1 -> moveTable(folder, table)
-                    2 -> printTableToBuffer(table)
-                    3 -> exportToExcel(table)
-                    4 -> exportTableJson(folder, table)
-                    5 -> deleteTable(folder, table)
-                }
-            }
-            .setNegativeButton("Отмена", null)
-            .show()
+    // Меню для ППК/КС: переименовать / переместить / печать / экспорты / обновить HEX / удалить
+private fun showTableMenu(folder: File, table: File) {
+    // Сначала считаем строки без HEX — нужно до построения меню
+    val noHex = rows.count { it.serial.isBlank() }
+
+    // Пары: подпись пункта -> действие
+    val menu = mutableListOf<Pair<String, () -> Unit>>(
+        "✏ Переименовать" to { renameTable(folder, table) },
+        "📦 Переместить в другой ЖК/Дом" to { moveTable(folder, table) },
+        "🖨 Печать на принтер (через буфер)" to { printTableToBuffer(table) },
+        "📤 Экспорт в Excel (для загрузки в ППК)" to { exportToExcel(table) },
+        "📤 Экспорт для передачи (JSON)" to { exportTableJson(folder, table) }
+    )
+    if (noHex > 0) {
+        menu.add(noHex.let { "🔄 Обновить HEX ($it)" } to { refreshMissingHex(table) })
     }
+    menu.add("🗑 Удалить ППК/КС" to { deleteTable(folder, table) })
+
+    AlertDialog.Builder(this)
+        .setTitle("ППК/КС «${table.nameWithoutExtension}»")
+        .setItems(menu.map { it.first }.toTypedArray()) { _, which ->
+            menu[which].second()
+        }
+        .setNegativeButton("Отмена", null)
+        .show()
+}
 
     private fun renameFolder(folder: File) {
         askName(
