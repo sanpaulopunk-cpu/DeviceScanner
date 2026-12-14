@@ -48,6 +48,22 @@ object SectionGenerator {
         return flat
     }
 
+    // ---------- имена ППК/КС ----------
+
+    // Имя ППК/КС по умолчанию: «секция.этаж» (секция «0», если не указана).
+    // Дубли разрешены: «секция.этаж.N», N = максимальный существующий суффикс + 1.
+    // Устойчиво к удалению промежуточных: есть 1.5 и 1.5.3 → новая будет 1.5.4.
+    fun nextPpkName(section: String, floor: Int, existingNames: Collection<String>): String {
+        val base = "$section.$floor"
+        if (existingNames.none { it == base }) return base
+        var max = 1
+        for (name in existingNames) {
+            if (!name.startsWith("$base.")) continue
+            name.removePrefix("$base.").toIntOrNull()?.let { if (it > max) max = it }
+        }
+        return "$base.${max + 1}"
+    }
+
     // ---------- реестр групп ППК (нумерация с 1 на каждом этаже) ----------
 
     // Группа одного ППК (этажа): номер всегда с 1 внутри этажа.
@@ -73,7 +89,7 @@ object SectionGenerator {
         for (i in 0 until flats) {
             list.add(
                 PpkGroup(
-                    no = params.typicalGroups + i + 1,
+                    no = typicalGroupNames.size + i + 1,
                     name = dynamicGroupName(base + i, params), // «кв105» без пробелов
                     isDynamic = true
                 )
@@ -112,51 +128,66 @@ object SectionGenerator {
     // ---------- генерация секции ----------
 
     fun generate(
-    params: GenerationParams,
-    typicalGroupNames: List<String>,
-    uniqueSuffix: String,
-    typicalSlots: Map<Int, Set<Int>> = emptyMap(),
-    uniqueSlots: Map<Int, Set<Int>> = emptyMap(),
-    exceptionFlats: Map<Int, Int> = emptyMap()
-): Section {
-    val (startFloor, endFloor) = parseFloorsRange(params.floors)
-    val slots = mutableListOf<Slot>()
-    val zones = mutableListOf<Zone>()
+        params: GenerationParams,
+        typicalGroupNames: List<String>,
+        uniqueSuffix: String,
+        typicalSlots: Map<Int, Set<Int>> = emptyMap(),
+        uniqueSlots: Map<Int, Set<Int>> = emptyMap(),
+        exceptionFlats: Map<Int, Int> = emptyMap()
+    ): Section {
+        val (startFloor, endFloor) = parseFloorsRange(params.floors)
+        val slots = mutableListOf<Slot>()
+        val zones = mutableListOf<Zone>()
 
-    typicalGroupNames.forEachIndexed { idx, name ->
-        zones.add(Zone(number = idx + 1, name = name, slotNumbers = emptyList()))
-    }
-
-    for (floor in startFloor..endFloor) {
-        // Раскладка слотов повторяется на каждом этаже-ППК:
-        // нумерация слотов внутри каждого ППК всегда с 1
-        val used = mutableSetOf<Int>()
-
-        // 1. Типовые группы — слоты из пикера TypicalGroupsActivity
-        typicalSlots.forEach { (groupNo, slotSet) ->
-            slotSet.forEach { sn ->
-                used.add(sn)
-                slots.add(
-                    Slot(
-                        slotNumber = sn,
-                        flatNumber = 0,
-                        floor = floor,
-                        groupId = groupNo,
-                        servicePPCNumber = floor
-                    )
-                )
-            }
+        typicalGroupNames.forEachIndexed { idx, name ->
+            zones.add(Zone(number = idx + 1, name = name, slotNumbers = emptyList()))
         }
 
-        // 2. Квартиры — слоты из пикера UniqueGroupsActivity,
-        //    у квартиры без выбора — первый свободный слот ППК
-        val flats = flatsOnFloor(floor, params, exceptionFlats)
-        val base = firstFlatOnFloor(floor, startFloor, params, exceptionFlats)
-        for (i in 0 until flats) {
-            val groupId = params.typicalGroups + i + 1
-            val planned = uniqueSlots[i + 1].orEmpty()
-            if (planned.isNotEmpty()) {
-                planned.forEach { sn ->
+        for (floor in startFloor..endFloor) {
+            // Раскладка слотов повторяется на каждом этаже-ППК:
+            // нумерация слотов внутри каждого ППК всегда с 1
+            val used = mutableSetOf<Int>()
+
+            // 1. Типовые группы — слоты из пикера TypicalGroupsActivity
+            typicalSlots.forEach { (groupNo, slotSet) ->
+                slotSet.forEach { sn ->
+                    used.add(sn)
+                    slots.add(
+                        Slot(
+                            slotNumber = sn,
+                            flatNumber = 0,
+                            floor = floor,
+                            groupId = groupNo,
+                            servicePPCNumber = floor
+                        )
+                    )
+                }
+            }
+
+            // 2. Квартиры — слоты из пикера UniqueGroupsActivity,
+            //    у квартиры без выбора — первый свободный слот ППК
+            val flats = flatsOnFloor(floor, params, exceptionFlats)
+            val base = firstFlatOnFloor(floor, startFloor, params, exceptionFlats)
+            for (i in 0 until flats) {
+                val groupId = typicalGroupNames.size + i + 1
+                val planned = uniqueSlots[i + 1].orEmpty()
+                if (planned.isNotEmpty()) {
+                    planned.forEach { sn ->
+                        used.add(sn)
+                        slots.add(
+                            Slot(
+                                slotNumber = sn,
+                                flatNumber = base + i,
+                                floor = floor,
+                                groupId = groupId,
+                                servicePPCNumber = floor
+                            )
+                        )
+                    }
+                } else {
+                    var sn = 1
+                    while (sn in used && sn < 250) sn++
+                    if (sn in used) continue   // все 250 заняты — квартиру пропускаем, дубль не создаём
                     used.add(sn)
                     slots.add(
                         Slot(
@@ -168,33 +199,17 @@ object SectionGenerator {
                         )
                     )
                 }
-            } else {
-                var sn = 1
-                while (sn in used && sn < 250) sn++
-                if (sn <= 250) {
-                    used.add(sn)
-                    slots.add(
-                        Slot(
-                            slotNumber = sn,
-                            flatNumber = base + i,
-                            floor = floor,
-                            groupId = groupId,
-                            servicePPCNumber = floor
-                        )
-                    )
-                }
             }
         }
-    }
 
-    return Section(
-        id = "section_${System.currentTimeMillis()}",
-        floors = (startFloor..endFloor).toList(),
-        zones = zones,
-        ppcs = emptyList(),
-        slots = slots
-    )
-}
+        return Section(
+            id = "section_${System.currentTimeMillis()}",
+            floors = (startFloor..endFloor).toList(),
+            zones = zones,
+            ppcs = emptyList(),
+            slots = slots
+        )
+    }
 
     // Имя динамической группы (сохранено для совместимости со старыми вызовами).
     // Теперь приписка стоит СПЕРЕДИ: «кв105», без пробелов —
