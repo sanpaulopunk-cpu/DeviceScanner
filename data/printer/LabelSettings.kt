@@ -46,23 +46,29 @@ object LabelSettings {
     // ---------- состав наклейки: 4 строки ----------
 
     fun parts(ctx: Context): List<LabelPart?> {
-        val raw = prefs(ctx).getString("parts", "SLOT,TYPE,GROUP,") ?: "SLOT,TYPE,GROUP,"
-        val all = LabelPart.values()
-        val out = mutableListOf<LabelPart?>()
-        raw.split(",").take(4).forEach { token ->
-            if (token.isBlank()) out.add(null)
-            else out.add(all.firstOrNull { it.name == token.trim() })
+    val raw = prefs(ctx).getString("parts", "SLOT,TYPE,GROUP,") ?: "SLOT,TYPE,GROUP,"
+    val out = mutableListOf<LabelPart?>()
+    raw.split(",").take(4).forEach { token ->
+        if (token.isBlank()) {
+            out.add(null)
+        } else {
+            // Используем fromTitle для поиска по title — поддерживает новые SECTION/FLOOR
+            val part = LabelPart.fromTitle(token.trim())
+            out.add(part)
         }
-        while (out.size < 4) out.add(null)
-        return out
     }
+    // Дополнение до 4 элементов, если нужно
+    while (out.size < 4) out.add(null)
+    return out
+}
 
     fun setParts(ctx: Context, parts: List<LabelPart?>) {
-        val s = (parts + listOf<LabelPart?>(null, null, null, null))
-            .take(4)
-            .joinToString(",") { it?.name ?: "" }
-        prefs(ctx).edit().putString("parts", s).apply()
+    // Берём первые 4 элемента, заменяем null на пустую строку
+    val s = parts.take(4).joinToString(",") { part ->
+        part?.title ?: ""  // сохраняем title, например «Секция», «Этаж»
     }
+    prefs(ctx).edit().putString("parts", s).apply()
+}
 
     // ---------- авто-печать после скана: always / ask / never ----------
 
