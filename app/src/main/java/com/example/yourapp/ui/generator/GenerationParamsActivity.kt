@@ -11,8 +11,6 @@ import androidx.core.content.ContextCompat
 import com.example.devicescanner.R
 import com.example.yourapp.data.models.GenerationParams
 
-
-
 class GenerationParamsActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -20,12 +18,14 @@ class GenerationParamsActivity : AppCompatActivity() {
         setContentView(R.layout.activity_generation_params)
         WizardState.reset() // каждая новая генерация начинается с чистого состояния
 
+        val etSection = findViewById<EditText>(R.id.etSection)
         val etFloors = findViewById<EditText>(R.id.etFloors)
         val etExclusions = findViewById<EditText>(R.id.etExclusions)
         val etFlatsTypical = findViewById<EditText>(R.id.etFlatsTypical)
         val etTypicalGroups = findViewById<EditText>(R.id.etTypicalGroups)
         val etFirstFlat = findViewById<EditText>(R.id.etFirstFlat)
 
+        setupEditTextColors(etSection)
         setupEditTextColors(etFloors)
         setupEditTextColors(etExclusions)
         setupEditTextColors(etFlatsTypical)
@@ -36,8 +36,16 @@ class GenerationParamsActivity : AppCompatActivity() {
             setTextColor(Color.WHITE)
             setBackgroundColor(Color.rgb(0, 122, 255))
             setOnClickListener {
+                val section = etSection.text.toString().trim()
                 val typical = etTypicalGroups.text.toString().toIntOrNull() ?: 0
                 val flats = etFlatsTypical.text.toString().toIntOrNull() ?: 0
+
+                // Секция обязательна — без неё мастер не идёт дальше
+                if (section.isEmpty()) {
+                    Toast.makeText(this@GenerationParamsActivity,
+                        "Укажите секцию — генерация без неё запрещена", Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
                 if (typical <= 0 || flats <= 0) {
                     Toast.makeText(this@GenerationParamsActivity,
                         "Заполните типовые группы и квартиры на этаже", Toast.LENGTH_LONG).show()
@@ -50,9 +58,28 @@ class GenerationParamsActivity : AppCompatActivity() {
                     return@setOnClickListener
                 }
 
+                val floorsRaw = etFloors.text.toString()
+                val floorList = parseFloors(floorsRaw)
+                if (floorList.isEmpty()) {
+                    Toast.makeText(this@GenerationParamsActivity,
+                        "Укажите хотя бы один этаж", Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
+                val exclusions = parseFloors(etExclusions.text.toString())
+                // Исключения не должны ссылаться на этажи вне диапазона
+                val unknown = exclusions.filter { it !in floorList }
+                if (unknown.isNotEmpty()) {
+                    Toast.makeText(this@GenerationParamsActivity,
+                        "Исключения ${unknown.joinToString(", ")} не входят в этажи: «$floorsRaw»",
+                        Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
+
                 WizardState.jkName = intent.getStringExtra("JK_NAME") ?: ""
+                WizardState.section = section
+                WizardState.typicalFloorCount = floorList.size
                 WizardState.params = GenerationParams(
-                    floors = etFloors.text.toString(),
+                    floors = floorsRaw,
                     exclusions = etExclusions.text.toString(),
                     flatsPerTypicalFloor = flats,
                     flatsPerExceptionFloors = "",
@@ -61,7 +88,7 @@ class GenerationParamsActivity : AppCompatActivity() {
                 )
 
                 WizardState.exceptionFloorList.clear()
-                WizardState.exceptionFloorList.addAll(parseFloors(etExclusions.text.toString()))
+                WizardState.exceptionFloorList.addAll(exclusions)
                 startActivity(Intent(this@GenerationParamsActivity, ExceptionFlatsActivity::class.java))
             }
         }
