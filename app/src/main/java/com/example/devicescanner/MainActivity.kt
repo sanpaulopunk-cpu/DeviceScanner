@@ -2480,7 +2480,7 @@ class MainActivity : AppCompatActivity() {
                         name.take(27),
                         typeShort.take(9),
                         zone.take(6),
-                        DeviceTypes.hexOf(r.serial).ifBlank { r.serial }
+                        r.serial
                     )
                 )
             }
