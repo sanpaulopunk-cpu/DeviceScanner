@@ -1013,8 +1013,12 @@ private fun showTableMenu(folder: File, table: File) {
     // Дозаполнение HEX для строк, привязанных без интернета:
 // запускаем тот же запрос, что и при привязке, для каждой строки с пустым HEX
 // Дозаполнение HEX для строк, привязанных без интернета
+// Дозаполнение HEX для строк, привязанных без интернета
 private fun refreshMissingHex(row: DeviceRow? = null) {
-    val targets = if (row != null) listOf(row) else rows.filter { it.serial.isBlank() }
+    // пустой HEX, но серийник есть — это реальные привязанные без сети устройства;
+    // плановые строки с пустым серийником не трогаем
+    val targets = if (row != null) listOf(row)
+                  else rows.filter { it.hex.isBlank() && it.prodSerial.isNotBlank() }
     if (targets.isEmpty()) {
         Toast.makeText(this, "Все строки уже с HEX", Toast.LENGTH_SHORT).show()
         return
@@ -1027,17 +1031,13 @@ private fun refreshMissingHex(row: DeviceRow? = null) {
     exportExecutor.execute {
         val updated = mutableListOf<DeviceRow>()
         var failed = 0
-        for (row in targets) {
+        for (r in targets) {
             val hex: String? = try {
-                lookupHex(row)
+                lookupHex(r)
             } catch (e: Exception) {
                 null
             }
-            if (hex.isNullOrBlank()) {
-                failed++
-            } else {
-                updated += row.copy(serial = hex)
-            }
+            if (hex.isNullOrBlank()) failed++ else updated += r.copy(hex = hex)
         }
         runOnUiThread {
             if (updated.isNotEmpty()) {
@@ -1057,6 +1057,7 @@ private fun refreshMissingHex(row: DeviceRow? = null) {
     }
 }
 
+
 private fun isOnline(): Boolean {
     val cm = getSystemService(android.content.Context.CONNECTIVITY_SERVICE)
             as android.net.ConnectivityManager
@@ -1070,13 +1071,12 @@ private fun lookupHex(row: DeviceRow): String? {
     val sn = row.prodSerial
     if (sn.isBlank()) return null
     return try {
-        val response = http.newCall(
-            Request.Builder().url("https://devices.rubetek.com/sn/$sn").build()
-        ).execute()
+        val url = "https://devices.rubetek.com/sn/$sn"
+        val response = http.newCall(Request.Builder().url(url).build()).execute()
         val html = response.body?.string().orEmpty()
         response.close()
         "HEX:\\s*([a-fA-F0-9]+)".toRegex()
-            .find(Jsoup.parse(html, "https://devices.rubetek.com/sn/$sn").text())
+            .find(Jsoup.parse(html, url).text())
             ?.groupValues?.get(1)
             ?.takeIf { it.isNotBlank() }
     } catch (e: Exception) {
