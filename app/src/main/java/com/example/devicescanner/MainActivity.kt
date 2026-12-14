@@ -67,7 +67,7 @@ import com.example.devicescanner.data.CompositeBinding
 class MainActivity : AppCompatActivity() {
 
     // Группа ППК: типовая (имя одинаково на любом этаже) или динамическая.
-    // (имя = приписка + номер квартиры, напр. «кв105»)
+    // (имя = приписка + номер квартиры, напр. «кв105»).
     data class GroupDef(val no: Int, val name: String, val isDynamic: Boolean)
 
     // serial — HEX устройства (радио-ID), он нужен для привязки к ППК.
