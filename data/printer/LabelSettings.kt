@@ -52,15 +52,14 @@ object LabelSettings {
         if (token.isBlank()) {
             out.add(null)
         } else {
-            // Используем fromTitle для поиска по title — поддерживает новые SECTION/FLOOR
             val part = LabelPart.fromTitle(token.trim())
             out.add(part)
         }
     }
-    // Дополнение до 4 элементов, если нужно
     while (out.size < 4) out.add(null)
     return out
 }
+
 
     fun setParts(ctx: Context, parts: List<LabelPart?>) {
     val s = parts.take(4).joinToString(",") { part ->
