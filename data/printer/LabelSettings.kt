@@ -63,7 +63,6 @@ object LabelSettings {
 }
 
     fun setParts(ctx: Context, parts: List<LabelPart?>) {
-    // Берём первые 4 элемента, заменяем null на пустую строку
     val s = parts.take(4).joinToString(",") { part ->
         part?.title ?: ""  // сохраняем title, например «Секция», «Этаж»
     }
