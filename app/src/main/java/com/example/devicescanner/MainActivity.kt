@@ -383,7 +383,7 @@ private fun showTableMenu(folder: File, table: File) {
         "📤 Экспорт для передачи (JSON)" to { exportTableJson(folder, table) }
     )
     if (noHex > 0) {
-        menu.add(noHex.let { "🔄 Обновить HEX ($it)" } to { refreshMissingHex(table) })
+        menu.add(noHex.let { "🔄 Обновить HEX ($it)" } to { refreshMissingHex() })
     }
     menu.add("🗑 Удалить ППК/КС" to { deleteTable(folder, table) })
 
