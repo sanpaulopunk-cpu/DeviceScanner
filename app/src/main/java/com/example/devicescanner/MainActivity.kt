@@ -474,6 +474,34 @@ private fun showTableMenu(folder: File, table: File) {
             showFolderList()
         }
     }
+    // Обобщённая сборка состава: работает и с открытой таблицей, и с файлом.
+    // ppkName — название ППК/КС для части LabelPart.PPK, groupOf — поиск группы по слоту,
+    // section/floor — метаданные ППК/КС для частей LabelPart.SECTION и LabelPart.FLOOR
+    private fun composedLabelFor(
+        num: Int, type: String, serial: String, custom: String,
+        ppkName: String?, groupOf: (Int) -> String?,
+        section: String? = null, floor: String? = null
+    ): Pair<List<String>, String?> {
+        val textParts = mutableListOf<String>()
+        var qr: String? = null
+        for (p in LabelSettings.parts(this)) when (p) {
+            LabelPart.SLOT -> textParts.add(num.toString())
+            LabelPart.TYPE -> if (type.isNotBlank()) textParts.add(type)
+            LabelPart.GROUP -> groupOf(num)?.let { if (it.isNotBlank()) textParts.add(it) }
+            LabelPart.PPK -> ppkName?.let { textParts.add(it) }
+            LabelPart.SECTION -> if (!section.isNullOrBlank()) textParts.add(section)
+            LabelPart.FLOOR -> if (!floor.isNullOrBlank()) textParts.add(floor)
+            LabelPart.QR_SERIAL -> if (qr == null) qr = serial
+            LabelPart.QR_HEX -> if (qr == null) qr = serial.uppercase()
+            LabelPart.SERIAL -> textParts.add(serial)
+            LabelPart.CUSTOM -> if (custom.isNotBlank()) textParts.add(custom)
+            null -> {}
+        }
+        // Автоматический режим: все части всегда одной строкой.
+        // Разделитель — точка, как в буферных фрагментах (FRAGMENT_SEPARATOR)
+        val line = textParts.joinToString(".")
+        return (if (line.isNotBlank()) listOf(line) else emptyList()) to qr
+    }
 
     private fun deleteTable(folder: File, table: File) {
         confirmDelete(
@@ -2161,7 +2189,7 @@ private fun lookupHex(row: DeviceRow): String? {
         return g to r
     }
 
-    // Печать файла ППК/КС через буфер: фрагменты льются по одному,
+        // Печать файла ППК/КС через буфер: фрагменты льются по одному,
     // листы печатаются строго последовательно, последний — с добивкой
     private fun printTableToBuffer(table: File) {
         if (!NiimbotPrinter.get().connected) {
@@ -2174,6 +2202,7 @@ private fun lookupHex(row: DeviceRow): String? {
             Toast.makeText(this, "В файле нет заполненных слотов", Toast.LENGTH_LONG).show()
             return
         }
+        val (sec, fl) = tableMeta(table)   // секция/этаж из шапки #TABLE файла
 
         fun go() {
             val ppk = table.nameWithoutExtension
@@ -2187,7 +2216,11 @@ private fun lookupHex(row: DeviceRow): String? {
             val sheets = mutableListOf<Bitmap>()
             var fed = 0
             occupied.forEach { r ->
-                val (texts, qr) = composedLabelFor(r.num, r.type, r.serial, "", ppk, groupOf)
+                val (texts, qr) = composedLabelFor(
+                    r.num, r.type, r.serial, "", ppk, groupOf,
+                    sec.takeIf { it.isNotBlank() },
+                    fl.takeIf { it.isNotBlank() }
+                )
                 LabelBuffer.add(LabelBuffer.Fragment(texts, qr)) { renderOneFragment(it) }
                     ?.let { s -> fed += LabelBuffer.CAPACITY; sheets.add(s) }
             }
@@ -2209,6 +2242,7 @@ private fun lookupHex(row: DeviceRow): String? {
                 .show()
         } else go()
     }
+
 
     // Печать списка листов строго по одному: следующий — после завершения
     // предыдущего. При ошибке цепочка останавливается
@@ -2260,9 +2294,13 @@ private fun lookupHex(row: DeviceRow): String? {
     private fun composedLabel(
         num: Int, type: String, serial: String, custom: String
     ): Pair<List<String>, String?> =
-        composedLabelFor(num, type, serial, custom, currentTable?.nameWithoutExtension) { slot ->
-            findGroup(slot)
-        }
+        composedLabelFor(
+            num, type, serial, custom,
+            currentTable?.nameWithoutExtension,
+            { slot -> findGroup(slot) },
+            currentSection.takeIf { it.isNotBlank() },
+            currentFloor.takeIf { it.isNotBlank() }
+        )
 
     // Группа УСО: сначала из текущей таблицы-раскладки,
     // потом из файла раскладки рядом (старые таблицы)
