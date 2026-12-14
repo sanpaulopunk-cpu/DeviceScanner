@@ -63,8 +63,7 @@ import com.example.devicescanner.ui.printer.PrintSettingsDialog
 import com.example.devicescanner.data.naturalCompare
 import com.example.devicescanner.data.Updater
 import com.example.devicescanner.data.CompositeBinding
-import com.example.yourapp.data.generators.SectionGenerator
-import com.example.yourapp.data.models.Section
+
 
 class MainActivity : AppCompatActivity() {
 
