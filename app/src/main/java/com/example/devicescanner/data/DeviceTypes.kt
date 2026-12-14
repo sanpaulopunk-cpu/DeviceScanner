@@ -129,10 +129,10 @@ object DeviceTypes {
 
     // ---------- Обычные (несоставные) УСО — как было ----------
 
-    // Извлекает код модели (цифры 3–6 серийного номера)
-    // Пример: 1101292602000337 → 0129 → код 129
+    // Извлекает код модели (цифры 4–6 серийного номера)
+// Пример: 1010622412001052 → 062 → код 62
     fun codeOf(serial: String): Int? =
-        serial.take(6).takeLast(4).toIntOrNull()
+        serial.take(6).takeLast(3).toIntOrNull()
 
     // Возвращает короткий тип по серийнику
     fun shortType(serial: String): String? {
@@ -176,6 +176,7 @@ object DeviceTypes {
         657 to "МДА",
         985 to "РР",
         1007 to "МДА",
+        1062 to "АМР",
         7969 to "ИПП",
         8026 to "ИПДЛ",
         8972 to "МДА",
@@ -185,8 +186,8 @@ object DeviceTypes {
 
     // Функция идентификации: возвращает тип или null для неизвестных серийников
     fun identify(serial: String): String? {
-        if (serial.length < 6 || !serial.startsWith("110")) return null
-        val code = codeOf(serial) ?: return null
-        return CODE_TO_TYPE[code] // тип или null = «неизв.»
-    }
+    if (serial.length < 6) return null
+    val code = codeOf(serial) ?: return null
+    return CODE_TO_TYPE[code]
+}
 }
