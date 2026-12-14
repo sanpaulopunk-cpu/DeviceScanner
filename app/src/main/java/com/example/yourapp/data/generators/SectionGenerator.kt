@@ -50,19 +50,21 @@ object SectionGenerator {
 
     // ---------- имена ППК/КС ----------
 
-    // Имя ППК/КС по умолчанию: «секция.этаж» (секция «0», если не указана).
-    // Дубли разрешены: «секция.этаж.N», N = максимальный существующий суффикс + 1.
-    // Устойчиво к удалению промежуточных: есть 1.5 и 1.5.3 → новая будет 1.5.4.
-    fun nextPpkName(section: String, floor: Int, existingNames: Collection<String>): String {
-        val base = "$section.$floor"
-        if (existingNames.none { it == base }) return base
-        var max = 1
-        for (name in existingNames) {
-            if (!name.startsWith("$base.")) continue
-            name.removePrefix("$base.").toIntOrNull()?.let { if (it > max) max = it }
-        }
-        return "$base.${max + 1}"
+    // Универсальное имя без коллизий: если base свободен — вернёт base,
+// иначе «base.N», N = максимальный существующий суффикс + 1
+fun uniqueName(base: String, existing: Collection<String>): String {
+    if (existing.none { it == base }) return base
+    var max = 1
+    for (name in existing) {
+        if (!name.startsWith("$base.")) continue
+        name.removePrefix("$base.").toIntOrNull()?.let { if (it > max) max = it }
     }
+    return "$base.${max + 1}"
+}
+
+// Имя ППК/КС по умолчанию: «секция.этаж» (секция «0», если не указана)
+fun nextPpkName(section: String, floor: Int, existingNames: Collection<String>): String =
+    uniqueName("$section.$floor", existingNames)
 
     // ---------- реестр групп ППК (нумерация с 1 на каждом этаже) ----------
 
