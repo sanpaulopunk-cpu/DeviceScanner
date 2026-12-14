@@ -27,5 +27,7 @@ object WizardState {
         uniqueSlots.clear()
         exceptionFlats.clear()
         exceptionFloorList.clear()
+        section = ""            // старая секция не должна протекать в новую генерацию
+        typicalFloorCount = 0
     }
 }
