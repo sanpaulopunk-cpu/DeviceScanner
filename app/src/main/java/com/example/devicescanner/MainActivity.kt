@@ -382,11 +382,12 @@ private fun showTableMenu(folder: File, table: File) {
         "📤 Экспорт в Excel (для загрузки в ППК)" to { exportToExcel(table) },
         "📤 Экспорт для передачи (JSON)" to { exportTableJson(folder, table) }
     )
-    if (noHex > 0) {
-        menu.add(noHex.let { "🔄 Обновить HEX ($it)" } to { refreshMissingHex() })
-    }
+    iif (noHex > 0) {
+    menu.add("🔄 Обновить HEX ($noHex)" to { refreshMissingHex() })
+}
+    menu.add("🧹 Очистить слот" to { promptClearSlot() })
     menu.add("🗑 Удалить ППК/КС" to { deleteTable(folder, table) })
-
+    
     AlertDialog.Builder(this)
         .setTitle("ППК/КС «${table.nameWithoutExtension}»")
         .setItems(menu.map { it.first }.toTypedArray()) { _, which ->
@@ -670,6 +671,46 @@ private fun showTableMenu(folder: File, table: File) {
             }
         }
     }
+    // Очистка слота из таблицы
+    private fun promptClearSlot() {
+    val input = android.widget.EditText(this).apply {
+        hint = "Номер слота"
+        inputType = android.text.InputType.TYPE_CLASS_NUMBER
+    }
+    androidx.appcompat.app.AlertDialog.Builder(this)
+        .setTitle("Очистить слот")
+        .setMessage("Тип, серийник и HEX будут стёрты, название вернётся к виду «№слота + тип + группа»")
+        .setView(input)
+        .setPositiveButton("Очистить") { _, _ ->
+            val num = input.text.toString().trim().toIntOrNull()
+            if (num == null || num < 1) {
+                Toast.makeText(this, "Некорректный номер слота", Toast.LENGTH_SHORT).show()
+            } else {
+                clearSlot(num)
+            }
+        }
+        .setNegativeButton("Отмена", null)
+        .show()
+}
+
+private fun clearSlot(num: Int) {
+    val row = rows.firstOrNull { it.num == num } ?: run {
+        Toast.makeText(this, "Слот $num пуст — очищать нечего", Toast.LENGTH_SHORT).show()
+        return
+    }
+    if (row.prodSerial.isBlank() && row.serial.isBlank()) {
+        Toast.makeText(this, "Слот $num уже чистый", Toast.LENGTH_SHORT).show()
+        return
+    }
+    rows[rows.indexOf(row)] = row.copy(
+        prodSerial = "",
+        serial = "",
+        name = nameForSlot(num, "", groupOf(row))
+    )
+    if (currentTable != null) saveCurrent()
+    refreshTable()   // ← подставь свой метод перерисовки, если он называется иначе
+    Toast.makeText(this, "Слот $num очищен", Toast.LENGTH_SHORT).show()
+}
 
     // ---------- экспорт JSON (для передачи на другое устройство) ----------
 
