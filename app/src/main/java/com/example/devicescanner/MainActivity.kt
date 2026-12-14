@@ -382,7 +382,7 @@ private fun showTableMenu(folder: File, table: File) {
         "📤 Экспорт в Excel (для загрузки в ППК)" to { exportToExcel(table) },
         "📤 Экспорт для передачи (JSON)" to { exportTableJson(folder, table) }
     )
-    iif (noHex > 0) {
+    if (noHex > 0) {
     menu.add("🔄 Обновить HEX ($noHex)" to { refreshMissingHex() })
 }
     menu.add("🧹 Очистить слот" to { promptClearSlot() })
@@ -703,14 +703,15 @@ private fun clearSlot(num: Int) {
         return
     }
     rows[rows.indexOf(row)] = row.copy(
+        type = "",
         prodSerial = "",
-        serial = "",
-        name = nameForSlot(num, "", groupOf(row))
+        serial = ""
     )
     if (currentTable != null) saveCurrent()
-    refreshTable()   // ← подставь свой метод перерисовки, если он называется иначе
+    showTable()   // перерисовка открытой таблицы
     Toast.makeText(this, "Слот $num очищен", Toast.LENGTH_SHORT).show()
 }
+
 
     // ---------- экспорт JSON (для передачи на другое устройство) ----------
 
