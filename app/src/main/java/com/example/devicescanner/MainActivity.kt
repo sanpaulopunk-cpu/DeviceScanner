@@ -1010,6 +1010,55 @@ private fun showTableMenu(folder: File, table: File) {
     }
     root.addView(viewTableButton)
 }
+    // Дозаполнение HEX для строк, привязанных без интернета:
+// запускаем тот же запрос, что и при привязке, для каждой строки с пустым HEX
+private fun refreshMissingHex() {
+    val targets = rows.filter { it.serial.isBlank() }
+    if (targets.isEmpty()) {
+        Toast.makeText(this, "Все строки уже с HEX", Toast.LENGTH_SHORT).show()
+        return
+    }
+    if (!isOnline()) {
+        Toast.makeText(this, "Нет сети. Обновление HEX недоступно", Toast.LENGTH_LONG).show()
+        return
+    }
+    Toast.makeText(this, "Обновляю HEX: ${targets.size}…", Toast.LENGTH_SHORT).show()
+    exportExecutor.execute {          // тот же фоновый исполнитель, что у экспорта
+        val updated = mutableListOf<DeviceRow>()
+        var failed = 0
+        for (row in targets) {
+            val hex = try {
+                lookupHex(row)        // ← сюда встаёт твой существующий запрос HEX
+            } catch (e: Exception) {
+                null
+            }
+            if (hex.isNullOrBlank()) failed++ else updated += row.copy(serial = hex)
+        }
+        runOnUiThread {
+            if (updated.isNotEmpty()) {
+                for (r in updated) {
+                    rows.removeAll { it.num == r.num }
+                    rows.add(r)
+                }
+                rows.sortBy { it.num }
+                if (currentTable != null) saveCurrent()
+                renderTable()          // перерисовка — если у тебя метод называется иначе, подставь его
+            }
+            val msg = buildString {
+                append("Обновлено HEX: ${updated.size}")
+                if (failed > 0) append(", не удалось: $failed")
+            }
+            Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+        }
+    }
+}
+
+private fun isOnline(): Boolean {
+    val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+    val net = cm.activeNetwork ?: return false
+    val caps = cm.getNetworkCapabilities(net) ?: return false
+    return caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+}
 
     // Спрятать основной экран, когда показан список
     private fun hideMainForList() {
