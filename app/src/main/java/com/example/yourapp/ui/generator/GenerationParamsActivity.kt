@@ -36,16 +36,13 @@ class GenerationParamsActivity : AppCompatActivity() {
             setTextColor(Color.WHITE)
             setBackgroundColor(Color.rgb(0, 122, 255))
             setOnClickListener {
-                val section = etSection.text.toString().trim()
+                // Секция необязательна: пустое поле = секция «0»
+                val sectionRaw = etSection.text.toString().trim()
+                val section = if (sectionRaw.isEmpty()) "0" else sectionRaw
+
                 val typical = etTypicalGroups.text.toString().toIntOrNull() ?: 0
                 val flats = etFlatsTypical.text.toString().toIntOrNull() ?: 0
 
-                // Секция обязательна — без неё мастер не идёт дальше
-                if (section.isEmpty()) {
-                    Toast.makeText(this@GenerationParamsActivity,
-                        "Укажите секцию — генерация без неё запрещена", Toast.LENGTH_LONG).show()
-                    return@setOnClickListener
-                }
                 if (typical <= 0 || flats <= 0) {
                     Toast.makeText(this@GenerationParamsActivity,
                         "Заполните типовые группы и квартиры на этаже", Toast.LENGTH_LONG).show()
