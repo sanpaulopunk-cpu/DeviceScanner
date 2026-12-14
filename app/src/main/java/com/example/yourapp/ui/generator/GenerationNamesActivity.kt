@@ -37,10 +37,10 @@ class GenerationNamesActivity : AppCompatActivity() {
         }
 
         val root = LinearLayout(this).apply {
-    orientation = LinearLayout.VERTICAL
-    setBackgroundColor(Color.parseColor("#121212")) // тот же тёмный фон, что в остальных окнах
-    setPadding(px(16), px(16), px(16), px(16))
-}
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#121212")) // тот же тёмный фон, что в остальных окнах
+            setPadding(px(16), px(16), px(16), px(16))
+        }
         setContentView(root)
 
         root.addView(TextView(this).apply {
@@ -50,7 +50,9 @@ class GenerationNamesActivity : AppCompatActivity() {
             setPadding(0, 0, 0, px(8))
         })
         root.addView(TextView(this).apply {
-            text = "Пустое поле = «Этаж N»"
+            // Имя по умолчанию теперь формируется при создании таблицы:
+            // «секция.этаж», для дублей — «секция.этаж.N» (секция «0», если не указана)
+            text = "Пустое поле = «секция.этаж» (дубли получат суффикс .2, .3 …)"
             textSize = 13f
             setTextColor(0xFFAAAAAA.toInt())
             setPadding(0, 0, 0, px(12))
@@ -74,7 +76,8 @@ class GenerationNamesActivity : AppCompatActivity() {
         for (floor in startFloor..endFloor) {
             if (floor in excluded) continue
             val et = EditText(this).apply {
-                hint = "Этаж $floor — название ППК/КС"
+                // Подсказка показывает, какое имя будет присвоено по умолчанию
+                hint = "Этаж $floor — ${WizardState.section.ifEmpty { "0" }}.$floor"
                 isSingleLine = true
                 setTextColor(Color.WHITE)
                 setHintTextColor(0xFF888888.toInt())
@@ -126,9 +129,14 @@ class GenerationNamesActivity : AppCompatActivity() {
                     val names = mutableListOf<String>()
                     for (f in fields) {
                         val text = f.et.text.toString().trim()
-                        names.add(if (text.isEmpty()) "Этаж ${f.floor}" else text)
+                        // Пустое поле = имя по умолчанию «секция.этаж».
+                        // Реальное имя с учётом дублей (1.5.2 и т. п.) присвоит
+                        // место создания таблиц через SectionGenerator.nextPpkName
+                        names.add(text)
                     }
-                    if (names.distinct().size != names.size) {
+                    // Проверка уникальности — только для введённых пользователем имён
+                    val custom = names.filter { it.isNotEmpty() }
+                    if (custom.distinct().size != custom.size) {
                         Toast.makeText(
                             this@GenerationNamesActivity,
                             "Названия ППК/КС должны быть разными",
