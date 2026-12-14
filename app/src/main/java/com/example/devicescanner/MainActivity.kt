@@ -1012,6 +1012,7 @@ private fun showTableMenu(folder: File, table: File) {
 }
     // Дозаполнение HEX для строк, привязанных без интернета:
 // запускаем тот же запрос, что и при привязке, для каждой строки с пустым HEX
+// Дозаполнение HEX для строк, привязанных без интернета
 private fun refreshMissingHex() {
     val targets = rows.filter { it.serial.isBlank() }
     if (targets.isEmpty()) {
@@ -1023,16 +1024,20 @@ private fun refreshMissingHex() {
         return
     }
     Toast.makeText(this, "Обновляю HEX: ${targets.size}…", Toast.LENGTH_SHORT).show()
-    exportExecutor.execute {          // тот же фоновый исполнитель, что у экспорта
+    exportExecutor.execute {
         val updated = mutableListOf<DeviceRow>()
         var failed = 0
         for (row in targets) {
-            val hex = try {
-                lookupHex(row)        // ← сюда встаёт твой существующий запрос HEX
+            val hex: String? = try {
+                lookupHex(row)
             } catch (e: Exception) {
                 null
             }
-            if (hex.isNullOrBlank()) failed++ else updated += row.copy(serial = hex)
+            if (hex.isNullOrBlank()) {
+                failed++
+            } else {
+                updated += row.copy(serial = hex)
+            }
         }
         runOnUiThread {
             if (updated.isNotEmpty()) {
@@ -1042,7 +1047,6 @@ private fun refreshMissingHex() {
                 }
                 rows.sortBy { it.num }
                 if (currentTable != null) saveCurrent()
-                renderTable()          // перерисовка — если у тебя метод называется иначе, подставь его
             }
             val msg = buildString {
                 append("Обновлено HEX: ${updated.size}")
@@ -1054,7 +1058,8 @@ private fun refreshMissingHex() {
 }
 
 private fun isOnline(): Boolean {
-    val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+    val cm = getSystemService(android.content.Context.CONNECTIVITY_SERVICE)
+            as android.net.ConnectivityManager
     val net = cm.activeNetwork ?: return false
     val caps = cm.getNetworkCapabilities(net) ?: return false
     return caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
