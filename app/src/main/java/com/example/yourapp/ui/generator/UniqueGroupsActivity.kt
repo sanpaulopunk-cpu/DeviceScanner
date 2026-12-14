@@ -13,7 +13,6 @@ import com.example.devicescanner.MainActivity
 import com.example.yourapp.data.generators.SectionGenerator
 import com.example.yourapp.data.models.Section
 import java.io.File
-import com.example.yourapp.data.generators.GeneratedTablesWriter
 
 class UniqueGroupsActivity : AppCompatActivity() {
 
@@ -34,12 +33,12 @@ class UniqueGroupsActivity : AppCompatActivity() {
 
         etSuffix = findViewById(R.id.etUniqueSuffix)
         val container = findViewById<LinearLayout>(R.id.uniqueGroupsContainer)
-        val (startFloor, endFloor) = SectionGenerator.parseFloorsRange(params.floors)
+        val (startFloor, _) = SectionGenerator.parseFloorsRange(params.floors)
 
         for (i in 1..params.flatsPerTypicalFloor) {
             val groupId = params.typicalGroups + i
             val name = SectionGenerator.uniqueGroupName(
-                groupId, startFloor, endFloor, params, currentSuffix(),
+                groupId, startFloor, startFloor, params, currentSuffix(),
                 WizardState.exceptionFlats
             )
             val button = Button(this).apply {
@@ -95,33 +94,78 @@ class UniqueGroupsActivity : AppCompatActivity() {
         saveTables(section)
     }
 
+    // Имя без коллизий: свободная база остаётся как есть,
+    // занятая получает суффикс «.N» (максимальный существующий + 1)
+    private fun uniqueName(base: String, existing: Collection<String>): String {
+        if (existing.none { it == base }) return base
+        var max = 1
+        for (name in existing) {
+            if (!name.startsWith("$base.")) continue
+            name.removePrefix("$base.").toIntOrNull()?.let { if (it > max) max = it }
+        }
+        return "$base.${max + 1}"
+    }
+
+    // Пишем по одному CSV на этаж-ППК. Формат, который читает MainActivity:
+    // #TABLE — метаданные секции и этажа, #GROUPS — реестр групп ППК,
+    // #DEVICES — слоты: №;Тип;Серийный;HEX;№группы.
+    // Тип и серийник пустые — заполняются при сканировании,
+    // поэтому счётчик занятых слотов в MainActivity считает только привязанные УСО.
+    // Существующие файлы не перезаписываются: имя строится с учётом
+    // уже созданных таблиц этого ЖК/Дома
     private fun saveTables(section: Section) {
         val params = WizardState.params ?: return
         val jk = WizardState.jkName.ifBlank { "ЖК" }
 
-        // Имена могут быть и пустыми (все поля по умолчанию) — важно,
-        // что список существует; пустые значения = имя «секция.этаж»
-        if (WizardState.ppcNames.isEmpty() && WizardState.ppcNameByFloor.isEmpty()) {
-            Toast.makeText(
-                this,
-                "Названия ППК/КС не заданы — генерация прервана. Проверьте шаг названий",
-                Toast.LENGTH_LONG
-            ).show()
-            return
-        }
-
         val root = getExternalFilesDir(null) ?: filesDir
         val folder = File(root, jk).apply { mkdirs() }
+        val sectionName = WizardState.section.ifEmpty { "0" }
 
-        val (created, skipped) = GeneratedTablesWriter.create(
-            section = section,
-            folder = folder,
-            params = params,
-            typicalNames = WizardState.typicalNames,
-            exceptionFlats = WizardState.exceptionFlats,
-            sectionName = WizardState.section,
-            nameByFloor = WizardState.ppcNameByFloor
-        )
+        // Названия вводились по этажам без исключений, в порядке полей экрана
+        val (startFloor, endFloor) = SectionGenerator.parseFloorsRange(params.floors)
+        val excluded = SectionGenerator.parseExclusions(params.exclusions)
+        val floors = (startFloor..endFloor).filter { it !in excluded }
+
+        // Существующие имена ППК/КС дома — источник суффиксов дублей
+        val existing = folder.listFiles { f -> f.isFile && f.name.endsWith(".csv") }
+            ?.map { it.nameWithoutExtension }?.toMutableList() ?: mutableListOf()
+
+        var created = 0
+        var skipped = 0
+        floors.forEachIndexed { idx, floor ->
+            // Пользовательское имя приоритетнее, иначе «секция.этаж»
+            val base = WizardState.ppcNames.getOrNull(idx)?.takeIf { it.isNotBlank() }
+                ?: "$sectionName.$floor"
+            val name = uniqueName(base, existing)
+            val clean = name.trim().replace("/", "_").replace("\\", "_")
+            val file = File(folder, "$clean.csv")
+
+            // Двойная страховка: существующий файл не трогаем ни при каком раскладе
+            if (file.exists()) {
+                android.util.Log.w("Generation", "Таблица «$name» уже существует — пропущена")
+                skipped++
+                return@forEachIndexed
+            }
+
+            val sb = StringBuilder()
+            sb.appendLine("#TABLE;Секция=$sectionName;Этаж=$floor")
+            sb.append(
+                SectionGenerator.groupsCsv(
+                    floor, params, WizardState.typicalNames, WizardState.exceptionFlats
+                )
+            )
+            sb.appendLine("#DEVICES")
+            sb.appendLine("№;Тип;Серийный;HEX;№группы")
+            section.slots
+                .filter { it.floor == floor }
+                .sortedBy { it.slotNumber }
+                .forEach { s ->
+                    sb.appendLine("${s.slotNumber};;;;${s.groupId}")
+                }
+            file.writeText(sb.toString())
+            existing.add(name)   // следующие этажи этой генерации не столкнутся
+            created++
+        }
 
         Toast.makeText(
             this,
@@ -135,3 +179,4 @@ class UniqueGroupsActivity : AppCompatActivity() {
         startActivity(intent)
         finish()
     }
+}
