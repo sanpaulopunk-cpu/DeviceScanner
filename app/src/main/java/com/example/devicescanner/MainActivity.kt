@@ -1937,52 +1937,54 @@ class MainActivity : AppCompatActivity() {
     // Возвращает true, если сценарий перехвачен (обычный путь askRowNumber не запускается).
     // Любой сбой внутри перехватчика НЕ роняет приложение: ведём себя как с обычным УСО.
     private fun handleComposite(prodSn: String, hex: String): Boolean {
-        return try {
-            val comp = DeviceTypes.compositeOf(prodSn)   // АМР-4 распознаётся по коду модели (62)
-            val boundHexes = rows.map { it.serial }      // HEX всех привязанных записей таблицы
-            val decision = CompositeBinding.analyze(hex, boundHexes) ?: return false
+    try {
+        val comp = DeviceTypes.compositeOf(prodSn)  // АМР-4 распознаётся по коду модели (62)
+        val boundHexes = rows.map { it.serial }      // HEX всех привязанных записей таблицы
+        val decision = CompositeBinding.analyze(hex, boundHexes)
 
-            // Перехватываем только реальные составные: серийник кода АМР
-            // либо HEX, попадающий в уже привязанный блок АМР-4
-            if (comp == null && !decision.blockFound) return false
+        // Перехватываем только реальные составные: серийник кода АМР
+        // либо HEX, попадающий в уже привязанный блок АМР-4
+        if (comp == null && !decision.blockFound) return false
 
-            if (decision.blockFound && decision.missing.isEmpty()) {
-                AlertDialog.Builder(this)
-                    .setTitle("АМР-4")
-                    .setMessage("Блок привязан полностью.\nБаза: ${decision.baseHex}")
-                    .setPositiveButton("Ок", null)
-                    .setOnDismissListener { resumeScanning() }
-                    .show()
-                return true
-            }
-
-            val bh = decision.baseHex
-            if (bh.isNullOrBlank()) return false   // без базы перехват не имеет смысла
-
-            val intent = Intent(this, AmrBindActivity::class.java)
-                .putExtra(AmrBindActivity.EXTRA_BASE_HEX, bh)
-                .putExtra(AmrBindActivity.EXTRA_OCCUPIED, rows.map { it.num }.toIntArray())
-                .putExtra(AmrBindActivity.EXTRA_MAX_SLOT, 250)
-            if (decision.blockFound) {
-                // блок есть, есть непривязанное — допривязка
-                intent.putExtra(AmrBindActivity.EXTRA_MODE, AmrBindActivity.MODE_AMEND)
-                intent.putExtra(
-                    AmrBindActivity.EXTRA_PRESET,
-                    decision.missing.map { it.title }.toTypedArray()
-                )
-            } else {
-                // первый запуск: полный мастер
-                intent.putExtra(AmrBindActivity.EXTRA_MODE, AmrBindActivity.MODE_FULL)
-            }
-            amrBaseHex = bh.uppercase()   // запоминаем базу для одной наклейки после мастера
-            resultText.text = "Составное УСО: АМР-4 (база $bh)\nОткрываю мастер привязки…"
-            startActivityForResult(intent, REQ_AMR)
-            true
-        } catch (e: Exception) {
-            android.util.Log.e("HandleComposite", "Сбой перехватчика составных УСО", e)
-            false   // падение перехватчика не роняет приложение — идём обычным путём
+        if (decision.blockFound && decision.missing.isEmpty()) {
+            AlertDialog.Builder(this)
+                .setTitle("АМР-4")
+                .setMessage("Блок привязан полностью.\nБаза: ${decision.baseHex}")
+                .setPositiveButton("Ок", null)
+                .setOnDismissListener { resumeScanning() }
+                .show()
+            return true
         }
+
+        val bh = decision.baseHex
+        if (bh.isNullOrBlank()) return false  // без базы перехват не имеет смысла
+
+        val intent = Intent(this, AmrBindActivity::class.java)
+            .putExtra(AmrBindActivity.EXTRA_BASE_HEX, bh.uppercase())
+            .putExtra(AmrBindActivity.EXTRA_OCCUPIED, rows.map { it.num }.toIntArray())
+            .putExtra(AmrBindActivity.EXTRA_MAX_SLOT, 250)
+
+        if (decision.blockFound) {
+            // блок есть, есть непривязанное — допривязка
+            intent.putExtra(AmrBindActivity.EXTRA_MODE, AmrBindActivity.MODE_AMEND)
+            intent.putExtra(
+                AmrBindActivity.EXTRA_PRESET,
+                decision.missing.map { it.title }.toTypedArray()
+            )
+        } else {
+            // первый запуск: полный мастер
+            intent.putExtra(AmrBindActivity.EXTRA_MODE, AmrBindActivity.MODE_FULL)
+        }
+
+        amrBaseHex = bh.uppercase()  // запоминаем базу для одной наклейки после мастера
+        resultText.text = "Составное УСО: АМР-4 (база $bh)\nОткрываю мастер привязки…"
+        startActivityForResult(intent, REQ_AMR)
+        true
+    } catch (e: Exception) {
+        android.util.Log.e("HandleComposite", "Сбой перехватчика составных УСО", e)
+        false  // падение перехватчика не роняет приложение — идём обычным путём
     }
+}
 
     // Выбор порядкового номера строки: 1..250, с возможностью замены.
     // prodSn — производственный серийник (только для показа в диалоге),
