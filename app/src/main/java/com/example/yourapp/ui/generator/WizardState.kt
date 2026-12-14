@@ -12,6 +12,8 @@ object WizardState {
     var uniqueSlots: MutableMap<Int, Set<Int>> = mutableMapOf()
     var exceptionFlats: MutableMap<Int, Int> = mutableMapOf()
     var exceptionFloorList: MutableList<Int> = mutableListOf()
+    var section: String = ""            // секция генерируемой группы ППК/КС
+    var typicalFloorCount: Int = 0      // сколько этажей типовых (для исключений)
 
     // Полный сброс состояния мастера — вызывается при входе в новую генерацию,
     // чтобы слоты и названия прошлой генерации не подмешивались в новую
