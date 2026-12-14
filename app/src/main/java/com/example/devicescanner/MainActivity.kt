@@ -1739,7 +1739,7 @@ private fun lookupHex(row: DeviceRow): String? {
                         }
                         if (siteType.isNotEmpty() && hex.isNotEmpty()) {
                             val snFromUrl = url.substringAfterLast("/")
-                            if (!handleComposite(snFromUrl, hex)) askRowNumber(siteType, hex, hex)
+                            if (!handleComposite(snFromUrl, hex)) askRowNumber(siteType, snFromUrl, hex)
                         } else {
                             resumeScanning()
                         }
