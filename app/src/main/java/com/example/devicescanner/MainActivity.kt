@@ -1944,7 +1944,7 @@ class MainActivity : AppCompatActivity() {
 
         // Перехватываем только реальные составные: серийник кода АМР
         // либо HEX, попадающий в уже привязанный блок АМР-4
-        if (comp == null && !decision.blockFound) return false
+        if (comp == null && decision.blockFound == false) return false
 
         if (decision.blockFound && decision.missing.isEmpty()) {
             AlertDialog.Builder(this)
@@ -1956,8 +1956,7 @@ class MainActivity : AppCompatActivity() {
             return true
         }
 
-        val bh = decision.baseHex
-        if (bh.isNullOrBlank()) return false  // без базы перехват не имеет смысла
+        val bh = decision.baseHex ?: return false  // без базы перехват не имеет смысла
 
         val intent = Intent(this, AmrBindActivity::class.java)
             .putExtra(AmrBindActivity.EXTRA_BASE_HEX, bh.uppercase())
