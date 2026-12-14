@@ -1941,6 +1941,10 @@ class MainActivity : AppCompatActivity() {
         val comp = DeviceTypes.compositeOf(prodSn)   // АМР-4 распознаётся по коду модели (62)
         val boundHexes = rows.map { it.serial }      // HEX всех привязанных записей таблицы
         val decision = CompositeBinding.analyze(hex, boundHexes) ?: return false
+        val decision = CompositeBinding.analyze(hex, boundHexes)
+android.util.Log.d("HandleComposite",
+    "prodSn=$prodSn hex=$hex comp=${comp != null} decision=${decision != null} " +
+    "blockFound=${decision?.blockFound} bh=${decision?.baseHex}")
 
         // Перехватываем только реальные составные: серийник кода АМР
         // либо HEX, попадающий в уже привязанный блок АМР-4
@@ -1979,9 +1983,12 @@ class MainActivity : AppCompatActivity() {
         startActivityForResult(intent, REQ_AMR)
         true
     } catch (e: Exception) {
-        android.util.Log.e("HandleComposite", "Сбой перехватчика составных УСО", e)
-        false   // падение перехватчика не роняет приложение — идём обычным путём
+    android.util.Log.e("HandleComposite", "Сбой перехватчика составных УСО", e)
+    runOnUiThread {
+        resultText.text = "Сбой перехватчика АМР-4: ${e.javaClass.simpleName}: ${e.message}"
     }
+    false
+}
 }
 
 
