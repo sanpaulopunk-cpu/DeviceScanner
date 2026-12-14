@@ -13,6 +13,7 @@ import com.example.devicescanner.MainActivity
 import com.example.yourapp.data.generators.SectionGenerator
 import com.example.yourapp.data.models.Section
 import java.io.File
+import com.example.yourapp.data.generators.GeneratedTablesWriter
 
 class UniqueGroupsActivity : AppCompatActivity() {
 
