@@ -98,7 +98,9 @@ class UniqueGroupsActivity : AppCompatActivity() {
         val params = WizardState.params ?: return
         val jk = WizardState.jkName.ifBlank { "ЖК" }
 
-        if (WizardState.ppcNames.isEmpty()) {
+        // Имена могут быть и пустыми (все поля по умолчанию) — важно,
+        // что список существует; пустые значения = имя «секция.этаж»
+        if (WizardState.ppcNames.isEmpty() && WizardState.ppcNameByFloor.isEmpty()) {
             Toast.makeText(
                 this,
                 "Названия ППК/КС не заданы — генерация прервана. Проверьте шаг названий",
@@ -107,5 +109,28 @@ class UniqueGroupsActivity : AppCompatActivity() {
             return
         }
 
-        // Восстанавливаем пары «этаж → название ППК»
-        val floorNames = WizardState.ppcNames.map { it.split('.')[0] to it }
+        val root = getExternalFilesDir(null) ?: filesDir
+        val folder = File(root, jk).apply { mkdirs() }
+
+        val (created, skipped) = GeneratedTablesWriter.create(
+            section = section,
+            folder = folder,
+            params = params,
+            typicalNames = WizardState.typicalNames,
+            exceptionFlats = WizardState.exceptionFlats,
+            sectionName = WizardState.section,
+            nameByFloor = WizardState.ppcNameByFloor
+        )
+
+        Toast.makeText(
+            this,
+            "Создано ППК/КС: $created, пропущено (уже есть): $skipped в ЖК/Дом «$jk»",
+            Toast.LENGTH_LONG
+        ).show()
+        val intent = Intent(this, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            putExtra("OPEN_JK", jk)
+        }
+        startActivity(intent)
+        finish()
+    }
