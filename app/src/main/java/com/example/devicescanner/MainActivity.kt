@@ -1013,7 +1013,9 @@ private fun showTableMenu(folder: File, table: File) {
     // Дозаполнение HEX для строк, привязанных без интернета:
 // запускаем тот же запрос, что и при привязке, для каждой строки с пустым HEX
 // Дозаполнение HEX для строк, привязанных без интернета
-private fun refreshMissingHex() {
+private fun refreshMissingHex(row: DeviceRow? = null) {
+    val targets = if (row != null) listOf(row) else rows.filter { it.serial.isBlank() }
+    if (targets.isEmpty()) {
     val targets = rows.filter { it.serial.isBlank() }
     if (targets.isEmpty()) {
         Toast.makeText(this, "Все строки уже с HEX", Toast.LENGTH_SHORT).show()
@@ -1063,6 +1065,12 @@ private fun isOnline(): Boolean {
     val net = cm.activeNetwork ?: return false
     val caps = cm.getNetworkCapabilities(net) ?: return false
     return caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+}
+// Получение HEX для строки. Пока — заглушка: возвращает null,
+// реальные строки остаются без HEX до подключения механизма привязки
+private fun lookupHex(row: DeviceRow): String? {
+    // TODO: сюда встанет тот же запрос/вычисление HEX, что при обычной привязке
+    return null
 }
 
     // Спрятать основной экран, когда показан список
