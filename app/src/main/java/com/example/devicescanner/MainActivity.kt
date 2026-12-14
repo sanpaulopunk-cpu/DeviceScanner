@@ -1014,11 +1014,8 @@ private fun showTableMenu(folder: File, table: File) {
 // запускаем тот же запрос, что и при привязке, для каждой строки с пустым HEX
 // Дозаполнение HEX для строк, привязанных без интернета
 // Дозаполнение HEX для строк, привязанных без интернета
-private fun refreshMissingHex(row: DeviceRow? = null) {
-    // пустой HEX, но серийник есть — это реальные привязанные без сети устройства;
-    // плановые строки с пустым серийником не трогаем
-    val targets = if (row != null) listOf(row)
-                  else rows.filter { it.hex.isBlank() && it.prodSerial.isNotBlank() }
+val targets = if (row != null) listOf(row)
+              else rows.filter { it.serial.isBlank() && it.prodSerial.isNotBlank() }
     if (targets.isEmpty()) {
         Toast.makeText(this, "Все строки уже с HEX", Toast.LENGTH_SHORT).show()
         return
@@ -1037,7 +1034,7 @@ private fun refreshMissingHex(row: DeviceRow? = null) {
             } catch (e: Exception) {
                 null
             }
-            if (hex.isNullOrBlank()) failed++ else updated += r.copy(hex = hex)
+            if (hex.isNullOrBlank()) failed++ else updated += r.copy(serial = hex)
         }
         runOnUiThread {
             if (updated.isNotEmpty()) {
