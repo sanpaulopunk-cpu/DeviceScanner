@@ -385,49 +385,7 @@ class MainActivity : AppCompatActivity() {
             .setNegativeButton("Отмена", null)
             .show()
     }
-    // Создание таблиц ППК/КС из результата генерации.
-// Ничего не перезаписывает: каждое имя уникально по построению
-private fun createGeneratedTables(section: Section) {
-    val folder = currentFolder ?: return
-    val params = WizardState.params ?: return
-    val sectionName = WizardState.section.ifEmpty { "0" }
-
-    // Существующие имена ППК/КС этого ЖК/Дома — источник суффиксов дублей
-    val existing = tablesIn(folder).map { it.nameWithoutExtension }.toMutableList()
-
-    // Слоты генерации группируем по этажам
-    section.slots.groupBy { it.floor }.forEach { (floor, slotList) ->
-        // Пользовательское имя приоритетнее, иначе «секция.этаж» (+суффикс при дубле)
-        val base = WizardState.ppcNameByFloor[floor]?.takeIf { it.isNotBlank() }
-            ?: "$sectionName.$floor"
-        val name = SectionGenerator.uniqueName(base, existing)
-
-        val file = File(folder, "${sanitizeName(name)}.csv")
-        // Двойная страховка: файл с таким именем не трогаем ни при каком раскладе
-        if (file.exists()) {
-            android.util.Log.w("Generation", "Таблица «$name» уже существует — пропущена")
-            return@forEach
-        }
-
-        val sb = StringBuilder()
-        sb.appendLine(tableMetaLine(sectionName, floor.toString()))
-        // ВАЖНО: карту исключений передаём явно (задача 2 — нумерация квартир)
-        sb.append(
-            SectionGenerator.groupsCsv(
-                floor, params,
-                WizardState.typicalNames,
-                exceptionFlats = WizardState.exceptionFlats
-            )
-        )
-        sb.appendLine("#DEVICES")
-        sb.appendLine("№;Тип;Серийный;HEX;№группы")
-        slotList.sortedBy { it.slotNumber }.forEach { s ->
-            sb.appendLine("${s.slotNumber};;;;${s.groupId}")
-        }
-        file.writeText(sb.toString())
-        existing.add(name)   // чтобы следующие этажи этой же генерации не столкнулись
-    }
-}
+    
 
     // Меню для ЖК/Дома: переименовать / экспорт zip / импорт / удалить
     private fun showFolderMenu(folder: File) {
