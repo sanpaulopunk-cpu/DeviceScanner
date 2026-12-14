@@ -113,6 +113,8 @@ class MainActivity : AppCompatActivity() {
     private val groups = mutableListOf<GroupDef>()
     private var currentTable: File? = null
     private var currentFolder: File? = null // ЖК/Дом, в котором мы сейчас находимся
+    private var currentSection: String = ""
+    private var currentFloor: String = ""
     private var importTarget: File? = null  // ЖК/Дом, в который идёт импорт
     private var amrBaseHex: String? = null   // HEX базы блока АМР-4, открытого в мастере
 
@@ -346,6 +348,20 @@ class MainActivity : AppCompatActivity() {
             .setNegativeButton("Отмена", null)
             .show()
     }
+    private fun tableMeta(file: File): Pair<String, String> {
+    return try {
+        val line = file.readLines().firstOrNull { it.startsWith("#TABLE") }
+            ?: return "" to ""
+        val p = line.split(";")
+        val section = p.firstOrNull { it.startsWith("Секция=") }
+            ?.removePrefix("Секция=")?.trim() ?: ""
+        val floor = p.firstOrNull { it.startsWith("Этаж=") }
+            ?.removePrefix("Этаж=")?.trim() ?: ""
+        section to floor
+    } catch (e: Exception) {
+        "" to ""
+    }
+}
 
     // Меню для ЖК/Дома: переименовать / экспорт zip / импорт / удалить
     private fun showFolderMenu(folder: File) {
@@ -2267,29 +2283,34 @@ private fun lookupHex(row: DeviceRow): String? {
     }
 
     // Обобщённая сборка состава: работает и с открытой таблицей, и с файлом.
-    // ppkName — название ППК/КС для части LabelPart.PPK, groupOf — поиск группы по слоту
-    private fun composedLabelFor(
-        num: Int, type: String, serial: String, custom: String,
-        ppkName: String?, groupOf: (Int) -> String?
-    ): Pair<List<String>, String?> {
-        val textParts = mutableListOf<String>()
-        var qr: String? = null
-        for (p in LabelSettings.parts(this)) when (p) {
-            LabelPart.SLOT -> textParts.add(num.toString())
-            LabelPart.TYPE -> if (type.isNotBlank()) textParts.add(type)
-            LabelPart.GROUP -> groupOf(num)?.let { if (it.isNotBlank()) textParts.add(it) }
-            LabelPart.PPK -> ppkName?.let { textParts.add(it) }
-            LabelPart.QR_SERIAL -> if (qr == null) qr = serial
-            LabelPart.QR_HEX -> if (qr == null) qr = serial.uppercase()
-            LabelPart.SERIAL -> textParts.add(serial)
-            LabelPart.CUSTOM -> if (custom.isNotBlank()) textParts.add(custom)
-            null -> {}
-        }
-        // Автоматический режим: все части всегда одной строкой.
-        // Разделитель — точка, как в буферных фрагментах (FRAGMENT_SEPARATOR)
-        val line = textParts.joinToString(".")
-        return (if (line.isNotBlank()) listOf(line) else emptyList()) to qr
+// ppkName — название ППК/КС для части LabelPart.PPK, groupOf — поиск группы по слоту,
+// section/floor — метаданные ППК/КС для частей LabelPart.SECTION и LabelPart.FLOOR
+private fun composedLabelFor(
+    num: Int, type: String, serial: String, custom: String,
+    ppkName: String?, groupOf: (Int) -> String?,
+    section: String? = null, floor: String? = null
+): Pair<List<String>, String?> {
+    val textParts = mutableListOf<String>()
+    var qr: String? = null
+    for (p in LabelSettings.parts(this)) when (p) {
+        LabelPart.SLOT -> textParts.add(num.toString())
+        LabelPart.TYPE -> if (type.isNotBlank()) textParts.add(type)
+        LabelPart.GROUP -> groupOf(num)?.let { if (it.isNotBlank()) textParts.add(it) }
+        LabelPart.PPK -> ppkName?.let { textParts.add(it) }
+        LabelPart.SECTION -> if (!section.isNullOrBlank()) textParts.add(section)
+        LabelPart.FLOOR -> if (!floor.isNullOrBlank()) textParts.add(floor)
+        LabelPart.QR_SERIAL -> if (qr == null) qr = serial
+        LabelPart.QR_HEX -> if (qr == null) qr = serial.uppercase()
+        LabelPart.SERIAL -> textParts.add(serial)
+        LabelPart.CUSTOM -> if (custom.isNotBlank()) textParts.add(custom)
+        null -> {}
     }
+    // Автоматический режим: все части всегда одной строкой.
+    // Разделитель — точка, как в буферных фрагментах (FRAGMENT_SEPARATOR)
+    val line = textParts.joinToString(".")
+    return (if (line.isNotBlank()) listOf(line) else emptyList()) to qr
+}
+     
 
     private fun composedLabel(
         num: Int, type: String, serial: String, custom: String
