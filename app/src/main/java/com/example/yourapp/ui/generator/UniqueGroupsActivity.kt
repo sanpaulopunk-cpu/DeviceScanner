@@ -33,20 +33,20 @@ class UniqueGroupsActivity : AppCompatActivity() {
 
         etSuffix = findViewById(R.id.etUniqueSuffix)
         val container = findViewById<LinearLayout>(R.id.uniqueGroupsContainer)
-        val (startFloor, _) = SectionGenerator.parseFloorsRange(params.floors)
+        val (startFloor, endFloor) = SectionGenerator.parseFloorsRange(params.floors)
 
         for (i in 1..params.flatsPerTypicalFloor) {
             val groupId = params.typicalGroups + i
             val name = SectionGenerator.uniqueGroupName(
-                groupId, startFloor, startFloor, params, currentSuffix(),
+                groupId, startFloor, endFloor, params, currentSuffix(),
                 WizardState.exceptionFlats
             )
-            val b = Button(this).apply {
+            val button = Button(this).apply {
                 text = "$name — слотов: 0"
                 isAllCaps = false
                 setOnClickListener { askSlots(groupId, i, this) }
             }
-            container.addView(b)
+            container.addView(button)
         }
 
         findViewById<Button>(R.id.btnGenerate).setOnClickListener {
@@ -94,11 +94,6 @@ class UniqueGroupsActivity : AppCompatActivity() {
         saveTables(section)
     }
 
-    // Пишем по одному CSV на этаж-ППК. Формат, который читает MainActivity:
-    // #GROUPS — реестр групп ППК (типовые + «квN»),
-    // #DEVICES — слоты: №;Тип;Серийный;HEX;№группы.
-    // Тип и серийник пустые — заполняются при сканировании,
-    // поэтому счётчик занятых слотов в MainActivity считает только привязанные УСО
     private fun saveTables(section: Section) {
         val params = WizardState.params ?: return
         val jk = WizardState.jkName.ifBlank { "ЖК" }
@@ -112,46 +107,5 @@ class UniqueGroupsActivity : AppCompatActivity() {
             return
         }
 
-        // Восстанавливаем пары «этаж → название ППК»: имена вводились
-        // по этажам без исключений, в том же порядке
-        val (startFloor, endFloor) = SectionGenerator.parseFloorsRange(params.floors)
-        val excluded = SectionGenerator.parseExclusions(params.exclusions)
-        val floorNames = mutableListOf<Pair<Int, String>>()
-        var idx = 0
-        for (floor in startFloor..endFloor) {
-            if (floor in excluded) continue
-            if (idx >= WizardState.ppcNames.size) break
-            floorNames.add(floor to WizardState.ppcNames[idx])
-            idx++
-        }
-
-        val folder = File(getExternalFilesDir(null) ?: filesDir, jk).apply { mkdirs() }
-        var created = 0
-        floorNames.forEach { (floor, name) ->
-            val clean = name.trim().replace("/", "_").replace("\\", "_")
-            if (clean.isBlank()) return@forEach
-            val file = File(folder, "$clean.csv")
-            val sb = StringBuilder()
-            sb.append(
-                SectionGenerator.groupsCsv(floor, params, WizardState.typicalNames, WizardState.exceptionFlats)
-            )
-            sb.appendLine("#DEVICES")
-            sb.appendLine("№;Тип;Серийный;HEX;№группы")
-            section.slots
-                .filter { it.floor == floor }
-                .sortedBy { it.slotNumber }
-                .forEach { s ->
-                    sb.appendLine("${s.slotNumber};;;;${s.groupId}")
-                }
-            file.writeText(sb.toString())
-            created++
-        }
-        Toast.makeText(this, "Создано ППК/КС: $created в ЖК/Дом «$jk»", Toast.LENGTH_LONG).show()
-        val intent = Intent(this, MainActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            putExtra("OPEN_JK", jk)
-        }
-        startActivity(intent)
-        finish()
-    }
-}
+        // Восстанавливаем пары «этаж → название ППК»
+        val floorNames = WizardState.ppcNames.map { it.split('.')[0] to it }
