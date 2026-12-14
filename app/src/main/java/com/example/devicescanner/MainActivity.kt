@@ -64,7 +64,6 @@ import com.example.devicescanner.data.naturalCompare
 import com.example.devicescanner.data.Updater
 import com.example.devicescanner.data.CompositeBinding
 
-
 class MainActivity : AppCompatActivity() {
 
     // Группа ППК: типовая (имя одинаково на любом этаже) или динамическая
@@ -110,16 +109,14 @@ class MainActivity : AppCompatActivity() {
     private lateinit var listScroll: ScrollView
     private lateinit var listContent: LinearLayout
 
-
     private val rows = mutableListOf<DeviceRow>()
     private val groups = mutableListOf<GroupDef>()
     private var currentTable: File? = null
     private var currentFolder: File? = null // ЖК/Дом, в котором мы сейчас находимся
-    private var currentSection: String = ""
-    private var currentFloor: String = ""
+    private var currentSection: String = ""  // секция текущей ППК/КС
+    private var currentFloor: String = ""    // этаж текущей ППК/КС
     private var importTarget: File? = null  // ЖК/Дом, в который идёт импорт
     private var amrBaseHex: String? = null   // HEX базы блока АМР-4, открытого в мастере
-
 
     @Volatile private var scanning = false
     @Volatile private var lastScanned: String? = null
@@ -128,7 +125,6 @@ class MainActivity : AppCompatActivity() {
 
     private var camera: Camera? = null
     private var torchOn = false
-
 
     private val analyzerExecutor = Executors.newSingleThreadExecutor()
     private val printExecutor = Executors.newSingleThreadExecutor()
@@ -148,7 +144,6 @@ class MainActivity : AppCompatActivity() {
     // ---------- утилиты ----------
 
     private fun px(dp: Int): Int = (dp * resources.displayMetrics.density).toInt()
-
 
     private fun sanitizeName(name: String): String =
         name.trim().replace("/", "_").replace("\\", "_")
@@ -190,978 +185,1022 @@ class MainActivity : AppCompatActivity() {
                 textSize = 20f
                 background = GradientDrawable().apply {
                     setColor(Color.argb(115, 25, 25, 25))
-            cornerRadius = px(14).toFloat()
-        }
-        setPadding(0, px(8), 0, px(8))
-        layoutParams = LinearLayout.LayoutParams(
-            px(44), LinearLayout.LayoutParams.MATCH_PARENT
-        ).apply { setMargins(px(6), 0, 0, 0) }
-        setOnClickListener { onMenu() }
-    }
-    row.addView(menu)
-}
-return row
-}
-
-// Пункт списка без меню (кнопки «＋», «← Назад» и т.п.)
-private fun listItemButton(text: String, onClick: () -> Unit): LinearLayout =
-    listItemRow(text, onClick, null)
-
-
-private fun sectionHeader(text: String): TextView {
-    val t = TextView(this)
-    t.text = text
-    t.setTextColor(Color.WHITE)
-    t.textSize = 18f
-    t.setPadding(px(16), px(8), px(16), px(8))
-    return t
-}
-
-// ---------- хранилище ----------
-
-private fun filesRoot(): File = getExternalFilesDir(null) ?: filesDir
-
-// Служебные папки, которые не являются ЖК/Дом
-private val serviceDirs = setOf("export")
-
-
-private fun allFolders(): List<File> =
-    filesRoot().listFiles { f -> f.isDirectory && f.name !in serviceDirs }
-        ?.sortedWith { a, b -> naturalCompare(a.name, b.name) }
-        ?: emptyList()
-
-
-private fun tablesIn(folder: File): List<File> =
-    folder.listFiles { f -> f.isFile && f.name.endsWith(".csv") }
-        ?.sortedWith { a, b -> naturalCompare(a.nameWithoutExtension, b.nameWithoutExtension) }
-        ?: emptyList()
-
-private fun countRows(file: File): Int = try {
-    var section = "DEVICES"
-    var headerSeen = false
-    var count = 0
-    file.readLines().forEach { line ->
-        val t = line.trim()
-        when {
-            t.startsWith("#GROUPS") -> { section = "GROUPS"; return@forEach }
-            t.startsWith("#DEVICES") -> { section = "DEVICES"; return@forEach }
-            t.isEmpty() -> return@forEach
-        }
-        if (section == "GROUPS") return@forEach
-        val p = t.split(";")
-        if (p[0].trim() == "№") { headerSeen = true; return@forEach }
-        val occupied = if (headerSeen)
-            p.getOrNull(3)?.trim()?.isNotEmpty() == true  // HEX
-        else
-            p.getOrNull(2)?.trim()?.isNotEmpty() == true  // старые форматы
-        if (occupied) count++
-    }
-    count
-} catch (e: Exception) {
-    0
-}
-
-private fun saveCurrent() {
-    val file = currentTable ?: return
-    try {
-        val sb = StringBuilder()
-        sb.appendLine("#GROUPS")
-        groups.sortedBy { it.no }.forEach {
-            sb.appendLine("${it.no};${it.name};${if (it.isDynamic) "Д" else "Т"}")
-        }
-        sb.appendLine("#DEVICES")
-        sb.appendLine("№;Тип;Серийный;HEX;№группы")
-        sb.append(
-            rows.sortedBy { it.num }.joinToString("\n") { r ->
-                listOf(r.num, r.type, r.prodSerial, r.serial, r.groupNo).joinToString(";")
+                    cornerRadius = px(14).toFloat()
+                }
+                setPadding(0, px(8), 0, px(8))
+                layoutParams = LinearLayout.LayoutParams(
+                    px(44), LinearLayout.LayoutParams.MATCH_PARENT
+                ).apply { setMargins(px(6), 0, 0, 0) }
+                setOnClickListener { onMenu() }
             }
-        )
-        file.writeText(sb.toString())
-    } catch (e: Exception) {
-        Toast.makeText(this, "Ошибка сохранения: ${e.message}", Toast.LENGTH_LONG).show()
+            row.addView(menu)
+        }
+        return row
     }
-}
 
-private fun loadTable(file: File) {
-    rows.clear()
-    groups.clear()
-    try {
+    // Пункт списка без меню (кнопки «＋», «← Назад» и т.п.)
+    private fun listItemButton(text: String, onClick: () -> Unit): LinearLayout =
+        listItemRow(text, onClick, null)
+
+    private fun sectionHeader(text: String): TextView {
+        val t = TextView(this)
+        t.text = text
+        t.setTextColor(Color.WHITE)
+        t.textSize = 18f
+        t.setPadding(px(16), px(8), px(16), px(8))
+        return t
+    }
+
+    // ---------- хранилище ----------
+
+    private fun filesRoot(): File = getExternalFilesDir(null) ?: filesDir
+
+    // Служебные папки, которые не являются ЖК/Дом
+    private val serviceDirs = setOf("export")
+
+    private fun allFolders(): List<File> =
+        filesRoot().listFiles { f -> f.isDirectory && f.name !in serviceDirs }
+            ?.sortedWith { a, b -> naturalCompare(a.name, b.name) }
+            ?: emptyList()
+
+    private fun tablesIn(folder: File): List<File> =
+        folder.listFiles { f -> f.isFile && f.name.endsWith(".csv") }
+            ?.sortedWith { a, b -> naturalCompare(a.nameWithoutExtension, b.nameWithoutExtension) }
+            ?: emptyList()
+
+    private fun countRows(file: File): Int = try {
         var section = "DEVICES"
-        var headerSeen = false // новый формат опознаём по строке-шапке
+        var headerSeen = false
+        var count = 0
         file.readLines().forEach { line ->
             val t = line.trim()
             when {
+                t.startsWith("#TABLE") -> return@forEach
                 t.startsWith("#GROUPS") -> { section = "GROUPS"; return@forEach }
                 t.startsWith("#DEVICES") -> { section = "DEVICES"; return@forEach }
                 t.isEmpty() -> return@forEach
             }
-            if (section == "GROUPS") {
-                val p = t.split(";")
-                if (p.size >= 2) groups.add(
-                    GroupDef(
-                no = p[0].trim().toIntOrNull() ?: (groups.size + 1),
-                name = p[1].trim(),
-                isDynamic = p.getOrNull(2)?.trim() == "Д"
-            )
-        )
-        return@forEach
-    }
-    val p = t.split(";")
-    if (p[0].trim() == "№") { headerSeen = true; return@forEach }
-    val num = p[0].trim().toIntOrNull() ?: return@forEach
-    when {
-        // Новый формат: №;Тип;Серийный;HEX;№группы
-        headerSeen && p.size >= 5 -> rows.add(
-            DeviceRow(
-                num, p[1].trim(), p[3].trim(),
-                prodSerial = p[2].trim(),
-                groupNo = p[4].trim().toIntOrNull() ?: 0
-            )
-        )
-        // Старая раскладка: №;Этаж;Квартира;Группа;Тип;Серийный
-        p.size >= 6 -> rows.add(
-            DeviceRow(num, p[4].trim(), p[5].trim(),
-                legacyGroupName = p[3].trim())
-        )
-        // Старый devices: №;Тип;HEX[;подпись]
-        p.size >= 3 -> rows.add(
-            DeviceRow(num, p[1].trim(), p[2].trim(),
-                label = p.getOrNull(3)?.trim() ?: "")
-        )
-    }
-}
-} catch (e: Exception) {
-Toast.makeText(this, "Ошибка чтения: ${e.message}", Toast.LENGTH_LONG).show()
-}
-rows.sortBy { it.num }
-groups.sortBy { it.no }
-currentTable = file
-enableScanButton()
-val occupied = rows.count { it.serial.isNotBlank() }
-Toast.makeText(
-    this,
-    "Открыт ППК/КС «${file.nameWithoutExtension}»: слотов ${rows.size}, занято $occupied",
-    Toast.LENGTH_SHORT
-).show()
-}
-
-// ---------- редактирование, удаление, перенос ----------
-
-private fun confirmDelete(message: String, onYes: () -> Unit) {
-AlertDialog.Builder(this)
-.setTitle("Удаление")
-.setMessage(message)
-.setPositiveButton("Удалить") { _, _ -> onYes() }
-.setNegativeButton("Отмена", null)
-.show()
-}
-private fun tableMeta(file: File): Pair<String, String> {
-return try {
-val line = file.readLines().firstOrNull { it.startsWith("#TABLE") }
-?: return "" to ""
-val p = line.split(";")
-val section = p.firstOrNull { it.startsWith("Секция=") }
-?.removePrefix("Секция=")?.trim() ?: ""
-val floor = p.firstOrNull { it.startsWith("Этаж=") }
-?.removePrefix("Этаж=")?.trim() ?: ""
-section to floor
-} catch (e: Exception) {
-"" to ""
-}
-}
-
-// Меню для ЖК/Дома: переименовать / экспорт zip / импорт / удалить
-private fun showFolderMenu(folder: File) {
-val items = arrayOf(
-"✏ Переименовать",
-"📤 Экспорт ЖК (zip, выбор ППК/КС)",
-"📥 Импорт ППК/КС (JSON или zip)",
-"🗑 Удалить ЖК/Дом"
-)
-AlertDialog.Builder(this)
-.setTitle("ЖК/Дом «${folder.name}»")
-.setItems(items) { _, which ->
-when (which) {
-0 -> renameFolder(folder)
-1 -> exportFolderZip(folder)
-2 -> importInto(folder)
-3 -> deleteFolder(folder)
-}
-}
-.setNegativeButton("Отмена", null)
-.show()
-}
-
-// Меню для ППК/КС: переименовать / переместить / печать / экспорты / обновить HEX / удалить
-private fun showTableMenu(folder: File, table: File) {
-    // Сначала считаем строки без HEX — нужно до построения меню
-    val noHex = rows.count { it.serial.isBlank() }
-
-    // Пары: подпись пункта -> действие
-    val menu = mutableListOf<Pair<String, () -> Unit>>(
-        "✏ Переименовать" to { renameTable(folder, table) },
-        "📦 Переместить в другой ЖК/Дом" to { moveTable(folder, table) },
-        "🖨 Печать на принтер (через буфер)" to { printTableToBuffer(table) },
-        "📤 Экспорт в Excel (для загрузки в ППК)" to { exportToExcel(table) },
-        "📤 Экспорт для передачи (JSON)" to { exportTableJson(folder, table) }
-    )
-    if (noHex > 0) {
-        menu.add("🔄 Обновить HEX ($noHex)" to { refreshMissingHex() })
-    }
-    menu.add("🧹 Очистить слот" to { promptClearSlot() })
-    menu.add("🗑 Удалить ППК/КС" to { deleteTable(folder, table) })
-
-    AlertDialog.Builder(this)
-        .setTitle("ППК/КС «${table.nameWithoutExtension}»")
-        .setItems(menu.map { it.first }.toTypedArray()) { _, which ->
-            menu[which].second()
+            if (section == "GROUPS") return@forEach
+            val p = t.split(";")
+            if (p[0].trim() == "№") { headerSeen = true; return@forEach }
+            if (p[0].trim().toIntOrNull() == null) return@forEach
+            val occupied = if (headerSeen)
+                p.getOrNull(3)?.trim()?.isNotEmpty() == true  // HEX
+            else
+                p.getOrNull(2)?.trim()?.isNotEmpty() == true  // старые форматы
+            if (occupied) count++
         }
-        .setNegativeButton("Отмена", null)
-        .show()
-}
-
-private fun renameFolder(folder: File) {
-    askName(
-        "Переименовать ЖК/Дом",
-        "Новое название",
-        prefill = folder.name
-    ) { name ->
-        val clean = sanitizeName(name)
-        if (clean == folder.name) {
-            showFolderList()
-            return@askName
-        }
-        val target = File(filesRoot(), clean)
-        if (target.exists()) {
-            Toast.makeText(this, "ЖК/Дом «$clean» уже есть", Toast.LENGTH_SHORT).show()
-            showFolderList()
-        } else if (folder.renameTo(target)) {
-            if (currentFolder == folder) currentFolder = target
-            currentTable?.let { t ->
-                if (t.parentFile == folder) currentTable = File(target, t.name)
-            }
-            Toast.makeText(this, "Переименовано в «$clean»", Toast.LENGTH_SHORT).show()
-            showFolderList()
-        } else {
-            Toast.makeText(this, "Не удалось переименовать", Toast.LENGTH_LONG).show()
-            showFolderList()
-        }
-    }
-}
-
-private fun renameTable(folder: File, table: File) {
-    askName(
-        "Переименовать ППК/КС",
-        "Новое название",
-        prefill = table.nameWithoutExtension
-    ) { name ->
-        val clean = sanitizeName(name)
-        if (clean == table.nameWithoutExtension) {
-            showTableList(folder)
-            return@askName
-        }
-        val target = File(folder, "$clean.csv")
-        if (target.exists()) {
-            Toast.makeText(this, "ППК/КС «$clean» уже есть", Toast.LENGTH_SHORT).show()
-            showTableList(folder)
-        } else if (table.renameTo(target)) {
-            if (currentTable == table) currentTable = target
-            Toast.makeText(this, "Переименовано в «$clean»", Toast.LENGTH_SHORT).show()
-            showTableList(folder)
-        } else {
-            Toast.makeText(this, "Не удалось переименовать", Toast.LENGTH_LONG).show()
-            showTableList(folder)
-        }
-    }
-}
-
-private fun deleteFolder(folder: File) {
-    val tables = tablesIn(folder)
-    val extra = if (tables.isNotEmpty())
-        "\n\nВнутри ${tables.size} ППК/КС — они будут удалены вместе с ЖК/Дом."
-    else ""
-    confirmDelete(
-        "Удалить ЖК/Дом «${folder.name}»?$extra"
-    ) {
-        if (currentTable?.parentFile == folder) {
-            currentTable = null
-            rows.clear()
-            scanButton.isEnabled = false
-        }
-        if (currentFolder == folder) currentFolder = null
-        if (folder.deleteRecursively()) {
-            Toast.makeText(this, "ЖК/Дом «${folder.name}» удалён", Toast.LENGTH_SHORT).show()
-        } else {
-            Toast.makeText(this, "Не удалось удалить", Toast.LENGTH_LONG).show()
-        }
-        showFolderList()
-    }
-}
-
-// Обобщённая сборка состава: работает и с открытой таблицей, и с файлом.
-// ppkName — название ППК/КС для части LabelPart.PPK, groupOf — поиск группы по слоту,
-// section/floor — метаданные ППК/КС для частей LabelPart.SECTION и LabelPart.FLOOR
-private fun composedLabelFor(
-    num: Int, type: String, serial: String, custom: String,
-    ppkName: String?, groupOf: (Int) -> String?,
-    section: String? = null, floor: String? = null
-): Pair<List<String>, String?> {
-    val textParts = mutableListOf<String>()
-    var qr: String? = null
-    for (p in LabelSettings.parts(this)) when (p) {
-        LabelPart.SLOT -> textParts.add(num.toString())
-        LabelPart.TYPE -> if (type.isNotBlank()) textParts.add(type)
-        LabelPart.GROUP -> groupOf(num)?.let { if (it.isNotBlank()) textParts.add(it) }
-        LabelPart.PPK -> ppkName?.let { textParts.add(it) }
-        LabelPart.SECTION -> if (!section.isNullOrBlank()) textParts.add(section)
-        LabelPart.FLOOR -> if (!floor.isNullOrBlank()) textParts.add(floor)
-        LabelPart.QR_SERIAL -> if (qr == null) qr = serial
-        LabelPart.QR_HEX -> if (qr == null) qr = serial.uppercase()
-        LabelPart.SERIAL -> textParts.add(serial)
-        LabelPart.CUSTOM -> if (custom.isNotBlank()) textParts.add(custom)
-        null -> {}
-    }
-    // Автоматический режим: все части всегда одной строкой.
-    // Разделитель — точка, как в буферных фрагментах (FRAGMENT_SEPARATOR)
-    val line = textParts.joinToString(".")
-    return (if (line.isNotBlank()) listOf(line) else emptyList()) to qr
-}
-
-private fun deleteTable(folder: File, table: File) {
-    confirmDelete(
-        "Удалить ППК/КС «${table.nameWithoutExtension}»?\nЗаписей внутри: ${countRows(table)}"
-    ) {
-        if (currentTable == table) {
-            currentTable = null
-            rows.clear()
-            scanButton.isEnabled = false
-        }
-        if (table.delete()) {
-            Toast.makeText(this, "ППК/КС удалена", Toast.LENGTH_SHORT).show()
-        } else {
-            Toast.makeText(this, "Не удалось удалить", Toast.LENGTH_LONG).show()
-        }
-        showTableList(folder)
-    }
-}
-
-private fun moveTable(folder: File, table: File) {
-    val others = allFolders().filter { it.absolutePath != folder.absolutePath }
-    if (others.isEmpty()) {
-        Toast.makeText(this, "Нет других ЖК/Дом для переноса", Toast.LENGTH_LONG).show()
-        return
-    }
-    val names = others.map { it.name }.toTypedArray()
-    AlertDialog.Builder(this)
-        .setTitle("Куда переместить «${table.nameWithoutExtension}»?")
-        .setItems(names) { _, which ->
-            val target = others[which]
-            val dest = File(target, table.name)
-            if (dest.exists()) {
-                Toast.makeText(
-                    this,
-            "В ЖК/Доме «${target.name}» уже есть ППК/КС с таким названием",
-            Toast.LENGTH_LONG
-        ).show()
-    } else if (table.renameTo(dest)) {
-        if (currentTable == table) currentTable = dest
-        Toast.makeText(
-            this,
-        "Перемещено в ЖК/Дом «${target.name}»",
-        Toast.LENGTH_SHORT
-    ).show()
-} else {
-    Toast.makeText(this, "Не удалось переместить", Toast.LENGTH_LONG).show()
-}
-showTableList(folder)
-}
-.setNegativeButton("Отмена", null)
-.show()
-}
-
-// ---------- экспорт в Excel ----------
-
-private fun xmlEsc(s: String) = s
-    .replace("&", "&amp;")
-    .replace("<", "&lt;")
-    .replace(">", "&gt;")
-    .replace("\"", "&quot;")
-
-// Номер колонки 0-based в буквенный вид: 0 -> A, 25 -> Z, 26 -> AA
-private fun colLetter(index: Int): String {
-    var n = index
-    val sb = StringBuilder()
-    while (n >= 0) {
-        sb.insert(0, ('A' + n % 26))
-        n = n / 26 - 1
-    }
-    return sb.toString()
-}
-
-private fun writeXlsx(out: File, data: List<Triple<Int, String, String>>) {
-    ZipOutputStream(BufferedOutputStream(FileOutputStream(out))).use { zip ->
-        fun put(path: String, content: String) {
-            zip.putNextEntry(ZipEntry(path))
-            zip.write(content.toByteArray(Charsets.UTF_8))
-            zip.closeEntry()
-        }
-
-        put("[Content_Types].xml", """
-            <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-            <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
-            <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
-            <Default Extension="xml" ContentType="application/xml"/>
-            <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
-            <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
-            </Types>
-        """.trimIndent())
-
-        // ... остальной код метода writeXlsx (аналогично оригиналу)
-    }
-}
-
-// Экспорт одной ППК/КС в Excel (для загрузки в ППК) — версия с этапами
-private fun exportToExcel(table: File) {
-    val data = mutableListOf<Triple<Int, String, String>>()
-    try {
-        table.readLines().forEach { line ->
-            val parts = line.split(";", limit = 3)
-            if (parts.size >= 3) {
-                val num = parts[0].trim().toIntOrNull() ?: return@forEach
-                data.add(Triple(num, parts[1].trim(), parts[2].trim()))
-            }
-        }
+        count
     } catch (e: Exception) {
-        Toast.makeText(this, "Этап 0 упал: чтение — ${e.message}", Toast.LENGTH_LONG).show()
-        return
-    }
-    if (data.isEmpty()) {
-        Toast.makeText(this, "ППК/КС пуста — экспортировать нечего", Toast.LENGTH_SHORT).show()
-        return
+        0
     }
 
-    val ctx = this
-    Toast.makeText(this, "Этап 1: задача поставлена в очередь", Toast.LENGTH_SHORT).show()
+    // ---------- метаданные ППК/КС (секция, этаж) ----------
 
-    exportExecutor.execute {
+    // Первая строка CSV: #TABLE;Секция=1;Этаж=2
+    private fun tableMetaLine(section: String, floor: String): String =
+        "#TABLE;Секция=$section;Этаж=$floor"
+
+    private fun tableMeta(file: File): Pair<String, String> {
+        return try {
+            val line = file.readLines().firstOrNull { it.startsWith("#TABLE") }
+                ?: return "" to ""
+            val p = line.split(";")
+            val section = p.firstOrNull { it.startsWith("Секция=") }
+                ?.removePrefix("Секция=")?.trim() ?: ""
+            val floor = p.firstOrNull { it.startsWith("Этаж=") }
+                ?.removePrefix("Этаж=")?.trim() ?: ""
+            section to floor
+        } catch (e: Exception) {
+            "" to ""
+        }
+    }
+
+    private fun saveCurrent() {
+        val file = currentTable ?: return
         try {
-            runOnUiThread {
-                Toast.makeText(ctx, "Этап 2: задача запущена, пишу XLSX", Toast.LENGTH_SHORT).show()
+            val sb = StringBuilder()
+            if (currentSection.isNotBlank() || currentFloor.isNotBlank()) {
+                sb.appendLine(tableMetaLine(currentSection, currentFloor))
             }
-
-            val exportDir = File(filesRoot(), "export").apply { mkdirs() }
-            val out = File(exportDir, "${table.nameWithoutExtension}.xlsx")
-            writeXlsx(out, data)
-
-            runOnUiThread {
-                if (out.exists() && out.length() > 0L) {
-                    Toast.makeText(
-                ctx,
-                "Этап 3: файл создан, ${out.length()} байт — открываю отправку",
-                Toast.LENGTH_SHORT
-            ).show()
-            shareFile(
-                out,
-                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                "Отправить ППК/КС"
+            sb.appendLine("#GROUPS")
+            groups.sortedBy { it.no }.forEach {
+                sb.appendLine("${it.no};${it.name};${if (it.isDynamic) "Д" else "Т"}")
+            }
+            sb.appendLine("#DEVICES")
+            sb.appendLine("№;Тип;Серийный;HEX;№группы")
+            sb.append(
+                rows.sortedBy { it.num }.joinToString("\n") { r ->
+                    listOf(r.num, r.type, r.prodSerial, r.serial, r.groupNo).joinToString(";")
+                }
             )
-            Toast.makeText(ctx, "Этап 4: окно отправки показано", Toast.LENGTH_SHORT).show()
-        } else {
-            Toast.makeText(
-                ctx,
-                "Файл не создан или пуст: ${out.absolutePath}",
-                Toast.LENGTH_LONG
-            ).show()
-        }
-    } catch (t: Throwable) {
-        android.util.Log.e("ExportExcel", "Сбой экспорта ${table.name}", t)
-        runOnUiThread {
-            Toast.makeText(
-                ctx,
-                "Сбой: ${t.javaClass.simpleName}: ${t.message}",
-                Toast.LENGTH_LONG
-            ).show()
+            file.writeText(sb.toString())
+        } catch (e: Exception) {
+            Toast.makeText(this, "Ошибка сохранения: ${e.message}", Toast.LENGTH_LONG).show()
         }
     }
-}
-}
 
-// Очистка слота из таблицы
-private fun promptClearSlot() {
-    val input = android.widget.EditText(this).apply {
-        hint = "Номер слота"
-        inputType = android.text.InputType.TYPE_CLASS_NUMBER
-    }
-    androidx.appcompat.app.AlertDialog.Builder(this)
-        .setTitle("Очистить слот")
-        .setMessage("Тип, серийник и HEX будут стёрты, название вернётся к виду «№слота + тип + группа»")
-        .setView(input)
-        .setPositiveButton("Очистить") { _, _ ->
-            val num = input.text.toString().trim().toIntOrNull()
-            if (num == null || num < 1) {
-                Toast.makeText(this, "Некорректный номер слота", Toast.LENGTH_SHORT).show()
-            } else {
-                clearSlot(num)
-            }
-        }
-        .setNegativeButton("Отмена", null)
-        .show()
-}
-
-private fun clearSlot(num: Int) {
-    val row = rows.firstOrNull { it.num == num } ?: run {
-        Toast.makeText(this, "Слот $num пуст — очищать нечего", Toast.LENGTH_SHORT).show()
-        return
-    }
-    if (row.prodSerial.isBlank() && row.serial.isBlank()) {
-        Toast.makeText(this, "Слот $num уже чистый", Toast.LENGTH_SHORT).show()
-        return
-    }
-    rows[rows.indexOf(row)] = row.copy(
-        type = "",
-        prodSerial = "",
-        serial = ""
-    )
-    if (currentTable != null) saveCurrent()
-    showTable()   // перерисовка открытой таблицы
-    Toast.makeText(this, "Слот $num очищен", Toast.LENGTH_SHORT).show()
-}
-
-// ---------- экспорт JSON (для передачи на другое устройство) ----------
-
-
-// Сериализация одной ППК/КС в JSON. Строки храним как массивы полей —
-// сохраняется всё содержимое, включая серийники, поэтому привязка УСО
-// на другом устройстве восстановится без потерь
-private fun tableJson(table: File): JSONObject {
-    val obj = JSONObject()
-    obj.put("name", table.nameWithoutExtension)
-    val isLayout = table.readLines().firstOrNull()?.contains("Этаж") == true
-    obj.put("format", if (isLayout) "layout" else "devices")
-    val rowsArr = JSONArray()
-    table.readLines().forEach { line ->
-        val parts = line.split(";")
-        if (parts.isEmpty() || parts[0].trim() == "№") return@forEach
-        if (parts[0].trim().toIntOrNull() == null) return@forEach
-        val arr = JSONArray()
-        parts.forEach { arr.put(it.trim()) }
-        rowsArr.put(arr)
-    }
-    obj.put("rows", rowsArr)
-    return obj
-}
-
-// Экспорт одной ППК/КС в JSON для передачи на другое устройство
-private fun exportTableJson(folder: File, table: File) {
-    exportExecutor.execute {
+    private fun loadTable(file: File) {
+        rows.clear()
+        groups.clear()
+        currentSection = ""
+        currentFloor = ""
         try {
-            val root = JSONObject()
-            root.put("app", "DeviceScanner")
-            root.put("version", 1)
-            root.put("jk", folder.name)
-            root.put("table", tableJson(table))
-            val exportDir = File(filesRoot(), "export").apply { mkdirs() }
-            val out = File(exportDir, "${sanitizeName(table.nameWithoutExtension)}.json")
-            out.writeText(root.toString(2))
-            runOnUiThread {
-                shareFile(out, "application/json", "Отправить ППК/КС «${table.nameWithoutExtension}»")
+            var section = "DEVICES"
+            var headerSeen = false // новый формат опознаём по строке-шапке
+            file.readLines().forEach { line ->
+                val t = line.trim()
+                when {
+                    t.startsWith("#TABLE") -> {
+                        val p = t.split(";")
+                        currentSection = p.firstOrNull { it.startsWith("Секция=") }
+                            ?.removePrefix("Секция=")?.trim() ?: ""
+                        currentFloor = p.firstOrNull { it.startsWith("Этаж=") }
+                            ?.removePrefix("Этаж=")?.trim() ?: ""
+                        return@forEach
+                    }
+                    t.startsWith("#GROUPS") -> { section = "GROUPS"; return@forEach }
+                    t.startsWith("#DEVICES") -> { section = "DEVICES"; return@forEach }
+                    t.isEmpty() -> return@forEach
+                }
+                if (section == "GROUPS") {
+                    val p = t.split(";")
+                    if (p.size >= 2) groups.add(
+                        GroupDef(
+                            no = p[0].trim().toIntOrNull() ?: (groups.size + 1),
+                            name = p[1].trim(),
+                            isDynamic = p.getOrNull(2)?.trim() == "Д"
+                        )
+                    )
+                    return@forEach
+                }
+                val p = t.split(";")
+                if (p[0].trim() == "№") { headerSeen = true; return@forEach }
+                val num = p[0].trim().toIntOrNull() ?: return@forEach
+                when {
+                    // Новый формат: №;Тип;Серийный;HEX;№группы
+                    headerSeen && p.size >= 5 -> rows.add(
+                        DeviceRow(
+                            num, p[1].trim(), p[3].trim(),
+                            prodSerial = p[2].trim(),
+                            groupNo = p[4].trim().toIntOrNull() ?: 0
+                        )
+                    )
+                    // Старая раскладка: №;Этаж;Квартира;Группа;Тип;Серийный
+                    p.size >= 6 -> rows.add(
+                        DeviceRow(num, p[4].trim(), p[5].trim(),
+                            legacyGroupName = p[3].trim())
+                    )
+                    // Старый devices: №;Тип;HEX[;подпись]
+                    p.size >= 3 -> rows.add(
+                        DeviceRow(num, p[1].trim(), p[2].trim(),
+                            label = p.getOrNull(3)?.trim() ?: "")
+                    )
+                }
             }
         } catch (e: Exception) {
-            runOnUiThread {
-                Toast.makeText(this, "Ошибка экспорта: ${e.message}", Toast.LENGTH_LONG).show()
-            }
+            Toast.makeText(this, "Ошибка чтения: ${e.message}", Toast.LENGTH_LONG).show()
         }
-    }
-}
-
-// Экспорт ЖК: пользователь выбирает ППК/КС, на выходе zip с JSON-файлами
-private fun exportFolderZip(folder: File) {
-    val tables = tablesIn(folder)
-    if (tables.isEmpty()) {
-        Toast.makeText(this, "В ЖК/Доме нет ППК/КС — экспортировать нечего", Toast.LENGTH_SHORT).show()
-        return
-    }
-    val names = tables.map { it.nameWithoutExtension }.toTypedArray()
-    val checked = BooleanArray(names.size) { true }
-    AlertDialog.Builder(this)
-        .setTitle("Выберите ППК/КС для экспорта")
-        .setMultiChoiceItems(names, checked) { _, which, isChecked ->
-            checked[which] = isChecked
-        }
-        .setPositiveButton("Экспорт") { _, _ ->
-            val selected = tables.filterIndexed { i, _ -> checked[i] }
-            if (selected.isEmpty()) {
-                Toast.makeText(this, "Ничего не выбрано", Toast.LENGTH_SHORT).show()
-                return@setPositiveButton
-            }
-            exportExecutor.execute {
-                try {
-                    val exportDir = File(filesRoot(), "export").apply { mkdirs() }
-            val out = File(exportDir, "${sanitizeName(folder.name)}.zip")
-            ZipOutputStream(BufferedOutputStream(FileOutputStream(out))).use { zip ->
-                selected.forEach { t ->
-                    val obj = JSONObject()
-            obj.put("app", "DeviceScanner")
-            obj.put("version", 1)
-            obj.put("jk", folder.name)
-            obj.put("table", tableJson(t))
-            zip.putNextEntry(ZipEntry("${sanitizeName(t.nameWithoutExtension)}.json"))
-            zip.write(obj.toString(2).toByteArray(Charsets.UTF_8))
-            zip.closeEntry()
-        }
-    }
-    runOnUiThread {
-        shareFile(out, "application/zip", "Отправить ЖК «${folder.name}»")
-    }
-} catch (e: Exception) {
-    runOnUiThread {
-        Toast.makeText(this, "Ошибка экспорта: ${e.message}", Toast.LENGTH_LONG).show()
-    }
-}
-}
-}.setNegativeButton("Отмена", null)
-.show()
-}
-
-// ---------- общий доступ к файлам ----------
-
-// Отправка файла через системное меню «Поделиться» (мессенджер, почта и т.д.)
-private fun shareFile(file: File, mime: String, title: String) {
-    try {
-        val uri = FileProvider.getUriForFile(
-            this, "$packageName.fileprovider", file
-        )
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = mime
-            putExtra(Intent.EXTRA_STREAM, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        startActivity(Intent.createChooser(intent, title))
-    } catch (e: Exception) {
+        rows.sortBy { it.num }
+        groups.sortBy { it.no }
+        currentTable = file
+        enableScanButton()
+        val occupied = rows.count { it.serial.isNotBlank() }
         Toast.makeText(
             this,
-            "Не удалось открыть файл для отправки: ${e.message}",
-            Toast.LENGTH_LONG
-        ).show()
-    }
-}
-
-// ---------- импорт (JSON, zip с JSON, одиночный csv) ----------
-
-// Выбор файла для импорта в указанный ЖК/Дом
-private fun importInto(folder: File) {
-    importTarget = folder
-    val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
-        addCategory(Intent.CATEGORY_OPENABLE)
-        type = "*/*"
-    }
-    startActivityForResult(
-        Intent.createChooser(intent, "Выберите файл (JSON, zip или csv)"),
-        IMPORT_REQUEST_CODE
-    )
-}
-
-// Приём результата: и мастер привязки АМР-4, и выбор файла для импорта.
-// Функция одна, потому что в активности может быть только один onActivityResult
-override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-    super.onActivityResult(requestCode, resultCode, data)
-
-    // ===== Составные УСО (АМР-4): приём результата мастера =====
-    if (requestCode == REQ_AMR) {
-        if (resultCode == RESULT_OK && data != null) {
-            val payload = data.getStringExtra(AmrBindActivity.RESULT_RECORDS).orEmpty()
-            for (line in payload.split("\n")) {
-                if (line.isBlank()) continue
-                val p = line.split(";", limit = 3)
-                if (p.size < 3) continue
-                val slot = p[0].toIntOrNull() ?: continue
-                val hex = p[1]
-                val title = p[2]
-                rows.removeAll { it.num == slot }   // слот мог быть занят плановой строкой
-                rows.add(DeviceRow(slot, title, hex, prodSerial = "", label = title))
-            }
-            rows.sortBy { it.num }
-            if (currentTable != null) {
-                saveCurrent()
-                Toast.makeText(
-                    this,
-            "Записано в «${currentTable!!.nameWithoutExtension}»",
+            "Открыт ППК/КС «${file.nameWithoutExtension}»: слотов ${rows.size}, занято $occupied",
             Toast.LENGTH_SHORT
         ).show()
-    } else {
-        Toast.makeText(this, "Записано. Выберите ППК/КС", Toast.LENGTH_LONG).show()
-        showFolderList()
     }
 
-    // Наклейка блока: ровно одна, по базовому АМР (обязательная часть).
-    // Части наклеек не имеют — у блока одна наклейка с QR базового HEX
-    val base = amrBaseHex
-    amrBaseHex = null
-    val baseRow = rows.firstOrNull { it.serial.equals(base, ignoreCase = true) }
-    if (baseRow != null && NiimbotPrinter.get().connected) {
-        printAutomated(baseRow.num, baseRow.type, baseRow.serial, baseRow.label)
-    }
-    resumeScanning()   // и после успешной привязки, и после отмены мастера
-    return             // до логики импорта не доходим
-}
+    // ---------- редактирование, удаление, перенос ----------
 
-// ===== Импорт файлов =====
-if (requestCode != IMPORT_REQUEST_CODE || resultCode != RESULT_OK) {
-    importTarget = null
-    return
-}
-val uri = data?.data
-val folder = importTarget
-importTarget = null
-if (uri == null || folder == null) return
-exportExecutor.execute {
-    var imported = 0
-    var skipped = 0
-    var error: String? = null
-    try {
-        contentResolver.openInputStream(uri)?.use { input ->
-            val bytes = input.readBytes()
-            val text = String(bytes, Charsets.UTF_8)
-            val isZip = bytes.size >= 2 &&
-                bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()
-            val isJson = text.trimStart().startsWith("{")
-            when {
-                isJson -> {
-                    val res = importJsonText(folder, text)
-            imported = res.first
-            skipped = res.second
-        }
-        isZip -> {
-            val bais = java.io.ByteArrayInputStream(bytes)
-            ZipInputStream(bais).use { zip ->
-                var entry = zip.nextEntry
-                while (entry != null) {
-                    if (!entry.isDirectory && entry.name.endsWith(".json")) {
-                val inner = zip.readBytes().toString(Charsets.UTF_8)
-                val res = importJsonText(folder, inner)
-                imported += res.first
-                skipped += res.second
+    private fun confirmDelete(message: String, onYes: () -> Unit) {
+        AlertDialog.Builder(this)
+            .setTitle("Удаление")
+            .setMessage(message)
+            .setPositiveButton("Удалить") { _, _ -> onYes() }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    // Меню для ЖК/Дома: переименовать / экспорт zip / импорт / удалить
+    private fun showFolderMenu(folder: File) {
+        val items = arrayOf(
+            "✏ Переименовать",
+            "📤 Экспорт ЖК (zip, выбор ППК/КС)",
+            "📥 Импорт ППК/КС (JSON или zip)",
+            "🗑 Удалить ЖК/Дом"
+        )
+        AlertDialog.Builder(this)
+            .setTitle("ЖК/Дом «${folder.name}»")
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> renameFolder(folder)
+                    1 -> exportFolderZip(folder)
+                    2 -> importInto(folder)
+                    3 -> deleteFolder(folder)
+                }
             }
-            entry = zip.nextEntry
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    // Меню для ППК/КС: переименовать / переместить / печать / экспорты / обновить HEX / удалить
+    private fun showTableMenu(folder: File, table: File) {
+        // Сначала считаем строки без HEX — нужно до построения меню
+        val noHex = rows.count { it.serial.isBlank() }
+
+        // Пары: подпись пункта -> действие
+        val menu = mutableListOf<Pair<String, () -> Unit>>(
+            "✏ Переименовать" to { renameTable(folder, table) },
+            "📦 Переместить в другой ЖК/Дом" to { moveTable(folder, table) },
+            "🖨 Печать на принтер (через буфер)" to { printTableToBuffer(table) },
+            "📤 Экспорт в Excel (для загрузки в ППК)" to { exportToExcel(table) },
+            "📤 Экспорт для передачи (JSON)" to { exportTableJson(folder, table) }
+        )
+        if (noHex > 0) {
+            menu.add("🔄 Обновить HEX ($noHex)" to { refreshMissingHex() })
         }
-    }
-} else -> {
-    val name = displayNameOf(uri)
-    val dest = File(folder, "$name.csv")
-    if (dest.exists()) skipped++
-    else {
-        dest.writeText(text)
-        imported++
-    }
-}
-} ?: run { error = "Не удалось открыть файл" }
-} catch (e: Exception) {
-error = e.message ?: "неизвестная ошибка"
-}
-runOnUiThread {
-if (error != null) {
-Toast.makeText(this, "Ошибка импорта: $error", Toast.LENGTH_LONG).show()
-} else {
-Toast.makeText(
-this,
-"Импортировано: $imported, пропущено (уже есть): $skipped",
-Toast.LENGTH_LONG
-).show()
-if (currentFolder == folder) showTableList(folder)
-}
-}
-}
-}
+        menu.add("🧹 Очистить слот" to { promptClearSlot() })
+        menu.add("🗑 Удалить ППК/КС" to { deleteTable(folder, table) })
 
-// Имя файла из системного провайдера (без расширения)
-private fun displayNameOf(uri: Uri): String =
-contentResolver.query(uri, null, null, null, null)
-?.use { c ->
-val idx = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-if (idx >= 0 && c.moveToFirst()) File(c.getString(idx)).nameWithoutExtension else "Импорт"
-} ?: "Импорт"
-
-// Разбор JSON: один файл = одна ППК/КС (ключ "table"), старый формат с
-// "tables" тоже принимается. CSV восстанавливается из массивов полей —
-// тип и серийный номер УСО сохраняются для привязки
-private fun importJsonText(folder: File, text: String): Pair<Int, Int> {
-val root = JSONObject(text)
-var imported = 0
-var skipped = 0
-val writeTable: (JSONObject) -> Unit = { obj ->
-val name = sanitizeName(obj.optString("name", "Таблица"))
-val dest = File(folder, "$name.csv")
-if (dest.exists()) {
-skipped++
-} else {
-val fmt = obj.optString("format", "devices")
-val sb = StringBuilder()
-if (fmt == "layout") sb.appendLine("№;Этаж;Квартира;Группа")
-val rows = obj.optJSONArray("rows") ?: JSONArray()
-for (j in 0 until rows.length()) {
-val arr = rows.getJSONArray(j)
-sb.appendLine((0 until arr.length()).joinToString(";") { arr.getString(it) })
-}
-dest.writeText(sb.toString())
-imported++
-}
-}
-if (root.has("table")) {
-writeTable(root.getJSONObject("table"))
-} else if (root.has("tables")) {
-val arr = root.getJSONArray("tables")
-for (i in 0 until arr.length()) writeTable(arr.getJSONObject(i))
-} else {
-throw IllegalArgumentException("В файле нет таблицы или массива tables")
-}
-return imported to skipped
-}
-
-// ---------- экран списков ----------
-
-
-private fun buildListContainer() {
-val root = findViewById<ViewGroup>(android.R.id.content)
-val scroll = ScrollView(this).apply {
-layoutParams = FrameLayout.LayoutParams(
-FrameLayout.LayoutParams.MATCH_PARENT,
-FrameLayout.LayoutParams.MATCH_PARENT
-)
-clipToPadding = false
-setPadding(0, px(12), 0, px(170))
-}
-val content = LinearLayout(this).apply {
-orientation = LinearLayout.VERTICAL
-}
-scroll.addView(content)
-root.addView(scroll)
-scroll.visibility = View.VISIBLE
-listScroll = scroll
-listContent = content
-
-// Создание кнопки просмотра содержимого
-viewTableButton = Button(this).apply {
-text = ""
-isAllCaps = false
-textSize = 12f
-setTextColor(Color.WHITE)
-visibility = View.GONE
-background = GradientDrawable().apply {
-setColor(Color.argb(140, 25, 25, 25))
-cornerRadius = px(10).toFloat()
-}
-setPadding(px(12), px(8), px(12), px(8))
-layoutParams = FrameLayout.LayoutParams(
-FrameLayout.LayoutParams.WRAP_CONTENT,
-FrameLayout.LayoutParams.WRAP_CONTENT
-).apply {
-gravity = android.view.Gravity.TOP or android.view.Gravity.END
-setMargins(0, px(36), px(8), 0) // чуть ниже плашки версии
-}
-setOnClickListener { showTable() }
-}
-root.addView(viewTableButton)
-}
-    // Дозаполнение HEX для строк, привязанных без интернета:
-// Дозаполнение HEX для строк, привязанных без интернета:
-// запускаем тот же запрос, что и при привязке, для каждой строки с пустым HEX
-private fun refreshMissingHex() {
-    val targets = rows.filter { it.serial.isBlank() }
-    if (targets.isEmpty()) {
-        Toast.makeText(this, "Все строки уже с HEX", Toast.LENGTH_SHORT).show()
-        return
-    }
-    if (!isOnline()) {
-        Toast.makeText(this, "Нет сети. Обновление HEX недоступно", Toast.LENGTH_LONG).show()
-        return
-    }
-    Toast.makeText(this, "Обновляю HEX: ${targets.size}…", Toast.LENGTH_SHORT).show()
-    exportExecutor.execute {
-        val updated = mutableListOf<DeviceRow>()
-        var failed = 0
-        for (row in targets) {
-            val hex: String? = try {
-                lookupHex(row)
-            } catch (e: Exception) {
-                null
+        AlertDialog.Builder(this)
+            .setTitle("ППК/КС «${table.nameWithoutExtension}»")
+            .setItems(menu.map { it.first }.toTypedArray()) { _, which ->
+                menu[which].second()
             }
-            if (hex.isNullOrBlank()) {
-                failed++
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    private fun renameFolder(folder: File) {
+        askName(
+            "Переименовать ЖК/Дом",
+            "Новое название",
+            prefill = folder.name
+        ) { name ->
+            val clean = sanitizeName(name)
+            if (clean == folder.name) {
+                showFolderList()
+                return@askName
+            }
+            val target = File(filesRoot(), clean)
+            if (target.exists()) {
+                Toast.makeText(this, "ЖК/Дом «$clean» уже есть", Toast.LENGTH_SHORT).show()
+                showFolderList()
+            } else if (folder.renameTo(target)) {
+                if (currentFolder == folder) currentFolder = target
+                currentTable?.let { t ->
+                    if (t.parentFile == folder) currentTable = File(target, t.name)
+                }
+                Toast.makeText(this, "Переименовано в «$clean»", Toast.LENGTH_SHORT).show()
+                showFolderList()
             } else {
-                updated += row.copy(serial = hex)
+                Toast.makeText(this, "Не удалось переименовать", Toast.LENGTH_LONG).show()
+                showFolderList()
             }
         }
-        runOnUiThread {
-            if (updated.isNotEmpty()) {
-                for (r in updated) {
-                    rows.removeAll { it.num == r.num }
-                    rows.add(r)
+    }
+
+    private fun renameTable(folder: File, table: File) {
+        askName(
+            "Переименовать ППК/КС",
+            "Новое название",
+            prefill = table.nameWithoutExtension
+        ) { name ->
+            val clean = sanitizeName(name)
+            if (clean == table.nameWithoutExtension) {
+                showTableList(folder)
+                return@askName
+            }
+            val target = File(folder, "$clean.csv")
+            if (target.exists()) {
+                Toast.makeText(this, "ППК/КС «$clean» уже есть", Toast.LENGTH_SHORT).show()
+                showTableList(folder)
+            } else if (table.renameTo(target)) {
+                if (currentTable == table) currentTable = target
+                Toast.makeText(this, "Переименовано в «$clean»", Toast.LENGTH_SHORT).show()
+                showTableList(folder)
+            } else {
+                Toast.makeText(this, "Не удалось переименовать", Toast.LENGTH_LONG).show()
+                showTableList(folder)
+            }
+        }
+    }
+
+    private fun deleteFolder(folder: File) {
+        val tables = tablesIn(folder)
+        val extra = if (tables.isNotEmpty())
+            "\n\nВнутри ${tables.size} ППК/КС — они будут удалены вместе с ЖК/Дом."
+        else ""
+        confirmDelete(
+            "Удалить ЖК/Дом «${folder.name}»?$extra"
+        ) {
+            if (currentTable?.parentFile == folder) {
+                currentTable = null
+                rows.clear()
+                currentSection = ""
+                currentFloor = ""
+                scanButton.isEnabled = false
+            }
+            if (currentFolder == folder) currentFolder = null
+            if (folder.deleteRecursively()) {
+                Toast.makeText(this, "ЖК/Дом «${folder.name}» удалён", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, "Не удалось удалить", Toast.LENGTH_LONG).show()
+            }
+            showFolderList()
+        }
+    }
+
+    private fun deleteTable(folder: File, table: File) {
+        confirmDelete(
+            "Удалить ППК/КС «${table.nameWithoutExtension}»?\nЗаписей внутри: ${countRows(table)}"
+        ) {
+            if (currentTable == table) {
+                currentTable = null
+                rows.clear()
+                currentSection = ""
+                currentFloor = ""
+                scanButton.isEnabled = false
+            }
+            if (table.delete()) {
+                Toast.makeText(this, "ППК/КС удалена", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, "Не удалось удалить", Toast.LENGTH_LONG).show()
+            }
+            showTableList(folder)
+        }
+    }
+
+    private fun moveTable(folder: File, table: File) {
+        val others = allFolders().filter { it.absolutePath != folder.absolutePath }
+        if (others.isEmpty()) {
+            Toast.makeText(this, "Нет других ЖК/Дом для переноса", Toast.LENGTH_LONG).show()
+            return
+        }
+        val names = others.map { it.name }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Куда переместить «${table.nameWithoutExtension}»?")
+            .setItems(names) { _, which ->
+                val target = others[which]
+                val dest = File(target, table.name)
+                if (dest.exists()) {
+                    Toast.makeText(
+                        this,
+                        "В ЖК/Доме «${target.name}» уже есть ППК/КС с таким названием",
+                        Toast.LENGTH_LONG
+                    ).show()
+                } else if (table.renameTo(dest)) {
+                    if (currentTable == table) currentTable = dest
+                    Toast.makeText(
+                        this,
+                        "Перемещено в ЖК/Дом «${target.name}»",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else {
+                    Toast.makeText(this, "Не удалось переместить", Toast.LENGTH_LONG).show()
+                }
+                showTableList(folder)
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    // ---------- экспорт в Excel ----------
+
+    private fun xmlEsc(s: String) = s
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace("\"", "&quot;")
+
+    // Номер колонки 0-based в буквенный вид: 0 -> A, 25 -> Z, 26 -> AA
+    private fun colLetter(index: Int): String {
+        var n = index
+        val sb = StringBuilder()
+        while (n >= 0) {
+            sb.insert(0, ('A' + n % 26))
+            n = n / 26 - 1
+        }
+        return sb.toString()
+    }
+
+    private fun writeXlsx(out: File, data: List<Triple<Int, String, String>>) {
+        ZipOutputStream(BufferedOutputStream(FileOutputStream(out))).use { zip ->
+            fun put(path: String, content: String) {
+                zip.putNextEntry(ZipEntry(path))
+                zip.write(content.toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+            }
+
+            put("[Content_Types].xml", """
+                <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+                <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+                <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+                <Default Extension="xml" ContentType="application/xml"/>
+                <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+                <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+                </Types>
+            """.trimIndent())
+
+            put("_rels/.rels", """
+                <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+                <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+                <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+                </Relationships>
+            """.trimIndent())
+
+            put("xl/workbook.xml", """
+                <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+                <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+                <sheets><sheet name="${xmlEsc("Данные")}" sheetId="1" r:id="rId1"/></sheets>
+                </workbook>
+            """.trimIndent())
+
+            put("xl/_rels/workbook.xml.rels", """
+                <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+                <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+                <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+                </Relationships>
+            """.trimIndent())
+
+            val sb = StringBuilder()
+            sb.append("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>""")
+            fun row(r: Int, values: List<Pair<Any, Boolean>>) {
+                sb.append("<row r=\"$r\">")
+                values.forEachIndexed { i, (v, numeric) ->
+                    val ref = "${colLetter(i)}$r"
+                    if (numeric) sb.append("<c r=\"$ref\"><v>$v</v></c>")
+                    else sb.append("<c r=\"$ref\" t=\"inlineStr\"><is><t>${xmlEsc(v.toString())}</t></is></c>")
+                }
+                sb.append("</row>")
+            }
+            row(1, listOf("№" to false, "Тип" to false, "Серийный номер" to false))
+            data.sortedBy { it.first }.forEachIndexed { idx, (num, type, serial) ->
+                row(idx + 2, listOf(num to true, type to false, serial to false))
+            }
+            sb.append("</sheetData></worksheet>")
+            put("xl/worksheets/sheet1.xml", sb.toString())
+        }
+    }
+
+    // Экспорт одной ППК/КС в Excel (для загрузки в ППК) — версия с этапами
+    private fun exportToExcel(table: File) {
+        val data = mutableListOf<Triple<Int, String, String>>()
+        try {
+            table.readLines().forEach { line ->
+                val parts = line.split(";", limit = 3)
+                if (parts.size >= 3) {
+                    val num = parts[0].trim().toIntOrNull() ?: return@forEach
+                    data.add(Triple(num, parts[1].trim(), parts[2].trim()))
+                }
+            }
+        } catch (e: Exception) {
+            Toast.makeText(this, "Этап 0 упал: чтение — ${e.message}", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (data.isEmpty()) {
+            Toast.makeText(this, "ППК/КС пуста — экспортировать нечего", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val ctx = this
+        Toast.makeText(this, "Этап 1: задача поставлена в очередь", Toast.LENGTH_SHORT).show()
+
+        exportExecutor.execute {
+            try {
+                runOnUiThread {
+                    Toast.makeText(ctx, "Этап 2: задача запущена, пишу XLSX", Toast.LENGTH_SHORT).show()
+                }
+
+                val exportDir = File(filesRoot(), "export").apply { mkdirs() }
+                val out = File(exportDir, "${table.nameWithoutExtension}.xlsx")
+                writeXlsx(out, data)
+
+                runOnUiThread {
+                    if (out.exists() && out.length() > 0L) {
+                        Toast.makeText(
+                            ctx,
+                            "Этап 3: файл создан, ${out.length()} байт — открываю отправку",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        shareFile(
+                            out,
+                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                            "Отправить ППК/КС"
+                        )
+                        Toast.makeText(ctx, "Этап 4: окно отправки показано", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(
+                            ctx,
+                            "Файл не создан или пуст: ${out.absolutePath}",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            } catch (t: Throwable) {
+                android.util.Log.e("ExportExcel", "Сбой экспорта ${table.name}", t)
+                runOnUiThread {
+                    Toast.makeText(
+                        ctx,
+                        "Сбой: ${t.javaClass.simpleName}: ${t.message}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
+    }
+
+    // Очистка слота из таблицы
+    private fun promptClearSlot() {
+        val input = android.widget.EditText(this).apply {
+            hint = "Номер слота"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+        }
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Очистить слот")
+            .setMessage("Тип, серийник и HEX будут стёрты, название вернётся к виду «№слота + тип + группа»")
+            .setView(input)
+            .setPositiveButton("Очистить") { _, _ ->
+                val num = input.text.toString().trim().toIntOrNull()
+                if (num == null || num < 1) {
+                    Toast.makeText(this, "Некорректный номер слота", Toast.LENGTH_SHORT).show()
+                } else {
+                    clearSlot(num)
+                }
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    private fun clearSlot(num: Int) {
+        val row = rows.firstOrNull { it.num == num } ?: run {
+            Toast.makeText(this, "Слот $num пуст — очищать нечего", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (row.prodSerial.isBlank() && row.serial.isBlank()) {
+            Toast.makeText(this, "Слот $num уже чистый", Toast.LENGTH_SHORT).show()
+            return
+        }
+        rows[rows.indexOf(row)] = row.copy(
+            type = "",
+            prodSerial = "",
+            serial = ""
+        )
+        if (currentTable != null) saveCurrent()
+        showTable()   // перерисовка открытой таблицы
+        Toast.makeText(this, "Слот $num очищен", Toast.LENGTH_SHORT).show()
+    }
+
+    // ---------- экспорт JSON (для передачи на другое устройство) ----------
+
+    // Сериализация одной ППК/КС в JSON. Строки храним как массивы полей —
+    // сохраняется всё содержимое, включая серийники, поэтому привязка УСО
+    // на другом устройстве восстановится без потерь
+    private fun tableJson(table: File): JSONObject {
+        val obj = JSONObject()
+        obj.put("name", table.nameWithoutExtension)
+        val (sec, fl) = tableMeta(table)
+        if (sec.isNotBlank()) obj.put("section", sec)
+        if (fl.isNotBlank()) obj.put("floor", fl)
+        // layout опознаём по строке данных с колонкой «Этаж», а не по шапке #TABLE
+        val isLayout = table.readLines().firstOrNull { it.startsWith("№;") }?.contains("Этаж") == true
+        obj.put("format", if (isLayout) "layout" else "devices")
+        val rowsArr = JSONArray()
+        table.readLines().forEach { line ->
+            val parts = line.split(";")
+            if (parts.isEmpty() || parts[0].trim() == "№") return@forEach
+            if (parts[0].trim().startsWith("#")) return@forEach
+            if (parts[0].trim().toIntOrNull() == null) return@forEach
+            val arr = JSONArray()
+            parts.forEach { arr.put(it.trim()) }
+            rowsArr.put(arr)
+        }
+        obj.put("rows", rowsArr)
+        return obj
+    }
+
+    // Экспорт одной ППК/КС в JSON для передачи на другое устройство
+    private fun exportTableJson(folder: File, table: File) {
+        exportExecutor.execute {
+            try {
+                val root = JSONObject()
+                root.put("app", "DeviceScanner")
+                root.put("version", 1)
+                root.put("jk", folder.name)
+                root.put("table", tableJson(table))
+                val exportDir = File(filesRoot(), "export").apply { mkdirs() }
+                val out = File(exportDir, "${sanitizeName(table.nameWithoutExtension)}.json")
+                out.writeText(root.toString(2))
+                runOnUiThread {
+                    shareFile(out, "application/json", "Отправить ППК/КС «${table.nameWithoutExtension}»")
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    Toast.makeText(this, "Ошибка экспорта: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    // Экспорт ЖК: пользователь выбирает ППК/КС, на выходе zip с JSON-файлами
+    private fun exportFolderZip(folder: File) {
+        val tables = tablesIn(folder)
+        if (tables.isEmpty()) {
+            Toast.makeText(this, "В ЖК/Доме нет ППК/КС — экспортировать нечего", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val names = tables.map { it.nameWithoutExtension }.toTypedArray()
+        val checked = BooleanArray(names.size) { true }
+        AlertDialog.Builder(this)
+            .setTitle("Выберите ППК/КС для экспорта")
+            .setMultiChoiceItems(names, checked) { _, which, isChecked ->
+                checked[which] = isChecked
+            }
+            .setPositiveButton("Экспорт") { _, _ ->
+                val selected = tables.filterIndexed { i, _ -> checked[i] }
+                if (selected.isEmpty()) {
+                    Toast.makeText(this, "Ничего не выбрано", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                exportExecutor.execute {
+                    try {
+                        val exportDir = File(filesRoot(), "export").apply { mkdirs() }
+                        val out = File(exportDir, "${sanitizeName(folder.name)}.zip")
+                        ZipOutputStream(BufferedOutputStream(FileOutputStream(out))).use { zip ->
+                            selected.forEach { t ->
+                                val obj = JSONObject()
+                                obj.put("app", "DeviceScanner")
+                                obj.put("version", 1)
+                                obj.put("jk", folder.name)
+                                obj.put("table", tableJson(t))
+                                zip.putNextEntry(ZipEntry("${sanitizeName(t.nameWithoutExtension)}.json"))
+                                zip.write(obj.toString(2).toByteArray(Charsets.UTF_8))
+                                zip.closeEntry()
+                            }
+                        }
+                        runOnUiThread {
+                            shareFile(out, "application/zip", "Отправить ЖК «${folder.name}»")
+                        }
+                    } catch (e: Exception) {
+                        runOnUiThread {
+                            Toast.makeText(this, "Ошибка экспорта: ${e.message}", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    // ---------- общий доступ к файлам ----------
+
+    // Отправка файла через системное меню «Поделиться» (мессенджер, почта и т.д.)
+    private fun shareFile(file: File, mime: String, title: String) {
+        try {
+            val uri = FileProvider.getUriForFile(
+                this, "$packageName.fileprovider", file
+            )
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = mime
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(intent, title))
+        } catch (e: Exception) {
+            Toast.makeText(
+                this,
+                "Не удалось открыть файл для отправки: ${e.message}",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    // ---------- импорт (JSON, zip с JSON, одиночный csv) ----------
+
+    // Выбор файла для импорта в указанный ЖК/Дом
+    private fun importInto(folder: File) {
+        importTarget = folder
+        val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+        }
+        startActivityForResult(
+            Intent.createChooser(intent, "Выберите файл (JSON, zip или csv)"),
+            IMPORT_REQUEST_CODE
+        )
+    }
+
+    // Приём результата: и мастер привязки АМР-4, и выбор файла для импорта.
+    // Функция одна, потому что в активности может быть только один onActivityResult
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+
+        // ===== Составные УСО (АМР-4): приём результата мастера =====
+        if (requestCode == REQ_AMR) {
+            if (resultCode == RESULT_OK && data != null) {
+                val payload = data.getStringExtra(AmrBindActivity.RESULT_RECORDS).orEmpty()
+                for (line in payload.split("\n")) {
+                    if (line.isBlank()) continue
+                    val p = line.split(";", limit = 3)
+                    if (p.size < 3) continue
+                    val slot = p[0].toIntOrNull() ?: continue
+                    val hex = p[1]
+                    val title = p[2]
+                    rows.removeAll { it.num == slot }   // слот мог быть занят плановой строкой
+                    rows.add(DeviceRow(slot, title, hex, prodSerial = "", label = title))
                 }
                 rows.sortBy { it.num }
-                if (currentTable != null) saveCurrent()
+                if (currentTable != null) {
+                    saveCurrent()
+                    Toast.makeText(
+                        this,
+                        "Записано в «${currentTable!!.nameWithoutExtension}»",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else {
+                    Toast.makeText(this, "Записано. Выберите ППК/КС", Toast.LENGTH_LONG).show()
+                    showFolderList()
+                }
+
+                // Наклейка блока: ровно одна, по базовому АМР (обязательная часть).
+                // Части наклеек не имеют — у блока одна наклейка с QR базового HEX
+                val base = amrBaseHex
+                amrBaseHex = null
+                val baseRow = rows.firstOrNull { it.serial.equals(base, ignoreCase = true) }
+                if (baseRow != null && NiimbotPrinter.get().connected) {
+                    printAutomated(baseRow.num, baseRow.type, baseRow.serial, baseRow.label)
+                }
             }
-            val msg = buildString {
-                append("Обновлено HEX: ${updated.size}")
-                if (failed > 0) append(", не удалось: $failed")
+            resumeScanning()   // и после успешной привязки, и после отмены мастера
+            return             // до логики импорта не доходим
+        }
+
+        // ===== Импорт файлов =====
+        if (requestCode != IMPORT_REQUEST_CODE || resultCode != RESULT_OK) {
+            importTarget = null
+            return
+        }
+        val uri = data?.data
+        val folder = importTarget
+        importTarget = null
+        if (uri == null || folder == null) return
+        exportExecutor.execute {
+            var imported = 0
+            var skipped = 0
+            var error: String? = null
+            try {
+                contentResolver.openInputStream(uri)?.use { input ->
+                    val bytes = input.readBytes()
+                    val text = String(bytes, Charsets.UTF_8)
+                    val isZip = bytes.size >= 2 &&
+                            bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()
+                    val isJson = text.trimStart().startsWith("{")
+                    when {
+                        isJson -> {
+                            val res = importJsonText(folder, text)
+                            imported = res.first
+                            skipped = res.second
+                        }
+                        isZip -> {
+                            val bais = java.io.ByteArrayInputStream(bytes)
+                            ZipInputStream(bais).use { zip ->
+                                var entry = zip.nextEntry
+                                while (entry != null) {
+                                    if (!entry.isDirectory && entry.name.endsWith(".json")) {
+                                        val inner = zip.readBytes().toString(Charsets.UTF_8)
+                                        val res = importJsonText(folder, inner)
+                                        imported += res.first
+                                        skipped += res.second
+                                    }
+                                    entry = zip.nextEntry
+                                }
+                            }
+                        }
+                        else -> {
+                            val name = displayNameOf(uri)
+                            val dest = File(folder, "$name.csv")
+                            if (dest.exists()) skipped++
+                            else {
+                                dest.writeText(text)
+                                imported++
+                            }
+                        }
+                    }
+                } ?: run { error = "Не удалось открыть файл" }
+            } catch (e: Exception) {
+                error = e.message ?: "неизвестная ошибка"
             }
-            Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+            runOnUiThread {
+                if (error != null) {
+                    Toast.makeText(this, "Ошибка импорта: $error", Toast.LENGTH_LONG).show()
+                } else {
+                    Toast.makeText(
+                        this,
+                        "Импортировано: $imported, пропущено (уже есть): $skipped",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    if (currentFolder == folder) showTableList(folder)
+                }
+            }
         }
     }
-}
 
-private fun isOnline(): Boolean {
-    val cm = getSystemService(android.content.Context.CONNECTIVITY_SERVICE)
-            as android.net.ConnectivityManager
-    val net = cm.activeNetwork ?: return false
-    val caps = cm.getNetworkCapabilities(net) ?: return false
-    return caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
-}
+    // Имя файла из системного провайдера (без расширения)
+    private fun displayNameOf(uri: Uri): String =
+        contentResolver.query(uri, null, null, null, null)
+            ?.use { c ->
+                val idx = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0 && c.moveToFirst()) File(c.getString(idx)).nameWithoutExtension else "Импорт"
+            }
+            ?: "Импорт"
 
-// Получение HEX по производственному серийнику — тот же запрос,
-// что при обычной привязке, только по одной строке
-private fun lookupHex(row: DeviceRow): String? {
-    val sn = row.prodSerial
-    if (sn.isBlank()) return null
-    return try {
-        val response = http.newCall(
-            Request.Builder().url("https://devices.rubetek.com/sn/$sn").build()
-        ).execute()
-        val html = response.body?.string().orEmpty()
-        response.close()
-        "HEX:\\s*([a-fA-F0-9]+)".toRegex()
-            .find(Jsoup.parse(html, "https://devices.rubetek.com/sn/$sn").text())
-            ?.groupValues?.get(1)
-            ?.takeIf { it.isNotBlank() }
-    } catch (e: Exception) {
-        null
+    // Разбор JSON: один файл = одна ППК/КС (ключ "table"), старый формат с
+    // "tables" тоже принимается. CSV восстанавливается из массивов полей —
+    // тип и серийный номер УСО сохраняются для привязки
+    private fun importJsonText(folder: File, text: String): Pair<Int, Int> {
+        val root = JSONObject(text)
+        var imported = 0
+        var skipped = 0
+        val writeTable: (JSONObject) -> Unit = { obj ->
+            val name = sanitizeName(obj.optString("name", "Таблица"))
+            val dest = File(folder, "$name.csv")
+            if (dest.exists()) {
+                skipped++
+            } else {
+                val fmt = obj.optString("format", "devices")
+                val sec = obj.optString("section", "")
+                val fl = obj.optString("floor", "")
+                val sb = StringBuilder()
+                if (sec.isNotBlank() || fl.isNotBlank()) sb.appendLine(tableMetaLine(sec, fl))
+                if (fmt == "layout") sb.appendLine("№;Этаж;Квартира;Группа")
+                val rowsArr = obj.optJSONArray("rows") ?: JSONArray()
+                for (j in 0 until rowsArr.length()) {
+                    val arr = rowsArr.getJSONArray(j)
+                    sb.appendLine((0 until arr.length()).joinToString(";") { arr.getString(it) })
+                }
+                dest.writeText(sb.toString())
+                imported++
+            }
+        }
+        if (root.has("table")) {
+            writeTable(root.getJSONObject("table"))
+        } else if (root.has("tables")) {
+            val arr = root.getJSONArray("tables")
+            for (i in 0 until arr.length()) writeTable(arr.getJSONObject(i))
+        } else {
+            throw IllegalArgumentException("В файле нет таблицы или массива tables")
+        }
+        return imported to skipped
     }
-}
 
+    // ---------- экран списков ----------
+
+    private fun buildListContainer() {
+        val root = findViewById<ViewGroup>(android.R.id.content)
+        val scroll = ScrollView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+            clipToPadding = false
+            setPadding(0, px(12), 0, px(170))
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        scroll.addView(content)
+        root.addView(scroll)
+        scroll.visibility = View.GONE
+        listScroll = scroll
+        listContent = content
+
+        // Создание кнопки просмотра содержимого
+        viewTableButton = Button(this).apply {
+            text = ""
+            isAllCaps = false
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            visibility = View.GONE
+            background = GradientDrawable().apply {
+                setColor(Color.argb(140, 25, 25, 25))
+                cornerRadius = px(10).toFloat()
+            }
+            setPadding(px(12), px(8), px(12), px(8))
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                gravity = android.view.Gravity.TOP or android.view.Gravity.END
+                setMargins(0, px(36), px(8), 0) // чуть ниже плашки версии
+            }
+            setOnClickListener { showTable() }
+        }
+        root.addView(viewTableButton)
+    }
+
+    // Дозаполнение HEX для строк, привязанных без интернета:
+    // запускаем тот же запрос, что и при привязке, для каждой строки с пустым HEX
+    private fun refreshMissingHex() {
+        val targets = rows.filter { it.serial.isBlank() }
+        if (targets.isEmpty()) {
+            Toast.makeText(this, "Все строки уже с HEX", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!isOnline()) {
+            Toast.makeText(this, "Нет сети. Обновление HEX недоступно", Toast.LENGTH_LONG).show()
+            return
+        }
+        Toast.makeText(this, "Обновляю HEX: ${targets.size}…", Toast.LENGTH_SHORT).show()
+        exportExecutor.execute {
+            val updated = mutableListOf<DeviceRow>()
+            var failed = 0
+            for (row in targets) {
+                val hex: String? = try {
+                    lookupHex(row)
+                } catch (e: Exception) {
+                    null
+                }
+                if (hex.isNullOrBlank()) {
+                    failed++
+                } else {
+                    updated += row.copy(serial = hex)
+                }
+            }
+            runOnUiThread {
+                if (updated.isNotEmpty()) {
+                    for (r in updated) {
+                        rows.removeAll { it.num == r.num }
+                        rows.add(r)
+                    }
+                    rows.sortBy { it.num }
+                    if (currentTable != null) saveCurrent()
+                }
+                val msg = buildString {
+                    append("Обновлено HEX: ${updated.size}")
+                    if (failed > 0) append(", не удалось: $failed")
+                }
+                Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun isOnline(): Boolean {
+        val cm = getSystemService(android.content.Context.CONNECTIVITY_SERVICE)
+                as android.net.ConnectivityManager
+        val net = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(net) ?: return false
+        return caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+
+    // Получение HEX по производственному серийнику — тот же запрос,
+    // что при обычной привязке, только по одной строке
+    private fun lookupHex(row: DeviceRow): String? {
+        val sn = row.prodSerial
+        if (sn.isBlank()) return null
+        return try {
+            val response = http.newCall(
+                Request.Builder().url("https://devices.rubetek.com/sn/$sn").build()
+            ).execute()
+            val html = response.body?.string().orEmpty()
+            response.close()
+            "HEX:\\s*([a-fA-F0-9]+)".toRegex()
+                .find(Jsoup.parse(html, "https://devices.rubetek.com/sn/$sn").text())
+                ?.groupValues?.get(1)
+                ?.takeIf { it.isNotBlank() }
+        } catch (e: Exception) {
+            null
+        }
+    }
 
     // Спрятать основной экран, когда показан список
     private fun hideMainForList() {
-    if (scanning) stopScanning()
-    previewView.visibility = View.GONE
-    logoView.visibility = View.GONE
-    overlayBackground.visibility = View.GONE
-    scanFrame.visibility = View.GONE
-    manualInputButton.visibility = View.GONE
-    resultText.visibility = View.GONE
-    btnTorch.isVisible = false
-    viewTableButton.isVisible = false  // Скрываем кнопку
-}
+        if (scanning) stopScanning()
+        previewView.visibility = View.GONE
+        logoView.visibility = View.GONE
+        overlayBackground.visibility = View.GONE
+        scanFrame.visibility = View.GONE
+        manualInputButton.visibility = View.GONE
+        resultText.visibility = View.GONE
+        btnTorch.isVisible = false
+        viewTableButton.isVisible = false  // Скрываем кнопку
+    }
+
     // Обновляет кнопку просмотра: текст = название таблицы,
     // видимость = есть ли выбранная ППК/КС
     private fun updateTableButton() {
-    if (!::viewTableButton.isInitialized) return
-    val t = currentTable
-    if (t == null) {
-        viewTableButton.visibility = View.GONE
-    } else {
-        viewTableButton.text = "📋 ${t.nameWithoutExtension}"
-        viewTableButton.visibility = View.VISIBLE
+        if (!::viewTableButton.isInitialized) return
+        val t = currentTable
+        if (t == null) {
+            viewTableButton.visibility = View.GONE
+        } else {
+            viewTableButton.text = "📋 ${t.nameWithoutExtension}"
+            viewTableButton.visibility = View.VISIBLE
+        }
     }
-}
+
     private fun showMainAfterChoice() {
         listScroll.visibility = View.GONE
         logoView.visibility = View.VISIBLE
@@ -1171,104 +1210,104 @@ private fun lookupHex(row: DeviceRow): String? {
     }
 
     private fun showFolderList() {
-    hideMainForList()
-    currentFolder = null
+        hideMainForList()
+        currentFolder = null
 
-    val folders = allFolders()
-    listContent.removeAllViews()
+        val folders = allFolders()
+        listContent.removeAllViews()
 
-    // Принтер и настройки печати доступны всегда, даже без ЖК/Дом
-    listContent.addView(listItemButton("🖨 Принтер") {
-        startActivity(Intent(this, PrinterActivity::class.java))
-    })
-    listContent.addView(listItemButton("⚙ Настройки печати") {
-        PrintSettingsDialog.show(this)
-    })
+        // Принтер и настройки печати доступны всегда, даже без ЖК/Дом
+        listContent.addView(listItemButton("🖨 Принтер") {
+            startActivity(Intent(this, PrinterActivity::class.java))
+        })
+        listContent.addView(listItemButton("⚙ Настройки печати") {
+            PrintSettingsDialog.show(this)
+        })
 
-    if (folders.isEmpty()) {
-        listContent.addView(sectionHeader("ЖК/Дом (0 из $MAX_FOLDERS)"))
-        listContent.addView(listItemButton("＋ Создать ЖК/Дом") { createFolder() })
-    } else {
-        listContent.addView(sectionHeader("ЖК/Дом (${folders.size} из $MAX_FOLDERS)"))
-        folders.forEach { f ->
+        if (folders.isEmpty()) {
+            listContent.addView(sectionHeader("ЖК/Дом (0 из $MAX_FOLDERS)"))
+            listContent.addView(listItemButton("＋ Создать ЖК/Дом") { createFolder() })
+        } else {
+            listContent.addView(sectionHeader("ЖК/Дом (${folders.size} из $MAX_FOLDERS)"))
+            folders.forEach { f ->
+                listContent.addView(
+                    listItemRow(
+                        "${f.name} — ППК/КС: ${tablesIn(f).size} из $MAX_TABLES",
+                        onClick = { showTableList(f) },
+                        onMenu = { showFolderMenu(f) }
+                    )
+                )
+            }
+            listContent.addView(listItemButton("＋ Создать ЖК/Дом") { createFolder() })
+        }
+        listScroll.visibility = View.VISIBLE
+    }
+
+    private fun showTableList(folder: File, firstLaunch: Boolean = false) {
+        hideMainForList()
+        currentFolder = folder
+
+        // Кнопка «Назад» добавляется всегда, ДО любых проверок на пустоту
+        listContent.removeAllViews()
+        listContent.addView(
+            listItemButton("← Назад к списку ЖК/Дом") { showFolderList() }
+        )
+
+        // Принтер и настройки печати — доступны до создания ППК/КС
+        listContent.addView(listItemButton("🖨 Принтер") {
+            startActivity(Intent(this, PrinterActivity::class.java))
+        })
+        listContent.addView(listItemButton("⚙ Настройки печати") {
+            PrintSettingsDialog.show(this)
+        })
+
+        val tables = tablesIn(folder)
+        listContent.addView(
+            sectionHeader("ЖК/Дом «${folder.name}»: ППК/КС ${tables.size} из $MAX_TABLES")
+        )
+
+        // Существующие таблицы — только если они есть
+        tables.forEach { t ->
+            val (sec, fl) = tableMeta(t)
+            val meta = if (sec.isNotBlank() || fl.isNotBlank()) "секция $sec, этаж $fl — " else ""
             listContent.addView(
                 listItemRow(
-                    "${f.name} — ППК/КС: ${tablesIn(f).size} из $MAX_TABLES",
-                    onClick = { showTableList(f) },
-                    onMenu = { showFolderMenu(f) }
+                    "${t.nameWithoutExtension} — $meta занято слотов: ${countRows(t)} из 250",
+                    onClick = {
+                        loadTable(t)
+                        showMainAfterChoice()
+                    },
+                    onMenu = { showTableMenu(folder, t) }
                 )
             )
         }
-        listContent.addView(listItemButton("＋ Создать ЖК/Дом") { createFolder() })
-    }
-    listScroll.visibility = View.VISIBLE
-}
 
-        private fun showTableList(folder: File, firstLaunch: Boolean = false) {
-    hideMainForList()
-    currentFolder = folder
-
-    // Кнопка «Назад» добавляется всегда, ДО любых проверок на пустоту
-    listContent.removeAllViews()
-    listContent.addView(
-        listItemButton("← Назад к списку ЖК/Дом") { showFolderList() }
-    )
-
-    // Принтер и настройки печати — доступны до создания ППК/КС
-    listContent.addView(listItemButton("🖨 Принтер") {
-        startActivity(Intent(this, PrinterActivity::class.java))
-    })
-    listContent.addView(listItemButton("⚙ Настройки печати") {
-        PrintSettingsDialog.show(this)
-    })
-
-    val tables = tablesIn(folder)
-    listContent.addView(
-        sectionHeader("ЖК/Дом «${folder.name}»: ППК/КС ${tables.size} из $MAX_TABLES")
-    )
-
-    // Существующие таблицы — только если они есть
-    tables.forEach { t ->
-        listContent.addView(
-            listItemRow(
-                "${t.nameWithoutExtension} — занято слотов: ${countRows(t)} из 250",
-                onClick = {
-                    loadTable(t)
-                    showMainAfterChoice()
-                },
-                onMenu = { showTableMenu(folder, t) }
+        // Просмотр содержимого выбранной таблицы, если она из этого ЖК/Дома
+        if (currentTable != null && currentTable!!.parentFile == folder) {
+            listContent.addView(
+                listItemButton("Просмотреть содержимое «${currentTable!!.nameWithoutExtension}»") {
+                    showTable()
+                }
             )
-        )
-    }
+        }
 
-    // Просмотр содержимого выбранной таблицы, если она из этого ЖК/Дома
-    if (currentTable != null && currentTable!!.parentFile == folder) {
+        // Эти две кнопки — всегда, независимо от наличия ППК/КС
         listContent.addView(
-            listItemButton("Просмотреть содержимое «${currentTable!!.nameWithoutExtension}»") {
-                showTable()
+            listItemButton("＋ Создать ППК/КС") {
+                createTable(folder) { showTableList(folder) }
             }
         )
+        listContent.addView(
+            listItemButton("+++ Мастер генерации ППК/КС") {
+                val intent = Intent(this, GenerationParamsActivity::class.java)
+                intent.putExtra("JK_NAME", folder.name)
+                startActivity(intent)
+            }
+        )
+
+        listScroll.visibility = View.VISIBLE
+        updateTableButton()
     }
-
-    // Эти две кнопки — всегда, независимо от наличия ППК/КС
-    listContent.addView(
-        listItemButton("＋ Создать ППК/КС") {
-            createTable(folder) { showTableList(folder) }
-        }
-    )
-    listContent.addView(
-        listItemButton("+++ Мастер генерации ППК/КС") {
-            val intent = Intent(this, GenerationParamsActivity::class.java)
-            intent.putExtra("JK_NAME", folder.name)
-            startActivity(intent)
-        }
-    )
-
-    listScroll.visibility = View.VISIBLE
-    updateTableButton()
-}
-
-
 
     // Диалоги — только для создания и переименования
     private fun askName(
@@ -1323,6 +1362,8 @@ private fun lookupHex(row: DeviceRow): String? {
         }
     }
 
+    // Создание ППК/КС: секция и этаж — обязательные параметры,
+    // имя предзаполняется как «секция.этаж»
     private fun createTable(folder: File, firstLaunch: Boolean = false, onDone: () -> Unit) {
         if (tablesIn(folder).size >= MAX_TABLES) {
             Toast.makeText(
@@ -1332,35 +1373,91 @@ private fun lookupHex(row: DeviceRow): String? {
             ).show()
             return
         }
-        askName(
-            "Новый ППК/КС",
-            "Название ППК/КС",
-            onCancel = {
+        // Шаг 1: секция и этаж — обязательные параметры
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(px(24), px(12), px(24), 0)
+        }
+        val sectionInput = EditText(this).apply {
+            hint = "Секция (например, 1)"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            setSingleLine(true)
+        }
+        val floorInput = EditText(this).apply {
+            hint = "Этаж (например, 2)"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            setSingleLine(true)
+        }
+        layout.addView(sectionInput)
+        layout.addView(floorInput)
+
+        AlertDialog.Builder(this)
+            .setTitle("Новая ППК/КС")
+            .setMessage("Укажите секцию и этаж — создание без них запрещено")
+            .setView(layout)
+            .setPositiveButton("Далее", null)
+            .setNegativeButton("Отмена") { _, _ ->
                 if (firstLaunch) showTableList(folder, firstLaunch = true)
             }
-        ) { name ->
-            val clean = sanitizeName(name)
-            val file = File(folder, "$clean.csv")
-            if (file.exists()) {
-                Toast.makeText(this, "ППК/КС «$clean» уже есть", Toast.LENGTH_SHORT).show()
-                loadTable(file)
-                showMainAfterChoice()
-            } else {
-                file.createNewFile()
-                rows.clear()
-                currentTable = file
-                currentFolder = folder
-                saveCurrent()
-                enableScanButton()
-                Toast.makeText(this, "Создан и открыт ППК/КС «$clean»", Toast.LENGTH_SHORT).show()
-                onDone()
+            .create()
+            .apply {
+                setOnShowListener {
+                    getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                        val section = sectionInput.text.toString().trim()
+                        val floor = floorInput.text.toString().trim()
+                        if (section.isEmpty() || floor.isEmpty()) {
+                            Toast.makeText(
+                                this@MainActivity,
+                                "Секция и этаж обязательны",
+                                Toast.LENGTH_LONG
+                            ).show()
+                            return@setOnClickListener
+                        }
+                        dismiss()
+                        askName(
+                            "Новый ППК/КС",
+                            "Название (по умолчанию «$section.$floor»)",
+                            prefill = "$section.$floor",
+                            onCancel = {
+                                if (firstLaunch) showTableList(folder, firstLaunch = true)
+                            }
+                        ) { name ->
+                            val clean = sanitizeName(name)
+                            val file = File(folder, "$clean.csv")
+                            if (file.exists()) {
+                                Toast.makeText(
+                                    this@MainActivity,
+                                    "ППК/КС «$clean» уже есть",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                loadTable(file)
+                                showMainAfterChoice()
+                            } else {
+                                file.createNewFile()
+                                rows.clear()
+                                currentTable = file
+                                currentFolder = folder
+                                currentSection = section
+                                currentFloor = floor
+                                saveCurrent()
+                                enableScanButton()
+                                Toast.makeText(
+                                    this@MainActivity,
+                                    "Создан ППК/КС «$clean» (секция $section, этаж $floor)",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                onDone()
+                            }
+                        }
+                    }
+                }
+                show()
             }
-        }
     }
 
     // ---------- жизненный цикл ----------
 
-        override fun onCreate(savedInstanceState: Bundle?) {
+    override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
@@ -1419,7 +1516,6 @@ private fun lookupHex(row: DeviceRow): String? {
         showVersionLabel()
         Updater.check(this)
     }
-
 
     // Плашка с версией сборки в правом верхнем углу главного экрана
     private fun showVersionLabel() {
@@ -1664,7 +1760,7 @@ private fun lookupHex(row: DeviceRow): String? {
 
         resultText.text = "Наведите камеру на QR-код устройства"
         scanButton.text = "Остановить сканирование"
-        updateTableButton()  // Добавляем эту строку
+        updateTableButton()
     }
 
     private fun stopScanning() {
@@ -1709,7 +1805,7 @@ private fun lookupHex(row: DeviceRow): String? {
 
         resultText.text = "Наведите камеру на следующий QR-код"
         scanButton.text = "Остановить сканирование"
-        updateTableButton()  // Добавляем эту строку
+        updateTableButton()
     }
 
     // Единая точка входа: и скан камеры, и ручной ввод.
@@ -1818,45 +1914,44 @@ private fun lookupHex(row: DeviceRow): String? {
     // и запускает мастер привязки/допривязки.
     // Возвращает true, если сценарий перехвачен (обычный путь askRowNumber не запускается).
     private fun handleComposite(prodSn: String, hex: String): Boolean {
-    val comp = DeviceTypes.compositeOf(prodSn)      // АМР-4 распознаётся по коду модели (62)
-    val boundHexes = rows.map { it.serial }         // HEX всех привязанных записей таблицы
-    val decision = CompositeBinding.analyze(hex, boundHexes) ?: return false
+        val comp = DeviceTypes.compositeOf(prodSn)      // АМР-4 распознаётся по коду модели (62)
+        val boundHexes = rows.map { it.serial }         // HEX всех привязанных записей таблицы
+        val decision = CompositeBinding.analyze(hex, boundHexes) ?: return false
 
-    // Перехватываем только реальные составные: серийник кода АМР
-    // либо HEX, попадающий в уже привязанный блок АМР-4
-    if (comp == null && !decision.blockFound) return false
+        // Перехватываем только реальные составные: серийник кода АМР
+        // либо HEX, попадающий в уже привязанный блок АМР-4
+        if (comp == null && !decision.blockFound) return false
 
-    if (decision.blockFound && decision.missing.isEmpty()) {
-        AlertDialog.Builder(this)
-            .setTitle("АМР-4")
-            .setMessage("Блок привязан полностью.\nБаза: ${decision.baseHex}")
-            .setPositiveButton("Ок", null)
-            .setOnDismissListener { resumeScanning() }
-            .show()
+        if (decision.blockFound && decision.missing.isEmpty()) {
+            AlertDialog.Builder(this)
+                .setTitle("АМР-4")
+                .setMessage("Блок привязан полностью.\nБаза: ${decision.baseHex}")
+                .setPositiveButton("Ок", null)
+                .setOnDismissListener { resumeScanning() }
+                .show()
+            return true
+        }
+
+        val intent = Intent(this, AmrBindActivity::class.java)
+            .putExtra(AmrBindActivity.EXTRA_BASE_HEX, decision.baseHex)
+            .putExtra(AmrBindActivity.EXTRA_OCCUPIED, rows.map { it.num }.toIntArray())
+            .putExtra(AmrBindActivity.EXTRA_MAX_SLOT, 250)
+        if (decision.blockFound) {
+            // блок есть, есть непривязанное — допривязка
+            intent.putExtra(AmrBindActivity.EXTRA_MODE, AmrBindActivity.MODE_AMEND)
+            intent.putExtra(
+                AmrBindActivity.EXTRA_PRESET,
+                decision.missing.map { it.title }.toTypedArray()
+            )
+        } else {
+            // первый запуск: полный мастер
+            intent.putExtra(AmrBindActivity.EXTRA_MODE, AmrBindActivity.MODE_FULL)
+        }
+        amrBaseHex = decision.baseHex.uppercase()   // запоминаем базу для одной наклейки после мастера
+        resultText.text = "Составное УСО: АМР-4 (база ${decision.baseHex})\nОткрываю мастер привязки…"
+        startActivityForResult(intent, REQ_AMR)
         return true
     }
-
-    val intent = Intent(this, AmrBindActivity::class.java)
-        .putExtra(AmrBindActivity.EXTRA_BASE_HEX, decision.baseHex)
-        .putExtra(AmrBindActivity.EXTRA_OCCUPIED, rows.map { it.num }.toIntArray())
-        .putExtra(AmrBindActivity.EXTRA_MAX_SLOT, 250)
-    if (decision.blockFound) {
-        // блок есть, есть непривязанное — допривязка
-        intent.putExtra(AmrBindActivity.EXTRA_MODE, AmrBindActivity.MODE_AMEND)
-        intent.putExtra(
-            AmrBindActivity.EXTRA_PRESET,
-            decision.missing.map { it.title }.toTypedArray()
-        )
-    } else {
-        // первый запуск: полный мастер
-        intent.putExtra(AmrBindActivity.EXTRA_MODE, AmrBindActivity.MODE_FULL)
-    }
-    amrBaseHex = decision.baseHex.uppercase()   // ← НОВОЕ: запоминаем базу для одной наклейки после мастера
-    resultText.text = "Составное УСО: АМР-4 (база ${decision.baseHex})\nОткрываю мастер привязки…"
-    startActivityForResult(intent, REQ_AMR)
-    return true
-}
-
 
     // Выбор порядкового номера строки: 1..250, с возможностью замены.
     // prodSn — производственный серийник (только для показа в диалоге),
@@ -1927,6 +2022,7 @@ private fun lookupHex(row: DeviceRow): String? {
         dialog.setOnDismissListener { resumeScanning() }
         dialog.show()
     }
+
     // Повторное сканирование УСО, которое уже в таблице:
     // предлагаем перепривязать его в другой слот вместо отказа
     private fun askRebindSlot(existingRow: DeviceRow, type: String, prodSn: String, hex: String) {
@@ -2013,7 +2109,6 @@ private fun lookupHex(row: DeviceRow): String? {
             Toast.makeText(this, "УСО перенесено в слот $newNum → «${currentTable!!.nameWithoutExtension}»", Toast.LENGTH_SHORT).show()
         }
     }
-    
 
     // serial здесь — HEX устройства (радио-ID)
     private fun addNewDevice(
@@ -2133,6 +2228,7 @@ private fun lookupHex(row: DeviceRow): String? {
             file.readLines().forEach { line ->
                 val t = line.trim()
                 when {
+                    t.startsWith("#TABLE") -> return@forEach
                     t.startsWith("#GROUPS") -> { section = "GROUPS"; return@forEach }
                     t.startsWith("#DEVICES") -> { section = "DEVICES"; return@forEach }
                     t.isEmpty() -> return@forEach
@@ -2171,7 +2267,7 @@ private fun lookupHex(row: DeviceRow): String? {
         return g to r
     }
 
-        // Печать файла ППК/КС через буфер: фрагменты льются по одному,
+    // Печать файла ППК/КС через буфер: фрагменты льются по одному,
     // листы печатаются строго последовательно, последний — с добивкой
     private fun printTableToBuffer(table: File) {
         if (!NiimbotPrinter.get().connected) {
@@ -2225,7 +2321,6 @@ private fun lookupHex(row: DeviceRow): String? {
         } else go()
     }
 
-
     // Печать списка листов строго по одному: следующий — после завершения
     // предыдущего. При ошибке цепочка останавливается
     private fun printSheetsInOrder(sheets: List<Bitmap>, onDone: (ok: Boolean) -> Unit) {
@@ -2249,34 +2344,33 @@ private fun lookupHex(row: DeviceRow): String? {
     }
 
     // Обобщённая сборка состава: работает и с открытой таблицей, и с файлом.
-// ppkName — название ППК/КС для части LabelPart.PPK, groupOf — поиск группы по слоту,
-// section/floor — метаданные ППК/КС для частей LabelPart.SECTION и LabelPart.FLOOR
-private fun composedLabelFor(
-    num: Int, type: String, serial: String, custom: String,
-    ppkName: String?, groupOf: (Int) -> String?,
-    section: String? = null, floor: String? = null
-): Pair<List<String>, String?> {
-    val textParts = mutableListOf<String>()
-    var qr: String? = null
-    for (p in LabelSettings.parts(this)) when (p) {
-        LabelPart.SLOT -> textParts.add(num.toString())
-        LabelPart.TYPE -> if (type.isNotBlank()) textParts.add(type)
-        LabelPart.GROUP -> groupOf(num)?.let { if (it.isNotBlank()) textParts.add(it) }
-        LabelPart.PPK -> ppkName?.let { textParts.add(it) }
-        LabelPart.SECTION -> if (!section.isNullOrBlank()) textParts.add(section)
-        LabelPart.FLOOR -> if (!floor.isNullOrBlank()) textParts.add(floor)
-        LabelPart.QR_SERIAL -> if (qr == null) qr = serial
-        LabelPart.QR_HEX -> if (qr == null) qr = serial.uppercase()
-        LabelPart.SERIAL -> textParts.add(serial)
-        LabelPart.CUSTOM -> if (custom.isNotBlank()) textParts.add(custom)
-        null -> {}
+    // ppkName — название ППК/КС для части LabelPart.PPK, groupOf — поиск группы по слоту,
+    // section/floor — метаданные ППК/КС для частей LabelPart.SECTION и LabelPart.FLOOR
+    private fun composedLabelFor(
+        num: Int, type: String, serial: String, custom: String,
+        ppkName: String?, groupOf: (Int) -> String?,
+        section: String? = null, floor: String? = null
+    ): Pair<List<String>, String?> {
+        val textParts = mutableListOf<String>()
+        var qr: String? = null
+        for (p in LabelSettings.parts(this)) when (p) {
+            LabelPart.SLOT -> textParts.add(num.toString())
+            LabelPart.TYPE -> if (type.isNotBlank()) textParts.add(type)
+            LabelPart.GROUP -> groupOf(num)?.let { if (it.isNotBlank()) textParts.add(it) }
+            LabelPart.PPK -> ppkName?.let { textParts.add(it) }
+            LabelPart.SECTION -> if (!section.isNullOrBlank()) textParts.add(section)
+            LabelPart.FLOOR -> if (!floor.isNullOrBlank()) textParts.add(floor)
+            LabelPart.QR_SERIAL -> if (qr == null) qr = serial
+            LabelPart.QR_HEX -> if (qr == null) qr = serial.uppercase()
+            LabelPart.SERIAL -> textParts.add(serial)
+            LabelPart.CUSTOM -> if (custom.isNotBlank()) textParts.add(custom)
+            null -> {}
+        }
+        // Автоматический режим: все части всегда одной строкой.
+        // Разделитель — точка, как в буферных фрагментах (FRAGMENT_SEPARATOR)
+        val line = textParts.joinToString(".")
+        return (if (line.isNotBlank()) listOf(line) else emptyList()) to qr
     }
-    // Автоматический режим: все части всегда одной строкой.
-    // Разделитель — точка, как в буферных фрагментах (FRAGMENT_SEPARATOR)
-    val line = textParts.joinToString(".")
-    return (if (line.isNotBlank()) listOf(line) else emptyList()) to qr
-}
-     
 
     private fun composedLabel(
         num: Int, type: String, serial: String, custom: String
@@ -2326,8 +2420,11 @@ private fun composedLabelFor(
     // Просмотр содержимого ППК/КС: только занятые слоты,
     // с названием датчика «№ + тип + группа», типом, группой и HEX
     private fun showTable() {
-        val header = currentTable?.let { "ППК/КС «${it.nameWithoutExtension}»" }
-            ?: "ППК/КС не выбрана"
+        val header = currentTable?.let {
+            if (currentSection.isNotBlank() || currentFloor.isNotBlank())
+                "ППК/КС «${it.nameWithoutExtension}» (секция $currentSection, этаж $currentFloor)"
+            else "ППК/КС «${it.nameWithoutExtension}»"
+        } ?: "ППК/КС не выбрана"
         if (rows.isEmpty()) {
             AlertDialog.Builder(this)
                 .setTitle(header)
