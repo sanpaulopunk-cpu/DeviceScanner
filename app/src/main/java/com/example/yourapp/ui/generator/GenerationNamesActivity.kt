@@ -13,7 +13,6 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import com.example.yourapp.data.generators.SectionGenerator
 
-
 // Экран «Названия ППК/КС по этажам». Вся разметка строится программно,
 // чтобы не зависеть от activity_generation_names.xml
 class GenerationNamesActivity : AppCompatActivity() {
@@ -22,12 +21,21 @@ class GenerationNamesActivity : AppCompatActivity() {
     // а не из порядкового номера поля
     private class Field(val floor: Int, val et: EditText)
 
+
     private val fields = mutableListOf<Field>()
+
 
     private fun px(dp: Int) = (dp * resources.displayMetrics.density).toInt()
 
+    private fun getExistingPpcNames(): List<String> {
+        // Здесь должен быть код, который получает список всех существующих имён ППК/КС в доме
+        // Например, чтение из файла, базы данных или другого хранилища
+        return emptyList() // заглушка — замените на реальную реализацию
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
 
         val params = WizardState.params
         if (params == null) {
@@ -58,6 +66,7 @@ class GenerationNamesActivity : AppCompatActivity() {
             setPadding(0, 0, 0, px(12))
         })
 
+
         val scroll = ScrollView(this)
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -83,16 +92,16 @@ class GenerationNamesActivity : AppCompatActivity() {
                 setHintTextColor(0xFF888888.toInt())
                 background = GradientDrawable().apply {
                     setColor(Color.argb(115, 25, 25, 25))
-                    cornerRadius = px(14).toFloat()
-                }
+            cornerRadius = px(14).toFloat()
+        }
                 setPadding(px(16), px(14), px(16), px(14))
             }
             container.addView(
                 et,
                 LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { setMargins(0, 0, 0, px(8)) }
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { setMargins(0, 0, 0, px(8)) }
             )
             fields.add(Field(floor, et))
         }
@@ -106,17 +115,17 @@ class GenerationNamesActivity : AppCompatActivity() {
                 setTextColor(Color.WHITE)
                 setHintTextColor(0xFF888888.toInt())
                 background = GradientDrawable().apply {
-                    setColor(Color.argb(115, 25, 25, 25))
-                    cornerRadius = px(14).toFloat()
-                }
+            setColor(Color.argb(115, 25, 25, 25))
+            cornerRadius = px(14).toFloat()
+        }
                 setPadding(px(16), px(14), px(16), px(14))
             }
             container.addView(
                 et,
                 LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { setMargins(0, 0, 0, px(8)) }
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { setMargins(0, 0, 0, px(8)) }
             )
             fields.add(Field(1, et))
         }
@@ -126,28 +135,33 @@ class GenerationNamesActivity : AppCompatActivity() {
                 text = "Далее"
                 isAllCaps = false
                 setOnClickListener {
-                    val names = mutableListOf<String>()
-                    for (f in fields) {
-                        val text = f.et.text.toString().trim()
-                        // Пустое поле = имя по умолчанию «секция.этаж».
-                        // Реальное имя с учётом дублей (1.5.2 и т. п.) присвоит
-                        // место создания таблиц через SectionGenerator.nextPpkName
-                        names.add(text)
-                    }
-                    // Проверка уникальности — только для введённых пользователем имён
-                    val custom = names.filter { it.isNotEmpty() }
-                    if (custom.distinct().size != custom.size) {
-                        Toast.makeText(
-                            this@GenerationNamesActivity,
-                            "Названия ППК/КС должны быть разными",
-                            Toast.LENGTH_LONG
-                        ).show()
-                        return@setOnClickListener
-                    }
-                    WizardState.ppcNames = names
-                    startActivity(
-                        Intent(this@GenerationNamesActivity, TypicalGroupsActivity::class.java)
-                    )
+                    val existingNames = getExistingPpcNames()
+            val names = mutableListOf<String>()
+            for (f in fields) {
+                val text = f.et.text.toString().trim()
+                val floor = f.floor
+                val section = WizardState.section.ifEmpty { "0" }
+                if (text.isNotEmpty()) {
+                    names.add(text)
+                } else {
+                    val name = SectionGenerator.nextPpkName(section, floor, existingNames)
+                    names.add(name)
+                }
+            }
+            // Проверка уникальности — только для введённых пользователем имён
+            val custom = names.filter { it.isNotEmpty() }
+            if (custom.distinct().size != custom.size) {
+                Toast.makeText(
+                    this@GenerationNamesActivity,
+            "Названия ППК/КС должны быть разными",
+            Toast.LENGTH_LONG
+        ).show()
+                return@setOnClickListener
+            }
+            WizardState.ppcNames = names
+            startActivity(
+                Intent(this@GenerationNamesActivity, TypicalGroupsActivity::class.java)
+            )
                 }
             },
             LinearLayout.LayoutParams(
