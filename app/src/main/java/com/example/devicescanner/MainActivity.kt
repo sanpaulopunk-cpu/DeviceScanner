@@ -66,7 +66,7 @@ import com.example.devicescanner.data.CompositeBinding
 
 class MainActivity : AppCompatActivity() {
 
-    // Группа ППК: типовая (имя одинаково на любом этаже) или динамическая
+    // Группа ППК: типовая (имя одинаково на любом этаже) или динамическая.
     // (имя = приписка + номер квартиры, напр. «кв105»)
     data class GroupDef(val no: Int, val name: String, val isDynamic: Boolean)
 
