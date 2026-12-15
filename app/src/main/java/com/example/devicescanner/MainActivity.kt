@@ -63,7 +63,7 @@ import com.example.devicescanner.ui.printer.PrintSettingsDialog
 import com.example.devicescanner.data.naturalCompare
 import com.example.devicescanner.data.Updater
 import com.example.devicescanner.data.CompositeBinding
-import com.example.devicescanner.Updater
+
 
 
 class MainActivity : AppCompatActivity() {
@@ -1622,22 +1622,7 @@ private fun refreshMissingHex() {
             .show()
     }
 
-    private fun confirmUpdateReset() {
-        AlertDialog.Builder(this)
-            .setTitle("Сброс памяти обновления")
-            .setMessage("Сбросить запись о найденном обновлении и запустить проверку заново?")
-            .setPositiveButton("Сбросить") { _, _ ->
-                getSharedPreferences("app_prefs", MODE_PRIVATE)  // ← имя твоих prefs
-                    .edit()
-                    .remove("update_available")                   // ← ключи записи
-                    .remove("update_version")
-                    .apply()
-                Toast.makeText(this, "Память сброшена, проверяю обновление…", Toast.LENGTH_SHORT).show()
-                checkForUpdate()                                  // ← твоя функция проверки
-            }
-            .setNegativeButton("Отмена", null)
-            .show()
-    }
+   
     // После генерации ППК: открываем список ППК/КС созданного ЖК/Дома
     private fun openJkFromIntent() {
         val jk = intent?.getStringExtra("OPEN_JK") ?: return
