@@ -233,6 +233,7 @@ class MainActivity : AppCompatActivity() {
     private fun countRows(file: File): Int = try {
         var section = "DEVICES"
         var headerSeen = false
+        var parentCol = -1          // индекс колонки с кодом блока (parentCode)
         var count = 0
         file.readLines().forEach { line ->
             val t = line.trim()
@@ -244,13 +245,25 @@ class MainActivity : AppCompatActivity() {
             }
             if (section == "GROUPS") return@forEach
             val p = t.split(";")
-            if (p[0].trim() == "№") { headerSeen = true; return@forEach }
+            if (p[0].trim() == "№") {
+                headerSeen = true
+                // ищем в заголовке колонку с кодом блока/меткой офлайн-привязки
+                parentCol = p.indexOfFirst {
+                    it.trim().contains("код", ignoreCase = true) ||
+                            it.trim().contains("блок", ignoreCase = true) ||
+                            it.trim().contains("parent", ignoreCase = true)
+                }
+                return@forEach
+            }
             if (p[0].trim().toIntOrNull() == null) return@forEach
-            val occupied = if (headerSeen)
-                p.getOrNull(3)?.trim()?.isNotEmpty() == true  // HEX
+            val hex = if (headerSeen)
+                p.getOrNull(3)?.trim().orEmpty()          // HEX
             else
-                p.getOrNull(2)?.trim()?.isNotEmpty() == true  // старые форматы
-            if (occupied) count++
+                p.getOrNull(2)?.trim().orEmpty()          // старые форматы
+            val parent = if (headerSeen && parentCol >= 0)
+                p.getOrNull(parentCol)?.trim().orEmpty()
+            else ""
+            if (hex.isNotEmpty() || parent.isNotEmpty()) count++
         }
         count
     } catch (e: Exception) {
