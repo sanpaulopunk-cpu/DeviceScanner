@@ -902,26 +902,30 @@ class MainActivity : AppCompatActivity() {
 private fun applyAmrRecords(payload: String) {
     for (line in payload.split("\n")) {
         if (line.isBlank()) continue
-        val p = line.split(";", limit = 4)
+        val p = line.split(";", limit = 5)
         if (p.size < 3) continue
         val slot = p[0].trim().toIntOrNull() ?: continue
         val hex = p[1].trim()
         val title = p[2].trim()
         val parentCode = p.getOrElse(3) { "" }.trim()
+        val baseSn = p.getOrElse(4) { "" }.trim()
 
         val idx = rows.indexOfFirst { it.num == slot }
         if (idx < 0) {
             rows.add(DeviceRow(num = slot, type = title, serial = hex,
-                               label = title, parentCode = parentCode))
+                               label = title, parentCode = parentCode,
+                               prodSerial = baseSn))
             continue
         }
         val existing = rows[idx]
         if (existing.serial.isNotBlank()) continue   // реальное УСО — не трогаем
-        // Слияние: тип, HEX и код блока; группа и подписи остаются
-        rows[idx] = existing.copy(type = title, serial = hex, parentCode = parentCode)
+        rows[idx] = existing.copy(type = title, serial = hex,
+                                  parentCode = parentCode,
+                                  prodSerial = baseSn.ifBlank { existing.prodSerial })
     }
     rows.sortBy { it.num }
 }
+
 
 
 
@@ -1124,52 +1128,58 @@ if (requestCode == REQ_AMR) {
         root.addView(viewTableButton)
     }
 
-    // Дозаполнение HEX для строк, привязанных без интернета:
-    // запускаем тот же запрос, что и при привязке, для каждой строки с пустым HEX
-    private fun refreshMissingHex() {
-        val targets = rows.filter { it.serial.isBlank() }
-        if (targets.isEmpty()) {
-            Toast.makeText(this, "Все строки уже с HEX", Toast.LENGTH_SHORT).show()
-            return
-        }
-        if (!isOnline()) {
-            Toast.makeText(this, "Нет сети. Обновление HEX недоступно", Toast.LENGTH_LONG).show()
-            return
-        }
-        Toast.makeText(this, "Обновляю HEX: ${targets.size}…", Toast.LENGTH_SHORT).show()
-        exportExecutor.execute {
-            val updated = mutableListOf<DeviceRow>()
-            var failed = 0
-            for (row in targets) {
-                val hex: String? = try {
-                    lookupHex(row)
-                } catch (e: Exception) {
-                    null
-                }
-                if (hex.isNullOrBlank()) {
-                    failed++
-                } else {
-                    updated += row.copy(serial = hex)
-                }
+    // Дозаполнение HEX только у текущего ППК/КС:
+// берём исключительно строки с кодом блока АМР (parentCode),
+// на блок — один запрос к сети (по серийнику базы), части считаем локально.
+private fun refreshMissingHex() {
+    if (!isOnline()) {
+        Toast.makeText(this, "Нет сети. Обновление HEX недоступно", Toast.LENGTH_LONG).show()
+        return
+    }
+    val targets = rows.filter { it.parentCode.isNotBlank() && it.serial.isBlank() }
+    if (targets.isEmpty()) {
+        Toast.makeText(this, "Нет строк для обновления", Toast.LENGTH_SHORT).show()
+        return
+    }
+    val groups = targets.groupBy { it.parentCode }
+    Toast.makeText(this, "Обновляю HEX: ${targets.size}…", Toast.LENGTH_SHORT).show()
+    exportExecutor.execute {
+        val updates = mutableListOf<DeviceRow>()
+        var failed = 0
+        for ((_, groupRows) in groups) {
+            // база блока: строка того же блока с производственным серийником
+            val baseRow = rows.firstOrNull {
+                it.parentCode == groupRows.first().parentCode && it.prodSerial.isNotBlank()
             }
-            runOnUiThread {
-                if (updated.isNotEmpty()) {
-                    for (r in updated) {
-                        rows.removeAll { it.num == r.num }
-                        rows.add(r)
-                    }
-                    rows.sortBy { it.num }
-                    if (currentTable != null) saveCurrent()
-                }
-                val msg = buildString {
-                    append("Обновлено HEX: ${updated.size}")
-                    if (failed > 0) append(", не удалось: $failed")
-                }
-                Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+            if (baseRow == null) { failed += groupRows.size; continue }
+            val baseHex = try { lookupHex(baseRow) } catch (e: Exception) { null }
+            if (baseHex.isNullOrBlank()) { failed += groupRows.size; continue }
+            for (row in groupRows) {
+                val hex = if (row.prodSerial.isNotBlank()) baseHex   // сама база
+                          else DeviceTypes.AMR4.subDevices
+                              .firstOrNull { it.title == row.type }
+                              ?.let { DeviceTypes.partHex(baseHex, it.offset) }
+                if (hex.isNullOrBlank()) failed++
+                else updates += row.copy(serial = hex)
             }
+        }
+        runOnUiThread {
+            if (updates.isNotEmpty()) {
+                for (r in updates) {
+                    rows.removeAll { it.num == r.num }
+                    rows.add(r)
+                }
+                rows.sortBy { it.num }
+                if (currentTable != null) saveCurrent()
+            }
+            val msg = buildString {
+                append("Обновлено HEX: ${updates.size}")
+                if (failed > 0) append(", не удалось: $failed")
+            }
+            Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
         }
     }
-
+}
     private fun isOnline(): Boolean {
         val cm = getSystemService(android.content.Context.CONNECTIVITY_SERVICE)
                 as android.net.ConnectivityManager
@@ -2032,11 +2042,12 @@ android.util.Log.d("HandleComposite",
 }
     // Офлайн-запуск мастера АМР-4: HEX неизвестен, части создаются
 // плановыми строками с пустым HEX — подтянутся при обновлении ППК/КС
-private fun startAmrMasterOffline() {
+private fun startAmrMasterOffline(prodSn: String) {
     val occupied = rows.filter { it.serial.isNotBlank() || it.parentCode.isNotBlank() }
-    .map { it.num }.toIntArray()
+        .map { it.num }.toIntArray()
     val intent = Intent(this, AmrBindActivity::class.java)
         .putExtra(AmrBindActivity.EXTRA_BASE_HEX, "")
+        .putExtra(AmrBindActivity.EXTRA_BASE_SN, prodSn)
         .putExtra(AmrBindActivity.EXTRA_OCCUPIED, occupied)
         .putExtra(AmrBindActivity.EXTRA_MAX_SLOT, 250)
         .putExtra(AmrBindActivity.EXTRA_MODE, AmrBindActivity.MODE_FULL)
