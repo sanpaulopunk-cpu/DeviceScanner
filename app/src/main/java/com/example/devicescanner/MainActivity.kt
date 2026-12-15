@@ -233,7 +233,7 @@ class MainActivity : AppCompatActivity() {
     private fun countRows(file: File): Int = try {
         var section = "DEVICES"
         var headerSeen = false
-        var parentCol = -1          // индекс колонки с кодом блока (parentCode)
+        var parentCol = -1          // колонка «Блок» (метка офлайн-привязки)
         var count = 0
         file.readLines().forEach { line ->
             val t = line.trim()
@@ -247,12 +247,7 @@ class MainActivity : AppCompatActivity() {
             val p = t.split(";")
             if (p[0].trim() == "№") {
                 headerSeen = true
-                // ищем в заголовке колонку с кодом блока/меткой офлайн-привязки
-                parentCol = p.indexOfFirst {
-                    it.trim().contains("код", ignoreCase = true) ||
-                            it.trim().contains("блок", ignoreCase = true) ||
-                            it.trim().contains("parent", ignoreCase = true)
-                }
+                parentCol = p.indexOfFirst { it.trim() == "Блок" }
                 return@forEach
             }
             if (p[0].trim().toIntOrNull() == null) return@forEach
@@ -260,7 +255,7 @@ class MainActivity : AppCompatActivity() {
                 p.getOrNull(3)?.trim().orEmpty()          // HEX
             else
                 p.getOrNull(2)?.trim().orEmpty()          // старые форматы
-            val parent = if (headerSeen && parentCol >= 0)
+            val parent = if (parentCol >= 0)
                 p.getOrNull(parentCol)?.trim().orEmpty()
             else ""
             if (hex.isNotEmpty() || parent.isNotEmpty()) count++
@@ -291,7 +286,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun saveCurrent() {
+        private fun saveCurrent() {
         val file = currentTable ?: return
         try {
             val sb = StringBuilder()
@@ -303,10 +298,11 @@ class MainActivity : AppCompatActivity() {
                 sb.appendLine("${it.no};${it.name};${if (it.isDynamic) "Д" else "Т"}")
             }
             sb.appendLine("#DEVICES")
-            sb.appendLine("№;Тип;Серийный;HEX;№группы")
+            sb.appendLine("№;Тип;Серийный;HEX;№группы;Блок")
             sb.append(
                 rows.sortedBy { it.num }.joinToString("\n") { r ->
-                    listOf(r.num, r.type, r.prodSerial, r.serial, r.groupNo).joinToString(";")
+                    listOf(r.num, r.type, r.prodSerial, r.serial, r.groupNo, r.parentCode)
+                        .joinToString(";")
                 }
             )
             file.writeText(sb.toString())
@@ -315,7 +311,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun loadTable(file: File) {
+        private fun loadTable(file: File) {
         rows.clear()
         groups.clear()
         currentSection = ""
@@ -353,12 +349,13 @@ class MainActivity : AppCompatActivity() {
                 if (p[0].trim() == "№") { headerSeen = true; return@forEach }
                 val num = p[0].trim().toIntOrNull() ?: return@forEach
                 when {
-                    // Новый формат: №;Тип;Серийный;HEX;№группы
+                    // Новый формат: №;Тип;Серийный;HEX;№группы;Блок
                     headerSeen && p.size >= 5 -> rows.add(
                         DeviceRow(
                             num, p[1].trim(), p[3].trim(),
                             prodSerial = p[2].trim(),
-                            groupNo = p[4].trim().toIntOrNull() ?: 0
+                            groupNo = p[4].trim().toIntOrNull() ?: 0,
+                            parentCode = p.getOrNull(5)?.trim() ?: ""
                         )
                     )
                     // Старая раскладка: №;Этаж;Квартира;Группа;Тип;Серийный
@@ -380,7 +377,7 @@ class MainActivity : AppCompatActivity() {
         groups.sortBy { it.no }
         currentTable = file
         enableScanButton()
-        val occupied = rows.count { it.serial.isNotBlank() }
+        val occupied = rows.count { it.serial.isNotBlank() || it.parentCode.isNotBlank() }
         Toast.makeText(
             this,
             "Открыт ППК/КС «${file.nameWithoutExtension}»: слотов ${rows.size}, занято $occupied",
