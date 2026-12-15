@@ -655,7 +655,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 sb.append("</row>")
             }
-            row(1, listOf("№" to false, "Название" to false, "Группа" to true, "HEX" to false))
+            row(1, listOf("№" to false, "Название" to false, "Группа" to false, "HEX" to false))
             data.sortedBy { it.num }.forEachIndexed { idx, r ->
                 row(idx + 2, listOf(r.num to true, r.name to false, r.groupNo to true, r.hex to false))
             }
