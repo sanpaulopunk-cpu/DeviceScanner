@@ -69,24 +69,26 @@ object CompositeBinding {
     )
 
     fun planConsecutive(
-        baseHex: String,
-        picked: List<SubDevice>,
-        startSlot: Int,
-        occupied: (Int) -> Boolean
-    ): List<SlotRecord> {
-        val records = mutableListOf<SlotRecord>()
-        var slot = startSlot
-        for (sub in picked.sortedBy { it.offset }) {
-            while (occupied(slot)) slot++
-            records += SlotRecord(
-                slot = slot,
-                hex = DeviceTypes.partHex(baseHex, sub.offset) ?: continue,
-                title = sub.title,
-                deviceType = DeviceTypes.AMR4.title,
-                parentCode = baseHex.uppercase()
-            )
-            slot++
-        }
-        return records
+    baseHex: String,
+    picked: List<SubDevice>,
+    startSlot: Int,
+    occupied: (Int) -> Boolean
+): List<SlotRecord> {
+    val offline = baseHex.isBlank()   // офлайн: HEX неизвестен, запишем пустым
+    val records = mutableListOf<SlotRecord>()
+    var slot = startSlot
+    for (sub in picked.sortedBy { it.offset }) {
+        while (occupied(slot)) slot++
+        val hex = if (offline) "" else DeviceTypes.partHex(baseHex, sub.offset) ?: continue
+        records += SlotRecord(
+            slot = slot,
+            hex = hex,
+            title = sub.title,
+            deviceType = DeviceTypes.AMR4.title,
+            parentCode = baseHex.uppercase()
+        )
+        slot++
     }
+    return records
 }
+
