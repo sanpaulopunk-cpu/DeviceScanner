@@ -1919,11 +1919,18 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         } catch (e: Exception) {
-            runOnUiThread {
-                resultText.text = "Ошибка загрузки: ${e.message}"
-                resumeScanning()
-            }
+    runOnUiThread {
+        if (localType != null && sn != null) {
+            // Офлайн-привязка: тип опознан локально — пишем без HEX,
+            // HEX подтянется позже через обновление ППК/КС
+            Toast.makeText(this, "Нет сети — привязка без HEX (обновите позже)", Toast.LENGTH_LONG).show()
+            askRowNumber(localType, sn, "")
+        } else {
+            resultText.text = "Ошибка загрузки: ${e.message}"
+            resumeScanning()
         }
+    }
+}
     }
 }
     // ===== Составные УСО (АМР-4) =====
