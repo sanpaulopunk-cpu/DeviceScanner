@@ -55,12 +55,25 @@ class AmrBindActivity : AppCompatActivity() {
         }
 
         val rg = RadioGroup(this)
-        val rbConsecutive = RadioButton(this).apply { text = "Привязать подряд со слота:" }
-        val rbManual = RadioButton(this).apply { text = "Раскидать вручную" }
-        rbConsecutive.isChecked = true
-        rg.addView(rbConsecutive)
-        rg.addView(rbManual)
-        box.addView(rg)
+val rbConsecutive = RadioButton(this).apply { text = "Привязать подряд со слота:" }
+val rbManual = RadioButton(this).apply { text = "Раскидать вручную" }
+rbConsecutive.id = 1
+rbManual.id = 2
+rbConsecutive.isChecked = true
+rg.addView(rbConsecutive)
+rg.addView(rbManual)
+box.addView(rg)
+
+// Радиогруппа из кода не снимает выбор с соседа — снимаем сами,
+// чтобы режимы не могли быть выбраны одновременно
+rbConsecutive.setOnCheckedChangeListener { _, checked ->
+    if (checked) rbManual.isChecked = false
+    slotInput.isEnabled = checked
+}
+rbManual.setOnCheckedChangeListener { _, checked ->
+    if (checked) rbConsecutive.isChecked = false
+    slotInput.isEnabled = !checked
+}
 
         // Поле пустое — пользователь сам вводит номер слота
         val slotInput = EditText(this).apply {
@@ -76,9 +89,7 @@ class AmrBindActivity : AppCompatActivity() {
             })
         }
 
-        rg.setOnCheckedChangeListener { _, checkedId ->
-            slotInput.isEnabled = (checkedId == rbConsecutive.id)
-        }
+        
 
         val dialog = AlertDialog.Builder(this)
             .setTitle(if (amend) "Допривязка АМР-4" else "Привязка АМР-4")
