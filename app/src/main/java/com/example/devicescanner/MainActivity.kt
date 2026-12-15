@@ -2265,7 +2265,7 @@ private fun startAmrMasterOffline(prodSn: String) {
         if (customNeeded) {
             askName("Подпись на наклейке", "Ваша надпись (напр. ВТН)") { finish(it) }
         } else {
-            finish(custom)
+            finish("")
         }
     }
 
