@@ -64,6 +64,14 @@ rg.addView(rbConsecutive)
 rg.addView(rbManual)
 box.addView(rg)
 
+// Поле пустое — пользователь сам вводит номер слота
+// (объявляем ДО слушателей: они его используют)
+val slotInput = EditText(this).apply {
+    setText("")
+    inputType = android.text.InputType.TYPE_CLASS_NUMBER
+}
+box.addView(slotInput)
+
 // Радиогруппа из кода не снимает выбор с соседа — снимаем сами,
 // чтобы режимы не могли быть выбраны одновременно
 rbConsecutive.setOnCheckedChangeListener { _, checked ->
