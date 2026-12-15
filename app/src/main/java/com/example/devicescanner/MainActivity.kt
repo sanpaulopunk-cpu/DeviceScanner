@@ -894,52 +894,69 @@ class MainActivity : AppCompatActivity() {
             IMPORT_REQUEST_CODE
         )
     }
+    // === Применение записей АМР со слиянием ===
+// Слот с плановой строкой (без HEX): запись АМР вписывается в строку НА МЕСТЕ —
+// группа (groupNo), подписи и прочие атрибуты сохраняются.
+// Слот с реальным УСО (HEX не пустой) не трогаем.
+private fun applyAmrRecords(payload: String) {
+    for (line in payload.split("\n")) {
+        val p = line.split(";")
+        if (p.size < 3) continue
+        val slot = p[0].trim().toIntOrNull() ?: continue
+        val hex = p[1].trim()
+        val title = p[2].trim()
 
-    // Приём результата: и мастер привязки АМР-4, и выбор файла для импорта.
+        val idx = rows.indexOfFirst { it.num == slot }
+        if (idx < 0) {
+            // Слот пуст — создаём новую строку, как раньше
+            rows.add(DeviceRow(num = slot, type = title, serial = hex))
+            continue
+        }
+        val existing = rows[idx]
+        if (existing.serial.isNotBlank()) continue   // реальное УСО — не трогаем
+        // Слияние: обновляем только тип и HEX, всё остальное (groupNo,
+        // label, legacyGroupName, prodSerial) остаётся как было
+        rows[idx] = existing.copy(type = title, serial = hex)
+    }
+    saveTable()
+}
+
+
+  // Приём результата: и мастер привязки АМР-4, и выбор файла для импорта.
     // Функция одна, потому что в активности может быть только один onActivityResult
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
 
         // ===== Составные УСО (АМР-4): приём результата мастера =====
-        if (requestCode == REQ_AMR) {
-            if (resultCode == RESULT_OK && data != null) {
-                val payload = data.getStringExtra(AmrBindActivity.RESULT_RECORDS).orEmpty()
-                for (line in payload.split("\n")) {
-                    if (line.isBlank()) continue
-                    val p = line.split(";", limit = 3)
-                    if (p.size < 3) continue
-                    val slot = p[0].toIntOrNull() ?: continue
-                    val hex = p[1]
-                    val title = p[2]
-                    // Сносим только пустые плановые строки — реальные устройства не перетираем
-                    rows.removeAll { it.num == slot && it.serial.isBlank() }
-                    rows.add(DeviceRow(slot, title, hex, prodSerial = "", label = title))
-                }
-                rows.sortBy { it.num }
-                if (currentTable != null) {
-                    saveCurrent()
-                    Toast.makeText(
-                        this,
-                        "Записано в «${currentTable!!.nameWithoutExtension}»",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                } else {
-                    Toast.makeText(this, "Записано. Выберите ППК/КС", Toast.LENGTH_LONG).show()
-                    showFolderList()
-                }
+if (requestCode == REQ_AMR) {
+    if (resultCode == RESULT_OK && data != null) {
+        val payload = data.getStringExtra(AmrBindActivity.RESULT_RECORDS).orEmpty()
+        applyAmrRecords(payload)
 
-                // Наклейка блока: ровно одна, по базовому АМР (обязательная часть).
-                // Части наклеек не имеют — у блока одна наклейка с QR базового HEX
-                val base = amrBaseHex
-                amrBaseHex = null
-                val baseRow = rows.firstOrNull { it.serial.equals(base, ignoreCase = true) }
-                if (baseRow != null && NiimbotPrinter.get().connected) {
-                    printAutomated(baseRow.num, baseRow.type, baseRow.serial, baseRow.label)
-                }
-            }
-            resumeScanning()   // и после успешной привязки, и после отмены мастера
-            return             // до логики импорта не доходим
+        if (currentTable != null) {
+            saveCurrent()
+            Toast.makeText(
+                this,
+                "Записано в «${currentTable!!.nameWithoutExtension}»",
+                Toast.LENGTH_SHORT
+            ).show()
+        } else {
+            Toast.makeText(this, "Записано. Выберите ППК/КС", Toast.LENGTH_LONG).show()
+            showFolderList()
         }
+
+        // Наклейка блока: ровно одна, по базовому АМР (обязательная часть).
+        // Части наклеек не имеют — у блока одна наклейка с QR базового HEX
+        val base = amrBaseHex
+        amrBaseHex = null
+        val baseRow = rows.firstOrNull { it.serial.equals(base, ignoreCase = true) }
+        if (baseRow != null && NiimbotPrinter.get().connected) {
+            printAutomated(baseRow.num, baseRow.type, baseRow.serial, baseRow.label)
+        }
+    }
+    resumeScanning()   // и после успешной привязки, и после отмены мастера
+    return             // до логики импорта не доходим
+}
 
         // ===== Импорт файлов =====
         if (requestCode != IMPORT_REQUEST_CODE || resultCode != RESULT_OK) {
