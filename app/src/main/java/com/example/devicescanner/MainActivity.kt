@@ -901,26 +901,27 @@ class MainActivity : AppCompatActivity() {
 private fun applyAmrRecords(payload: String) {
     for (line in payload.split("\n")) {
         if (line.isBlank()) continue
-        val p = line.split(";", limit = 3)
+        val p = line.split(";", limit = 4)
         if (p.size < 3) continue
         val slot = p[0].trim().toIntOrNull() ?: continue
         val hex = p[1].trim()
         val title = p[2].trim()
+        val parentCode = p.getOrElse(3) { "" }.trim()
 
         val idx = rows.indexOfFirst { it.num == slot }
         if (idx < 0) {
-            // Слот пуст — создаём новую строку, как раньше
-            rows.add(DeviceRow(num = slot, type = title, serial = hex, label = title))
+            rows.add(DeviceRow(num = slot, type = title, serial = hex,
+                               label = title, parentCode = parentCode))
             continue
         }
         val existing = rows[idx]
         if (existing.serial.isNotBlank()) continue   // реальное УСО — не трогаем
-        // Слияние: обновляем только тип и HEX, всё остальное (groupNo,
-        // label, legacyGroupName, prodSerial) остаётся как было
-        rows[idx] = existing.copy(type = title, serial = hex)
+        // Слияние: тип, HEX и код блока; группа и подписи остаются
+        rows[idx] = existing.copy(type = title, serial = hex, parentCode = parentCode)
     }
     rows.sortBy { it.num }
 }
+
 
 
   // Приём результата: и мастер привязки АМР-4, и выбор файла для импорта.
