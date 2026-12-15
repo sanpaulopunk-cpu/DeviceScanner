@@ -17,7 +17,7 @@ import com.example.devicescanner.data.DeviceTypes
 import com.example.devicescanner.data.SubDevice
 
 // Мастер привязки АМР-4.
-// Занят = только слот с реальной привязкой УСО. Слоты, распределённые.
+// Занят = только слот с реальной привязкой УСО. Слоты, распределённые
 // по группам, занятыми НЕ считаются и свободны для АМР.
 // В FULL-режиме первой записью мастер пишет саму базу АМР.
 class AmrBindActivity : AppCompatActivity() {
