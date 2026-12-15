@@ -39,15 +39,15 @@ object DeviceTypes {
         hexPerSub = true,
         subDevices = listOf(
             SubDevice("АМР",         0, required = true),
-            SubDevice("АМР-реле",    1),
-            SubDevice("АМР-выход 4", 2),
-            SubDevice("АМР-выход 3", 3),
-            SubDevice("АМР-выход 2", 4),
-            SubDevice("АМР-выход 1", 5),
-            SubDevice("АМР-вход 4",  6),
-            SubDevice("АМР-вход 3",  7),
-            SubDevice("АМР-вход 2",  8),
-            SubDevice("АМР-вход 1",  9)
+            SubDevice("АМРреле",    1),
+            SubDevice("АМРвыход4", 2),
+            SubDevice("АМРвыход3", 3),
+            SubDevice("АМРвыход2", 4),
+            SubDevice("АМРвыход1", 5),
+            SubDevice("АМРвход4",  6),
+            SubDevice("АМРвход3",  7),
+            SubDevice("АМРвход2",  8),
+            SubDevice("АМРвход1",  9)
         )
     )
 
