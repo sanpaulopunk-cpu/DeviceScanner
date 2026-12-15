@@ -2001,7 +2001,8 @@ android.util.Log.d("HandleComposite",
             .putExtra(AmrBindActivity.EXTRA_BASE_HEX, bh)
             .putExtra(
     AmrBindActivity.EXTRA_OCCUPIED,
-    rows.filter { it.serial.isNotBlank() }.map { it.num }.toIntArray()
+    rows.filter { it.serial.isNotBlank() || it.parentCode.isNotBlank() }
+    .map { it.num }.toIntArray()
 )
             .putExtra(AmrBindActivity.EXTRA_MAX_SLOT, 250)
         if (decision.blockFound) {
@@ -2030,7 +2031,8 @@ android.util.Log.d("HandleComposite",
     // Офлайн-запуск мастера АМР-4: HEX неизвестен, части создаются
 // плановыми строками с пустым HEX — подтянутся при обновлении ППК/КС
 private fun startAmrMasterOffline() {
-    val occupied = rows.filter { it.serial.isNotBlank() }.map { it.num }.toIntArray()
+    val occupied = rows.filter { it.serial.isNotBlank() || it.parentCode.isNotBlank() }
+    .map { it.num }.toIntArray()
     val intent = Intent(this, AmrBindActivity::class.java)
         .putExtra(AmrBindActivity.EXTRA_BASE_HEX, "")
         .putExtra(AmrBindActivity.EXTRA_OCCUPIED, occupied)
