@@ -1,7 +1,6 @@
 package com.example.devicescanner
 
-import android.Man
-ifest
+import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
