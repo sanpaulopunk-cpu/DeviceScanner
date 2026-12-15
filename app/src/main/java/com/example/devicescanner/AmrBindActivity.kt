@@ -46,75 +46,75 @@ class AmrBindActivity : AppCompatActivity() {
     }
 
     // ===== Шаг 1: режим привязки =====
-private fun showModeDialog() {
-    val amend = intent.getStringExtra(EXTRA_MODE) == MODE_AMEND
+    private fun showModeDialog() {
+        val amend = intent.getStringExtra(EXTRA_MODE) == MODE_AMEND
 
-    val box = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        setPadding(64, 32, 64, 8)
-    }
-
-    val rg = RadioGroup(this)
-    val rbConsecutive = RadioButton(this).apply { text = "Привязать подряд со слота:" }
-    val rbManual = RadioButton(this).apply { text = "Раскидать вручную" }
-    rbConsecutive.id = 1
-    rbManual.id = 2
-    rbConsecutive.isChecked = true
-    rg.addView(rbConsecutive)
-    rg.addView(rbManual)
-    box.addView(rg)
-
-    // Поле пустое — пользователь сам вводит номер слота
-    // (объявляем ДО слушателей: они его используют)
-    val slotInput = EditText(this).apply {
-        setText("")
-        inputType = android.text.InputType.TYPE_CLASS_NUMBER
-    }
-    box.addView(slotInput)
-
-    // Радиогруппа из кода не снимает выбор с соседа — снимаем сами,
-    // чтобы режимы не могли быть выбраны одновременно
-    rbConsecutive.setOnCheckedChangeListener { _, checked ->
-        if (checked) rbManual.isChecked = false
-        slotInput.isEnabled = checked
-    }
-    rbManual.setOnCheckedChangeListener { _, checked ->
-        if (checked) rbConsecutive.isChecked = false
-        slotInput.isEnabled = !checked
-    }
-
-    if (amend) {
-        box.addView(TextView(this).apply {
-            text = "Непривязанные части будут предложены на следующем шаге."
-            setPadding(0, 16, 0, 0)
-        })
-    }
-
-    val dialog = AlertDialog.Builder(this)
-        .setTitle(if (amend) "Допривязка АМР-4" else "Привязка АМР-4")
-        .setView(box)
-        .setPositiveButton("Далее", null)   // обработчик назначим после show()
-        .setNegativeButton("Отмена") { _, _ -> finish() }
-        .setCancelable(false)
-        .create()
-    dialog.show()
-    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-        val text = slotInput.text.toString().trim()
-        if (rbConsecutive.isChecked) {
-            val n = text.toIntOrNull()
-            if (n == null) {
-                Toast.makeText(this, "Введите стартовый слот", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-            if (n !in 1..maxSlot) {
-                Toast.makeText(this, "Слот должен быть от 1 до $maxSlot", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(64, 32, 64, 8)
         }
-        dialog.dismiss()
-        showPartsDialog(rbConsecutive.isChecked, text.toIntOrNull() ?: 1, amend)
+
+        val rg = RadioGroup(this)
+        val rbConsecutive = RadioButton(this).apply { text = "Привязать подряд со слота:" }
+        val rbManual = RadioButton(this).apply { text = "Раскидать вручную" }
+        rbConsecutive.id = 1
+        rbManual.id = 2
+        rbConsecutive.isChecked = true
+        rg.addView(rbConsecutive)
+        rg.addView(rbManual)
+        box.addView(rg)
+
+        // Поле пустое — пользователь сам вводит номер слота
+        // (объявляем ДО слушателей: они его используют)
+        val slotInput = EditText(this).apply {
+            setText("")
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+        }
+        box.addView(slotInput)
+
+        // Радиогруппа из кода не снимает выбор с соседа — снимаем сами,
+        // чтобы режимы не могли быть выбраны одновременно
+        rbConsecutive.setOnCheckedChangeListener { _, checked ->
+            if (checked) rbManual.isChecked = false
+            slotInput.isEnabled = checked
+        }
+        rbManual.setOnCheckedChangeListener { _, checked ->
+            if (checked) rbConsecutive.isChecked = false
+            slotInput.isEnabled = !checked
+        }
+
+        if (amend) {
+            box.addView(TextView(this).apply {
+                text = "Непривязанные части будут предложены на следующем шаге."
+                setPadding(0, 16, 0, 0)
+            })
+        }
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(if (amend) "Допривязка АМР-4" else "Привязка АМР-4")
+            .setView(box)
+            .setPositiveButton("Далее", null)   // обработчик назначим после show()
+            .setNegativeButton("Отмена") { _, _ -> finish() }
+            .setCancelable(false)
+            .create()
+        dialog.show()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val text = slotInput.text.toString().trim()
+            if (rbConsecutive.isChecked) {
+                val n = text.toIntOrNull()
+                if (n == null) {
+                    Toast.makeText(this, "Введите стартовый слот", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                if (n !in 1..maxSlot) {
+                    Toast.makeText(this, "Слот должен быть от 1 до $maxSlot", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+            }
+            dialog.dismiss()
+            showPartsDialog(rbConsecutive.isChecked, text.toIntOrNull() ?: 1, amend)
+        }
     }
-}
 
     // ===== Шаг 2: выбор частей =====
     private fun showPartsDialog(consecutive: Boolean, startSlot: Int, amend: Boolean) {
@@ -182,7 +182,11 @@ private fun showModeDialog() {
         isBase: Boolean,
         records: MutableList<CompositeBinding.SlotRecord>
     ) {
-        val hex = if (isBase) baseHex
+        // Офлайн: база неизвестна (пустая) — пишем пустой HEX,
+        // он подтянется при обновлении ППК/КС после появления сети.
+        // Раньше здесь часть молча выбрасывалась из записи.
+        val hex = if (baseHex.isBlank()) ""
+                  else if (isBase) baseHex
                   else DeviceTypes.partHex(baseHex, sub.offset) ?: return
         records.add(CompositeBinding.SlotRecord(
             slot = slot,
@@ -233,7 +237,10 @@ private fun showModeDialog() {
 
     // ===== Сводка =====
     private fun showSummary(records: List<CompositeBinding.SlotRecord>) {
-        val text = records.joinToString("\n") { r -> "Слот ${r.slot}: ${r.title} — HEX ${r.hex}" }
+        val text = records.joinToString("\n") { r ->
+            val hx = if (r.hex.isBlank()) "— (позже)" else r.hex
+            "Слот ${r.slot}: ${r.title} — HEX $hx"
+        }
         AlertDialog.Builder(this)
             .setTitle("Сводка")
             .setMessage(text)
