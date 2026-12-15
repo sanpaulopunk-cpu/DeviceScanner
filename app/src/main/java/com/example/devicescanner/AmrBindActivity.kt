@@ -35,11 +35,16 @@ class AmrBindActivity : AppCompatActivity() {
 
     private lateinit var baseHex: String
     private val occupied = mutableSetOf<Int>()
+    private var blockId = ""
     private var maxSlot = 64
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         baseHex = intent.getStringExtra(EXTRA_BASE_HEX) ?: run { finish(); return }
+        // Код блока: онлайн — базовый HEX, офлайн — уникальная метка,
+// чтобы части одного блока можно было найти в таблице позже
+blockId = if (baseHex.isBlank()) "OFF-" + System.currentTimeMillis()
+          else baseHex.uppercase()
         occupied.addAll(intent.getIntArrayExtra(EXTRA_OCCUPIED)?.toList() ?: emptyList())
         maxSlot = intent.getIntExtra(EXTRA_MAX_SLOT, 64)
         showModeDialog()
@@ -193,7 +198,7 @@ class AmrBindActivity : AppCompatActivity() {
             hex = hex,
             title = sub.title,
             deviceType = DeviceTypes.AMR4.title,
-            parentCode = baseHex.uppercase()
+            parentCode = blockId     // было: baseHex.uppercase()
         ))
     }
 
@@ -247,7 +252,7 @@ class AmrBindActivity : AppCompatActivity() {
             .setPositiveButton("Привязать") { _, _ ->
                 setResult(RESULT_OK, Intent().putExtra(
                     RESULT_RECORDS,
-                    records.joinToString("\n") { "${it.slot};${it.hex};${it.title}" }
+                    records.joinToString("\n") { "${it.slot};${it.hex};${it.title};${it.parentCode}" }
                 ))
                 finish()
             }
