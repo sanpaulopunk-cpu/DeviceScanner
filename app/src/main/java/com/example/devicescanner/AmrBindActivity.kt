@@ -17,8 +17,9 @@ import com.example.devicescanner.data.DeviceTypes
 import com.example.devicescanner.data.SubDevice
 
 // Мастер привязки АМР-4.
-// Занят = только слот с реальной привязкой УСО (тип/серийник/HEX).
-// Слоты, распределённые по группам, занятыми НЕ считаются.
+// Занят = только слот с реальной привязкой УСО. Слоты, распределённые
+// по группам, занятыми НЕ считаются и свободны для АМР.
+// В FULL-режиме первой записью мастер пишет саму базу АМР.
 class AmrBindActivity : AppCompatActivity() {
 
     companion object {
@@ -82,7 +83,7 @@ class AmrBindActivity : AppCompatActivity() {
         val dialog = AlertDialog.Builder(this)
             .setTitle(if (amend) "Допривязка АМР-4" else "Привязка АМР-4")
             .setView(box)
-            .setPositiveButton("Далее", null)   // обработчик назначаем после show()
+            .setPositiveButton("Далее", null)   // обработчик назначим после show()
             .setNegativeButton("Отмена") { _, _ -> finish() }
             .setCancelable(false)
             .create()
@@ -90,11 +91,11 @@ class AmrBindActivity : AppCompatActivity() {
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             val text = slotInput.text.toString().trim()
             if (rbConsecutive.isChecked) {
-                if (text.isEmpty()) {
+                val n = text.toIntOrNull()
+                if (n == null) {
                     Toast.makeText(this, "Введите стартовый слот", Toast.LENGTH_SHORT).show()
                     return@setOnClickListener
                 }
-                val n = text.toIntOrNull() ?: 0
                 if (n !in 1..maxSlot) {
                     Toast.makeText(this, "Слот должен быть от 1 до $maxSlot", Toast.LENGTH_SHORT).show()
                     return@setOnClickListener
@@ -136,33 +137,28 @@ class AmrBindActivity : AppCompatActivity() {
             .setTitle("Что привязать?")
             .setView(box)
             .setPositiveButton("Далее") { _, _ ->
-                val picked = checks.filter { (cb, _) -> cb.isChecked }.map { (_, sub) -> sub }
-                if (picked.isEmpty()) { finish(); return@setPositiveButton }
+                val pickedParts = checks.filter { (cb, _) -> cb.isChecked }.map { (_, sub) -> sub }
+                if (amend && pickedParts.isEmpty()) { finish(); return@setPositiveButton }
+
+                // В FULL первой записью идёт сама база АМР — иначе блок терялся в таблице
+                val baseSub: SubDevice? = if (amend) null else DeviceTypes.AMR4.subDevices.first()
+                val picked = listOfNotNull(baseSub) + pickedParts
 
                 val records = mutableListOf<CompositeBinding.SlotRecord>()
                 if (consecutive) {
                     var currentSlot = startSlot
                     picked.forEach { sub ->
-                        // Проскакиваем только реально занятые слоты, запись — после проскока
                         while (currentSlot <= maxSlot && isSlotReallyOccupied(currentSlot)) {
                             currentSlot++
                         }
                         if (currentSlot <= maxSlot) {
-                            DeviceTypes.partHex(baseHex, sub.offset)?.let { hex ->
-                                records.add(CompositeBinding.SlotRecord(
-                                    slot = currentSlot,
-                                    hex = hex,
-                                    title = sub.title,
-                                    deviceType = DeviceTypes.AMR4.title,
-                                    parentCode = baseHex.uppercase()
-                                ))
-                            }
+                            addRecord(sub, currentSlot, sub === baseSub, records)
                             currentSlot++
                         }
                     }
                     showSummary(records)
                 } else {
-                    manualAssign(picked.sortedBy { it.offset }, records, 0)
+                    manualAssign(picked, records, 0, baseSub)
                 }
             }
             .setNegativeButton("Отмена") { _, _ -> finish() }
@@ -170,31 +166,50 @@ class AmrBindActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun addRecord(
+        sub: SubDevice,
+        slot: Int,
+        isBase: Boolean,
+        records: MutableList<CompositeBinding.SlotRecord>
+    ) {
+        val hex = if (isBase) baseHex
+                  else DeviceTypes.partHex(baseHex, sub.offset) ?: return
+        records.add(CompositeBinding.SlotRecord(
+            slot = slot,
+            hex = hex,
+            title = sub.title,
+            deviceType = DeviceTypes.AMR4.title,
+            parentCode = baseHex.uppercase()
+        ))
+    }
+
     // ===== Ручной выбор слота для каждой части =====
     private fun manualAssign(
         picked: List<SubDevice>,
         records: MutableList<CompositeBinding.SlotRecord>,
-        index: Int
+        index: Int,
+        baseSub: SubDevice?
     ) {
         if (index == picked.size) { showSummary(records); return }
         val sub = picked[index]
+        val isBase = (sub === baseSub)
+        val title = if (isBase) "${sub.title} (база)" else sub.title
 
-        // Все слоты от 1 до maxSlot — включая распределённые по группам
         val allSlots = (1..maxSlot).toList()
         AlertDialog.Builder(this)
-            .setTitle("${sub.title} — выберите слот")
-            .setItems(allSlots.map { "Слот $it" }.toTypedArray()) { _, which ->
+            .setTitle("$title — выберите слот")
+            .setItems(allSlots.map { s ->
+                if (isSlotReallyOccupied(s) || records.any { it.slot == s }) "Слот $s — занят"
+                else "Слот $s"
+            }.toTypedArray()) { _, which ->
                 val slot = allSlots[which]
-                DeviceTypes.partHex(baseHex, sub.offset)?.let { hex ->
-                    records.add(CompositeBinding.SlotRecord(
-                        slot = slot,
-                        hex = hex,
-                        title = sub.title,
-                        deviceType = DeviceTypes.AMR4.title,
-                        parentCode = baseHex.uppercase()
-                    ))
+                if (isSlotReallyOccupied(slot) || records.any { it.slot == slot }) {
+                    Toast.makeText(this, "Слот $slot занят — выберите другой", Toast.LENGTH_SHORT).show()
+                    manualAssign(picked, records, index, baseSub)   // переспрашиваем этот же пункт
+                    return@setItems
                 }
-                manualAssign(picked, records, index + 1)
+                addRecord(sub, slot, isBase, records)
+                manualAssign(picked, records, index + 1, baseSub)
             }
             .setNegativeButton("Отмена") { _, _ -> finish() }
             .setCancelable(false)
