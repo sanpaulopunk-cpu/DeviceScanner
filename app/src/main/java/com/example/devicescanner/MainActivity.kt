@@ -1914,7 +1914,11 @@ if (requestCode == REQ_AMR) {
                         }
                     } else {
                         Toast.makeText(this, "HEX не найден на странице", Toast.LENGTH_LONG).show()
-                        askRowNumber(localType, sn, "")
+                        if (DeviceTypes.compositeOf(sn) != null) {
+                            startAmrMasterOffline()
+                        } else {
+                            askRowNumber(localType, sn, "")
+                        }
                     }
                 } else {
                     val siteType = doc.selectFirst("h6.text-light-gray")?.text().orEmpty()
@@ -1939,10 +1943,14 @@ if (requestCode == REQ_AMR) {
         } catch (e: Exception) {
     runOnUiThread {
         if (localType != null && sn != null) {
+            if (DeviceTypes.compositeOf(sn) != null) {
+                startAmrMasterOffline()   // АМР: раскладываем все части пустыми
+            } else {
             // Офлайн-привязка: тип опознан локально — пишем без HEX,
             // HEX подтянется позже через обновление ППК/КС
             Toast.makeText(this, "Нет сети — привязка без HEX (обновите позже)", Toast.LENGTH_LONG).show()
             askRowNumber(localType, sn, "")
+            }
         } else {
             resultText.text = "Ошибка загрузки: ${e.message}"
             resumeScanning()
@@ -2018,6 +2026,18 @@ android.util.Log.d("HandleComposite",
     }
     false
 }
+}
+    // Офлайн-запуск мастера АМР-4: HEX неизвестен, части создаются
+// плановыми строками с пустым HEX — подтянутся при обновлении ППК/КС
+private fun startAmrMasterOffline() {
+    val occupied = rows.filter { it.serial.isNotBlank() }.map { it.num }.toIntArray()
+    val intent = Intent(this, AmrBindActivity::class.java)
+        .putExtra(AmrBindActivity.EXTRA_BASE_HEX, "")
+        .putExtra(AmrBindActivity.EXTRA_OCCUPIED, occupied)
+        .putExtra(AmrBindActivity.EXTRA_MAX_SLOT, 250)
+        .putExtra(AmrBindActivity.EXTRA_MODE, AmrBindActivity.MODE_FULL)
+    resultText.text = "Составное УСО: АМР-4 (офлайн)\nHEX подтянется при обновлении ППК/КС"
+    startActivityForResult(intent, REQ_AMR)
 }
 
 
