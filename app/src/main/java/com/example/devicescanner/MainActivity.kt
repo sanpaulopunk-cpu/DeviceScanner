@@ -582,7 +582,11 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    // ---------- экспорт в Excel ----------
+   // ---------- экспорт в Excel ----------
+
+    private data class ExportRow(
+        val num: Int, val name: String, val groupNo: Int, val hex: String
+    )
 
     private fun xmlEsc(s: String) = s
         .replace("&", "&amp;")
@@ -601,7 +605,7 @@ class MainActivity : AppCompatActivity() {
         return sb.toString()
     }
 
-    private fun writeXlsx(out: File, data: List<Triple<Int, String, String>>) {
+    private fun writeXlsx(out: File, data: List<ExportRow>) {
         ZipOutputStream(BufferedOutputStream(FileOutputStream(out))).use { zip ->
             fun put(path: String, content: String) {
                 zip.putNextEntry(ZipEntry(path))
@@ -651,28 +655,74 @@ class MainActivity : AppCompatActivity() {
                 }
                 sb.append("</row>")
             }
-            row(1, listOf("№" to false, "Тип" to false, "Серийный номер" to false))
-            data.sortedBy { it.first }.forEachIndexed { idx, (num, type, serial) ->
-                row(idx + 2, listOf(num to true, type to false, serial to false))
+            row(1, listOf("№" to false, "Название" to false, "Группа" to true, "HEX" to false))
+            data.sortedBy { it.num }.forEachIndexed { idx, r ->
+                row(idx + 2, listOf(r.num to true, r.name to false, r.groupNo to true, r.hex to false))
             }
             sb.append("</sheetData></worksheet>")
             put("xl/worksheets/sheet1.xml", sb.toString())
         }
     }
 
-    // Экспорт одной ППК/КС в Excel (для загрузки в ППК) — версия с этапами
+    // Экспорт одной ППК/КС в Excel (для загрузки в ППК)
     private fun exportToExcel(table: File) {
-        val data = mutableListOf<Triple<Int, String, String>>()
+        val groupNames = mutableMapOf<Int, String>()
+        val data = mutableListOf<ExportRow>()
         try {
+            var section = "DEVICES"
+            var headerSeen = false
             table.readLines().forEach { line ->
-                val parts = line.split(";", limit = 3)
-                if (parts.size >= 3) {
-                    val num = parts[0].trim().toIntOrNull() ?: return@forEach
-                    data.add(Triple(num, parts[1].trim(), parts[2].trim()))
+                val t = line.trim()
+                when {
+                    t.startsWith("#TABLE") -> return@forEach
+                    t.startsWith("#GROUPS") -> { section = "GROUPS"; return@forEach }
+                    t.startsWith("#DEVICES") -> { section = "DEVICES"; return@forEach }
+                    t.isEmpty() -> return@forEach
                 }
+                if (section == "GROUPS") {
+                    // строка группы: №;название;Т/Д
+                    val p = t.split(";")
+                    if (p.size >= 2) p[0].trim().toIntOrNull()?.let { groupNames[it] = p[1].trim() }
+                    return@forEach
+                }
+                val p = t.split(";")
+                if (p[0].trim() == "№") { headerSeen = true; return@forEach }
+                val num = p[0].trim().toIntOrNull() ?: return@forEach
+                val type: String
+                val hex: String
+                val groupNo: Int
+                when {
+                    // новый формат: №;Тип;Серийный;HEX;№группы[;Блок]
+                    headerSeen && p.size >= 5 -> {
+                        type = p[1].trim()
+                        hex = p[3].trim()
+                        groupNo = p[4].trim().toIntOrNull() ?: 0
+                    }
+                    // старая раскладка: №;Этаж;Квартира;Группа;Тип;Серийный
+                    p.size >= 6 -> {
+                        type = p[4].trim()
+                        hex = p[5].trim()
+                        groupNo = 0
+                    }
+                    // старый devices: №;Тип;HEX[;подпись]
+                    p.size >= 3 -> {
+                        type = p[1].trim()
+                        hex = p[2].trim()
+                        groupNo = 0
+                    }
+                    else -> return@forEach
+                }
+                if (hex.isEmpty()) return@forEach   // нет HEX — слот не выгружаем
+                val groupName = groupNames[groupNo] ?: ""
+                val name = buildString {
+                    append(num)
+                    if (type.isNotEmpty()) append(" ").append(type)
+                    if (groupName.isNotEmpty()) append(" ").append(groupName)
+                }
+                data.add(ExportRow(num, name, if (groupNo > 0) groupNo else 0, hex))
             }
         } catch (e: Exception) {
-            Toast.makeText(this, "Этап 0 упал: чтение — ${e.message}", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Ошибка чтения: ${e.message}", Toast.LENGTH_LONG).show()
             return
         }
         if (data.isEmpty()) {
@@ -681,31 +731,19 @@ class MainActivity : AppCompatActivity() {
         }
 
         val ctx = this
-        Toast.makeText(this, "Этап 1: задача поставлена в очередь", Toast.LENGTH_SHORT).show()
-
         exportExecutor.execute {
             try {
-                runOnUiThread {
-                    Toast.makeText(ctx, "Этап 2: задача запущена, пишу XLSX", Toast.LENGTH_SHORT).show()
-                }
-
                 val exportDir = File(filesRoot(), "export").apply { mkdirs() }
                 val out = File(exportDir, "${table.nameWithoutExtension}.xlsx")
                 writeXlsx(out, data)
 
                 runOnUiThread {
                     if (out.exists() && out.length() > 0L) {
-                        Toast.makeText(
-                            ctx,
-                            "Этап 3: файл создан, ${out.length()} байт — открываю отправку",
-                            Toast.LENGTH_SHORT
-                        ).show()
                         shareFile(
                             out,
                             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                             "Отправить ППК/КС"
                         )
-                        Toast.makeText(ctx, "Этап 4: окно отправки показано", Toast.LENGTH_SHORT).show()
                     } else {
                         Toast.makeText(
                             ctx,
