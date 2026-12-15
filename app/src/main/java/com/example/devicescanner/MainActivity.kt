@@ -1,6 +1,7 @@
 package com.example.devicescanner
 
-import android.Manifest
+import android.Man
+ifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -664,16 +665,52 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // Экспорт одной ППК/КС в Excel (для загрузки в ППК)
+        // Экспорт одной ППК/КС в Excel (для загрузки в ППК)
     private fun exportToExcel(table: File) {
         val groupNames = mutableMapOf<Int, String>()
         val data = mutableListOf<ExportRow>()
-        var truncated = 0          // ← ОДНА декларация, вот здесь
+        var truncated = 0
         try {
             var section = "DEVICES"
             var headerSeen = false
             table.readLines().forEach { line ->
-                // ... без изменений ...
+                val t = line.trim()
+                when {
+                    t.startsWith("#TABLE") -> return@forEach
+                    t.startsWith("#GROUPS") -> { section = "GROUPS"; return@forEach }
+                    t.startsWith("#DEVICES") -> { section = "DEVICES"; return@forEach }
+                    t.isEmpty() -> return@forEach
+                }
+                if (section == "GROUPS") {
+                    val p = t.split(";")
+                    if (p.size >= 2) p[0].trim().toIntOrNull()?.let { groupNames[it] = p[1].trim() }
+                    return@forEach
+                }
+                val p = t.split(";")
+                if (p[0].trim() == "№") { headerSeen = true; return@forEach }
+                val num = p[0].trim().toIntOrNull() ?: return@forEach
+                val type: String
+                val hex: String
+                val groupNo: Int
+                when {
+                    headerSeen && p.size >= 5 -> {
+                        type = p[1].trim()
+                        hex = p[3].trim()
+                        groupNo = p[4].trim().toIntOrNull() ?: 0
+                    }
+                    p.size >= 6 -> {
+                        type = p[4].trim()
+                        hex = p[5].trim()
+                        groupNo = 0
+                    }
+                    p.size >= 3 -> {
+                        type = p[1].trim()
+                        hex = p[2].trim()
+                        groupNo = 0
+                    }
+                    else -> return@forEach
+                }
+                if (hex.isEmpty()) return@forEach
                 val groupName = groupNames[groupNo] ?: ""
                 val name = buildString {
                     append(num)
@@ -699,7 +736,7 @@ class MainActivity : AppCompatActivity() {
 
         val ctx = this
         exportExecutor.execute {
-             try {
+            try {
                 val exportDir = File(filesRoot(), "export").apply { mkdirs() }
                 val out = File(exportDir, "${table.nameWithoutExtension}.xlsx")
                 writeXlsx(out, data)
