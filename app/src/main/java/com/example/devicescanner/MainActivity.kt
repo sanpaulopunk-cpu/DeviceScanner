@@ -1285,14 +1285,7 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
-        // Просмотр содержимого выбранной таблицы, если она из этого ЖК/Дома
-        if (currentTable != null && currentTable!!.parentFile == folder) {
-            listContent.addView(
-                listItemButton("Просмотреть содержимое «${currentTable!!.nameWithoutExtension}»") {
-                    showTable()
-                }
-            )
-        }
+        
 
         // Эти две кнопки — всегда, независимо от наличия ППК/КС
         listContent.addView(
