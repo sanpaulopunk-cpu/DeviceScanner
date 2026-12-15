@@ -63,6 +63,7 @@ import com.example.devicescanner.ui.printer.PrintSettingsDialog
 import com.example.devicescanner.data.naturalCompare
 import com.example.devicescanner.data.Updater
 import com.example.devicescanner.data.CompositeBinding
+import com.example.devicescanner.Updater
 
 
 class MainActivity : AppCompatActivity() {
@@ -1604,6 +1605,21 @@ private fun refreshMissingHex() {
             }
         }
         root.addView(versionView)
+    }
+    private fun confirmUpdateReset() {
+        AlertDialog.Builder(this)
+            .setTitle("Сброс памяти обновления")
+            .setMessage("Сбросить запись о найденном обновлении и запустить проверку заново?")
+            .setPositiveButton("Сбросить") { _, _ ->
+                getSharedPreferences("updater", MODE_PRIVATE)
+                    .edit()
+                    .putInt("lastSeen", 0)
+                    .apply()
+                Toast.makeText(this, "Память сброшена, проверяю обновление…", Toast.LENGTH_SHORT).show()
+                Updater.check(this)
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
     }
 
     private fun confirmUpdateReset() {
