@@ -1568,7 +1568,11 @@ private fun refreshMissingHex() {
         Updater.check(this)
     }
 
-    // Плашка с версией сборки в правом верхнем углу главного экрана
+   // Плашка с версией сборки в правом верхнем углу главного экрана.
+    // 5 тапов за 2 сек — сброс памяти об обновлении и повторная проверка
+    private var versionTapCount = 0
+    private var versionTapTime = 0L
+
     private fun showVersionLabel() {
         val root = findViewById<ViewGroup>(android.R.id.content)
         val versionView = TextView(this).apply {
@@ -1588,10 +1592,36 @@ private fun refreshMissingHex() {
                 gravity = android.view.Gravity.TOP or android.view.Gravity.END
                 setMargins(0, px(8), px(8), 0)
             }
+            setOnClickListener {
+                val now = System.currentTimeMillis()
+                if (now - versionTapTime > 2000) versionTapCount = 0
+                versionTapTime = now
+                versionTapCount++
+                if (versionTapCount >= 5) {
+                    versionTapCount = 0
+                    confirmUpdateReset()
+                }
+            }
         }
         root.addView(versionView)
     }
 
+    private fun confirmUpdateReset() {
+        AlertDialog.Builder(this)
+            .setTitle("Сброс памяти обновления")
+            .setMessage("Сбросить запись о найденном обновлении и запустить проверку заново?")
+            .setPositiveButton("Сбросить") { _, _ ->
+                getSharedPreferences("app_prefs", MODE_PRIVATE)  // ← имя твоих prefs
+                    .edit()
+                    .remove("update_available")                   // ← ключи записи
+                    .remove("update_version")
+                    .apply()
+                Toast.makeText(this, "Память сброшена, проверяю обновление…", Toast.LENGTH_SHORT).show()
+                checkForUpdate()                                  // ← твоя функция проверки
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
     // После генерации ППК: открываем список ППК/КС созданного ЖК/Дома
     private fun openJkFromIntent() {
         val jk = intent?.getStringExtra("OPEN_JK") ?: return
