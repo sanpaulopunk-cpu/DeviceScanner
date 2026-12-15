@@ -911,7 +911,8 @@ class MainActivity : AppCompatActivity() {
                     val slot = p[0].toIntOrNull() ?: continue
                     val hex = p[1]
                     val title = p[2]
-                    rows.removeAll { it.num == slot }   // слот мог быть занят плановой строкой
+                    // Сносим только пустые плановые строки — реальные устройства не перетираем
+                    rows.removeAll { it.num == slot && it.serial.isBlank() }
                     rows.add(DeviceRow(slot, title, hex, prodSerial = "", label = title))
                 }
                 rows.sortBy { it.num }
@@ -1972,7 +1973,10 @@ android.util.Log.d("HandleComposite",
 
         val intent = Intent(this, AmrBindActivity::class.java)
             .putExtra(AmrBindActivity.EXTRA_BASE_HEX, bh)
-            .putExtra(AmrBindActivity.EXTRA_OCCUPIED, rows.map { it.num }.toIntArray())
+            .putExtra(
+    AmrBindActivity.EXTRA_OCCUPIED,
+    rows.filter { it.serial.isNotBlank() }.map { it.num }.toIntArray()
+)
             .putExtra(AmrBindActivity.EXTRA_MAX_SLOT, 250)
         if (decision.blockFound) {
             // блок есть, есть непривязанное — допривязка
