@@ -31,16 +31,19 @@ class AmrBindActivity : AppCompatActivity() {
         const val RESULT_RECORDS = "records"
         const val MODE_FULL = "FULL"
         const val MODE_AMEND = "AMEND"
+        const val EXTRA_BASE_SN = "baseSn"
     }
 
     private lateinit var baseHex: String
     private val occupied = mutableSetOf<Int>()
     private var blockId = ""
     private var maxSlot = 64
+    private var baseSn = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         baseHex = intent.getStringExtra(EXTRA_BASE_HEX) ?: run { finish(); return }
+        baseSn = intent.getStringExtra(EXTRA_BASE_SN) ?: ""
         // Код блока: онлайн — базовый HEX, офлайн — уникальная метка,
 // чтобы части одного блока можно было найти в таблице позже
 blockId = if (baseHex.isBlank()) "OFF-" + System.currentTimeMillis()
@@ -252,7 +255,10 @@ blockId = if (baseHex.isBlank()) "OFF-" + System.currentTimeMillis()
             .setPositiveButton("Привязать") { _, _ ->
                 setResult(RESULT_OK, Intent().putExtra(
                     RESULT_RECORDS,
-                    records.joinToString("\n") { "${it.slot};${it.hex};${it.title};${it.parentCode}" }
+                    records.joinToString("\n") { r ->
+    val extra = if (r.title == DeviceTypes.AMR4.subDevices.first().title) ";$baseSn" else ""
+    "${r.slot};${r.hex};${r.title};${r.parentCode}$extra"
+}
                 ))
                 finish()
             }
