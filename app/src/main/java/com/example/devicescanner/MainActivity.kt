@@ -82,6 +82,7 @@ class MainActivity : AppCompatActivity() {
         val groupNo: Int = 0,         // № группы (из реестра #GROUPS)
         val label: String = "",       // подпись (старые таблицы)
         val legacyGroupName: String = "" // имя группы из старой раскладки
+        val parentCode: String = ""   // код блока АМР-4; пусто у обычных и плановых строк
     )
 
     companion object {
