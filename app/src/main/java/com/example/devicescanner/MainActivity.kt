@@ -900,32 +900,33 @@ class MainActivity : AppCompatActivity() {
 // группа (groupNo), подписи и прочие атрибуты сохраняются.
 // Слот с реальным УСО (HEX не пустой) не трогаем.
 private fun applyAmrRecords(payload: String) {
-    for (line in payload.split("\n")) {
-        if (line.isBlank()) continue
-        val p = line.split(";", limit = 5)
-        if (p.size < 3) continue
-        val slot = p[0].trim().toIntOrNull() ?: continue
-        val hex = p[1].trim()
-        val title = p[2].trim()
-        val parentCode = p.getOrElse(3) { "" }.trim()
-        val baseSn = p.getOrElse(4) { "" }.trim()
+        for (line in payload.split("\n")) {
+            if (line.isBlank()) continue
+            val p = line.split(";", limit = 5)
+            if (p.size < 3) continue
+            val slot = p[0].trim().toIntOrNull() ?: continue
+            val hex = p[1].trim()
+            val title = p[2].trim()
+            val parentCode = p.getOrElse(3) { "" }.trim()
+            val baseSn = p.getOrElse(4) { "" }.trim()
 
-        val idx = rows.indexOfFirst { it.num == slot }
-        if (idx < 0) {
-            rows.add(DeviceRow(num = slot, type = title, serial = hex,
-                               label = title, parentCode = parentCode,
-                               prodSerial = baseSn))
-            continue
+            val idx = rows.indexOfFirst { it.num == slot }
+            if (idx < 0) {
+                rows.add(DeviceRow(num = slot, type = title, serial = hex,
+                                   label = title, parentCode = parentCode,
+                                   prodSerial = baseSn))
+                continue
+            }
+            val existing = rows[idx]
+            // Не трогаем занятое: реальное УСО (есть HEX) или офлайн-привязка
+            // любого типа (есть метка) — поверх них АМР-часть не кладётся
+            if (existing.serial.isNotBlank() || existing.parentCode.isNotBlank()) continue
+            rows[idx] = existing.copy(type = title, serial = hex,
+                                      parentCode = parentCode,
+                                      prodSerial = baseSn.ifBlank { existing.prodSerial })
         }
-        val existing = rows[idx]
-        if (existing.serial.isNotBlank()) continue   // реальное УСО — не трогаем
-        rows[idx] = existing.copy(type = title, serial = hex,
-                                  parentCode = parentCode,
-                                  prodSerial = baseSn.ifBlank { existing.prodSerial })
+        rows.sortBy { it.num }
     }
-    rows.sortBy { it.num }
-}
-
 
 
 
@@ -2071,6 +2072,10 @@ private fun startAmrMasterOffline(prodSn: String) {
             addView(input)
         }
 
+        // Офлайн-привязка (HEX пустой): строке выдаётся код-метка,
+        // чтобы она считалась занятой для АМР и была защищена от слияния
+        val offlineCode = if (hex.isBlank()) "OFF-" + System.currentTimeMillis() else ""
+
         val dialog = AlertDialog.Builder(this)
             .setTitle("Номер слота в ППК/КС")
             .setMessage(
@@ -2096,7 +2101,9 @@ private fun startAmrMasterOffline(prodSn: String) {
                     }
                     else -> {
                         val existingDevice = rows.find { it.num == num }
-                        val planned = existingDevice != null && existingDevice.serial.isBlank()
+                        val planned = existingDevice != null &&
+                                existingDevice.serial.isBlank() &&
+                                existingDevice.parentCode.isBlank()
                         if (existingDevice != null && !planned) {
                             AlertDialog.Builder(this)
                                 .setTitle("Строка занята")
@@ -2108,14 +2115,14 @@ private fun startAmrMasterOffline(prodSn: String) {
                                 )
                                 .setPositiveButton("Заменить") { _, _ ->
                                     rows.remove(existingDevice)
-                                    addNewDevice(num, type, hex, prodSn)
+                                    addNewDevice(num, type, hex, prodSn, offlineCode)
                                     dialog.dismiss()
                                 }
                                 .setNegativeButton("Оставить") { _, _ -> dialog.dismiss() }
                                 .setNeutralButton("Отмена", null)
                                 .show()
                         } else {
-                            addNewDevice(num, type, hex, prodSn)
+                            addNewDevice(num, type, hex, prodSn, offlineCode)
                             dialog.dismiss()
                         }
                     }
@@ -2214,23 +2221,27 @@ private fun startAmrMasterOffline(prodSn: String) {
         }
     }
 
-    // serial здесь — HEX устройства (радио-ID)
-    private fun addNewDevice(
-        num: Int, type: String, hex: String,
-        prodSn: String = "", custom: String = ""
-    ) {
+        // serial здесь — HEX устройства (радио-ID)
+    private fun addNewDevice(num: Int, type: String, hex: String, prodSn: String,
+                             offlineCode: String = "") {
         val autoOn = LabelSettings.autoMode(this) != "never" && NiimbotPrinter.get().connected
         val customNeeded = autoOn && LabelSettings.parts(this).contains(LabelPart.CUSTOM)
 
         fun finish(customLabel: String) {
-            val planned = rows.find { it.num == num && it.serial.isBlank() }
+            // Плановой считаем только строку без HEX и без метки офлайн-блока:
+            // занятую офлайн-привязкой не трогаем молча
+            val planned = rows.find {
+                it.num == num && it.serial.isBlank() && it.parentCode.isBlank()
+            }
             if (planned != null) {
                 val idx = rows.indexOf(planned)
                 rows[idx] = planned.copy(
-                    type = type, serial = hex, prodSerial = prodSn, label = customLabel
+                    type = type, serial = hex, prodSerial = prodSn, label = customLabel,
+                    parentCode = offlineCode
                 )
             } else {
-                rows.add(DeviceRow(num, type, hex, prodSerial = prodSn, label = customLabel))
+                rows.add(DeviceRow(num, type, hex, prodSerial = prodSn, label = customLabel,
+                                   parentCode = offlineCode))
             }
             rows.sortBy { it.num }
             if (currentTable != null) {
@@ -2257,6 +2268,7 @@ private fun startAmrMasterOffline(prodSn: String) {
             finish(custom)
         }
     }
+
 
     // ---------- печать и буфер ----------
 
