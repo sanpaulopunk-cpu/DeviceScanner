@@ -1896,81 +1896,81 @@ private fun refreshMissingHex() {
     // Если сеть недоступна или HEX не найден — записываем без HEX,
     // тип берём локально, если он опознан
     private fun loadPage(url: String, localType: String? = null, sn: String? = null) {
-    if (!url.startsWith("http")) {
-        resultText.text = url
-        resumeScanning()
-        return
-    }
+        if (!url.startsWith("http")) {
+            resultText.text = url
+            resumeScanning()
+            return
+        }
 
-    exportExecutor.execute {
-        try {
-            val response = http.newCall(Request.Builder().url(url).build()).execute()
-            val html = response.body?.string().orEmpty()
-            response.close()
-            val doc = Jsoup.parse(html, url)
-            val hex = "HEX:\\s*([a-fA-F0-9]+)".toRegex()
-                .find(doc.text())?.groupValues?.get(1).orEmpty()
+        exportExecutor.execute {
+            try {
+                val response = http.newCall(Request.Builder().url(url).build()).execute()
+                val html = response.body?.string().orEmpty()
+                response.close()
+                val doc = Jsoup.parse(html, url)
+                val hex = "HEX:\\s*([a-fA-F0-9]+)".toRegex()
+                    .find(doc.text())?.groupValues?.get(1).orEmpty()
 
-            runOnUiThread {
-                if (localType != null && sn != null) {
-                    // Тип уже знаем локально — с сайта берём только HEX
-                    if (hex.isNotEmpty()) {
-                        val dup = rows.firstOrNull { it.serial.equals(hex, ignoreCase = true) }
-                        when {
-                            dup != null ->
-                                // Уже в текущей таблице — сразу диалог перепривязки,
-                                // минуя перехватчик составных УСО
-                                askRebindSlot(dup, localType, sn, hex)
-                            !handleComposite(sn, hex) ->
-                                askRowNumber(localType, sn, hex)
+                runOnUiThread {
+                    if (localType != null && sn != null) {
+                        // Тип уже знаем локально — с сайта берём только HEX
+                        if (hex.isNotEmpty()) {
+                            val dup = rows.firstOrNull { it.serial.equals(hex, ignoreCase = true) }
+                            when {
+                                dup != null ->
+                                    // Уже в текущей таблице — сразу диалог перепривязки,
+                                    // минуя перехватчик составных УСО
+                                    askRebindSlot(dup, localType, sn, hex)
+                                !handleComposite(sn, hex) ->
+                                    askRowNumber(localType, sn, hex)
+                            }
+                        } else {
+                            Toast.makeText(this, "HEX не найден на странице", Toast.LENGTH_LONG).show()
+                            if (DeviceTypes.compositeOf(sn) != null) {
+                                startAmrMasterOffline(sn)   // АМР: раскладываем все части пустыми
+                            } else {
+                                askRowNumber(localType, sn, "")
+                            }
                         }
                     } else {
-                        Toast.makeText(this, "HEX не найден на странице", Toast.LENGTH_LONG).show()
-                        if (DeviceTypes.compositeOf(sn) != null) {
-                            startAmrMasterOffline()
+                        val siteType = doc.selectFirst("h6.text-light-gray")?.text().orEmpty()
+                        resultText.text = buildString {
+                            append("Тип устройства: ${siteType.ifEmpty { "не найден" }}")
+                            appendLine()
+                            append("HEX: ${hex.ifEmpty { "не найден" }}")
+                        }
+                        if (siteType.isNotEmpty() && hex.isNotEmpty()) {
+                            val snFromUrl = url.substringAfterLast("/")
+                            val dup = rows.firstOrNull { it.serial.equals(hex, ignoreCase = true) }
+                            when {
+                                dup != null -> askRebindSlot(dup, siteType, snFromUrl, hex)
+                                !handleComposite(snFromUrl, hex) ->
+                                    askRowNumber(siteType, snFromUrl, hex)
+                            }
                         } else {
+                            resumeScanning()
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    if (localType != null && sn != null) {
+                        if (DeviceTypes.compositeOf(sn) != null) {
+                            startAmrMasterOffline(sn)   // АМР: раскладываем все части пустыми
+                        } else {
+                            // Офлайн-привязка: тип опознан локально — пишем без HEX,
+                            // HEX подтянется позже через обновление ППК/КС
+                            Toast.makeText(this, "Нет сети — привязка без HEX (обновите позже)", Toast.LENGTH_LONG).show()
                             askRowNumber(localType, sn, "")
                         }
-                    }
-                } else {
-                    val siteType = doc.selectFirst("h6.text-light-gray")?.text().orEmpty()
-                    resultText.text = buildString {
-                        append("Тип устройства: ${siteType.ifEmpty { "не найден" }}")
-                        appendLine()
-                        append("HEX: ${hex.ifEmpty { "не найден" }}")
-                    }
-                    if (siteType.isNotEmpty() && hex.isNotEmpty()) {
-                        val snFromUrl = url.substringAfterLast("/")
-                        val dup = rows.firstOrNull { it.serial.equals(hex, ignoreCase = true) }
-                        when {
-                            dup != null -> askRebindSlot(dup, siteType, snFromUrl, hex)
-                            !handleComposite(snFromUrl, hex) ->
-                                askRowNumber(siteType, snFromUrl, hex)
-                        }
                     } else {
+                        resultText.text = "Ошибка загрузки: ${e.message}"
                         resumeScanning()
                     }
                 }
             }
-        } catch (e: Exception) {
-    runOnUiThread {
-        if (localType != null && sn != null) {
-            if (DeviceTypes.compositeOf(sn) != null) {
-                startAmrMasterOffline()   // АМР: раскладываем все части пустыми
-            } else {
-            // Офлайн-привязка: тип опознан локально — пишем без HEX,
-            // HEX подтянется позже через обновление ППК/КС
-            Toast.makeText(this, "Нет сети — привязка без HEX (обновите позже)", Toast.LENGTH_LONG).show()
-            askRowNumber(localType, sn, "")
-            }
-        } else {
-            resultText.text = "Ошибка загрузки: ${e.message}"
-            resumeScanning()
         }
     }
-}
-    }
-}
     // ===== Составные УСО (АМР-4) =====
 
     // Перехватчик: определяет, составное ли отсканированное устройство (или часть блока),
