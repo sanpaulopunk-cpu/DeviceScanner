@@ -900,7 +900,8 @@ class MainActivity : AppCompatActivity() {
 // Слот с реальным УСО (HEX не пустой) не трогаем.
 private fun applyAmrRecords(payload: String) {
     for (line in payload.split("\n")) {
-        val p = line.split(";")
+        if (line.isBlank()) continue
+        val p = line.split(";", limit = 3)
         if (p.size < 3) continue
         val slot = p[0].trim().toIntOrNull() ?: continue
         val hex = p[1].trim()
@@ -909,7 +910,7 @@ private fun applyAmrRecords(payload: String) {
         val idx = rows.indexOfFirst { it.num == slot }
         if (idx < 0) {
             // Слот пуст — создаём новую строку, как раньше
-            rows.add(DeviceRow(num = slot, type = title, serial = hex))
+            rows.add(DeviceRow(num = slot, type = title, serial = hex, label = title))
             continue
         }
         val existing = rows[idx]
@@ -918,7 +919,7 @@ private fun applyAmrRecords(payload: String) {
         // label, legacyGroupName, prodSerial) остаётся как было
         rows[idx] = existing.copy(type = title, serial = hex)
     }
-    saveTable()
+    rows.sortBy { it.num }
 }
 
 
