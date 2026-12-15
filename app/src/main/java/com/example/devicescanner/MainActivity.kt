@@ -713,11 +713,19 @@ class MainActivity : AppCompatActivity() {
                     else -> return@forEach
                 }
                 if (hex.isEmpty()) return@forEach   // нет HEX — слот не выгружаем
+                var truncated = 0
                 val groupName = groupNames[groupNo] ?: ""
-                val name = buildString {
+                var name = buildString {
                     append(num)
-                    if (type.isNotEmpty()) append(" ").append(type)
-                    if (groupName.isNotEmpty()) append(" ").append(groupName)
+                    if (type.isNotEmpty()) append(type)
+                    if (groupName.isNotEmpty()) append(groupName)
+                }
+                    .replace(" ", "")
+                    .replace("-", "")
+                var truncated = truncated
+                if (name.length > 16) {
+                    name = name.take(16)
+                    truncated++
                 }
                 data.add(ExportRow(num, name, if (groupNo > 0) groupNo else 0, hex))
             }
@@ -727,7 +735,11 @@ class MainActivity : AppCompatActivity() {
         }
         if (data.isEmpty()) {
             Toast.makeText(this, "ППК/КС пуста — экспортировать нечего", Toast.LENGTH_SHORT).show()
+            if (truncated > 0) {
+            Toast.makeText(this, "$truncated названий длиннее 16 символов — обрезаны", Toast.LENGTH_LONG).show()
+        }
             return
+            
         }
 
         val ctx = this
