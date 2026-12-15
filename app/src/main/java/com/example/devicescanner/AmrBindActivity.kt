@@ -10,11 +10,15 @@ import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import com.example.devicescanner.data.CompositeBinding
 import com.example.devicescanner.data.DeviceTypes
 import com.example.devicescanner.data.SubDevice
 
+// Мастер привязки АМР-4.
+// Занят = только слот с реальной привязкой УСО (тип/серийник/HEX).
+// Слоты, распределённые по группам, занятыми НЕ считаются.
 class AmrBindActivity : AppCompatActivity() {
 
     companion object {
@@ -29,7 +33,6 @@ class AmrBindActivity : AppCompatActivity() {
     }
 
     private lateinit var baseHex: String
-    // occupied — реально занятые слоты (где уже есть привязка устройства)
     private val occupied = mutableSetOf<Int>()
     private var maxSlot = 64
 
@@ -58,7 +61,7 @@ class AmrBindActivity : AppCompatActivity() {
         rg.addView(rbManual)
         box.addView(rg)
 
-        // ВАЖНО: поле пустое — пользователь сам вводит номер слота
+        // Поле пустое — пользователь сам вводит номер слота
         val slotInput = EditText(this).apply {
             setText("")
             inputType = android.text.InputType.TYPE_CLASS_NUMBER
@@ -76,18 +79,30 @@ class AmrBindActivity : AppCompatActivity() {
             slotInput.isEnabled = (checkedId == rbConsecutive.id)
         }
 
-        AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setTitle(if (amend) "Допривязка АМР-4" else "Привязка АМР-4")
             .setView(box)
-            .setPositiveButton("Далее") { _, _ ->
-                val consecutive = rbConsecutive.isChecked
-                // Если поле пустое и режим «подряд» — можно подставить 1 как безопасный старт
-                val startSlot = slotInput.text.toString().toIntOrNull() ?: if (consecutive) 1 else 1
-                showPartsDialog(consecutive, startSlot, amend)
-            }
+            .setPositiveButton("Далее", null)   // обработчик назначаем после show()
             .setNegativeButton("Отмена") { _, _ -> finish() }
             .setCancelable(false)
-            .show()
+            .create()
+        dialog.show()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val text = slotInput.text.toString().trim()
+            if (rbConsecutive.isChecked) {
+                if (text.isEmpty()) {
+                    Toast.makeText(this, "Введите стартовый слот", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                val n = text.toIntOrNull() ?: 0
+                if (n !in 1..maxSlot) {
+                    Toast.makeText(this, "Слот должен быть от 1 до $maxSlot", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+            }
+            dialog.dismiss()
+            showPartsDialog(rbConsecutive.isChecked, text.toIntOrNull() ?: 1, amend)
+        }
     }
 
     // ===== Шаг 2: выбор частей =====
@@ -126,9 +141,9 @@ class AmrBindActivity : AppCompatActivity() {
 
                 val records = mutableListOf<CompositeBinding.SlotRecord>()
                 if (consecutive) {
-                    // Логика «подряд»: берём старт из поля, пропускаем реально занятые
                     var currentSlot = startSlot
                     picked.forEach { sub ->
+                        // Проскакиваем только реально занятые слоты, запись — после проскока
                         while (currentSlot <= maxSlot && isSlotReallyOccupied(currentSlot)) {
                             currentSlot++
                         }
@@ -164,13 +179,12 @@ class AmrBindActivity : AppCompatActivity() {
         if (index == picked.size) { showSummary(records); return }
         val sub = picked[index]
 
-        // ВАЖНО: показываем ВСЕ слоты от 1 до maxSlot (включая распределённые по группам)
+        // Все слоты от 1 до maxSlot — включая распределённые по группам
         val allSlots = (1..maxSlot).toList()
         AlertDialog.Builder(this)
             .setTitle("${sub.title} — выберите слот")
             .setItems(allSlots.map { "Слот $it" }.toTypedArray()) { _, which ->
                 val slot = allSlots[which]
-                // НЕ добавляем в occupied здесь: слот может быть в группе и одновременно иметь привязку
                 DeviceTypes.partHex(baseHex, sub.offset)?.let { hex ->
                     records.add(CompositeBinding.SlotRecord(
                         slot = slot,
@@ -187,10 +201,7 @@ class AmrBindActivity : AppCompatActivity() {
             .show()
     }
 
-    /**
-     * Проверяет, реально ли слот занят (есть привязка устройства).
-     * Слоты, распределённые только по группам, здесь НЕ считаются занятыми.
-     */
+    /** Занят = только слот с реальной привязкой устройства. */
     private fun isSlotReallyOccupied(slot: Int): Boolean {
         return slot in occupied
     }
