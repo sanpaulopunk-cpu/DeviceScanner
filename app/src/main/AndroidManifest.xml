@@ -15,34 +15,53 @@
         android:icon="@mipmap/ic_launcher"
         android:label="DeviceScanner"
         android:theme="@style/Theme.DeviceScanner">
+
         <activity
-        android:name=".ui.generator.GenerationParamsActivity"
-        android:label="Мастер генерации — Параметры" >
-        </activity>
+            android:name=".ui.generator.GenerationParamsActivity"
+            android:label="Мастер генерации — Параметры"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize" />
+
+        <!-- ВНИМАНИЕ: дубликат? Если классов в пакете com.example.yourapp нет —
+             этот блок (5 строк ниже) удалить целиком -->
         <activity android:name="com.example.yourapp.ui.generator.GenerationParamsActivity" />
         <activity android:name="com.example.yourapp.ui.generator.GenerationNamesActivity" />
         <activity android:name="com.example.yourapp.ui.generator.SlotTableActivity" />
         <activity android:name="com.example.yourapp.ui.generator.TypicalGroupsActivity" />
         <activity android:name="com.example.yourapp.ui.generator.UniqueGroupsActivity" />
-        <activity android:name=".ui.printer.PrinterActivity" android:exported="false" />
+
+        <activity
+            android:name=".ui.printer.PrinterActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize" />
+
         <activity
             android:name="com.example.yourapp.ui.generator.ExceptionFlatsActivity"
             android:exported="false" />
+
         <activity
-        android:name=".AmrBindActivity"
-        android:exported="false" />
+            android:name=".AmrBindActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize" />
 
         <activity
             android:name=".SplashActivity"
-            android:exported="true">
+            android:exported="true"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
 
-        <activity android:name=".MenuActivity" android:exported="false" />
-        <activity android:name=".MainActivity" android:exported="false" />
+        <activity
+            android:name=".MenuActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize" />
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize" />
 
         <provider
             android:name="androidx.core.content.FileProvider"
