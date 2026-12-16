@@ -63,6 +63,11 @@ import com.example.devicescanner.ui.printer.PrintSettingsDialog
 import com.example.devicescanner.data.naturalCompare
 import com.example.devicescanner.data.Updater
 import com.example.devicescanner.data.CompositeBinding
+import android.os.Handler
+import android.os.Looper
+import androidx.camera.core.FocusMeteringAction
+import androidx.camera.core.SurfaceOrientedMeteringPointFactory
+
 
 
 
@@ -1719,6 +1724,7 @@ private fun refreshMissingHex() {
 
     // При уходе в фон гасим фонарик, чтобы не жёг батарею и не светил в карман
     override fun onPause() {
+        stopAutoFocusLoop()
         super.onPause()
         setTorch(false)
         if (::btnTorch.isInitialized) btnTorch.alpha = 0.4f
@@ -1785,6 +1791,20 @@ private fun refreshMissingHex() {
             cameraBound = true
             startAutoFocusLoop()
         }, ContextCompat.getMainExecutor(this))
+    }
+    private fun startAutoFocusLoop() {
+        val point = SurfaceOrientedMeteringPointFactory(1f, 1f)
+            .createPoint(0.5f, 0.42f)   // чуть выше центра — там обычно рамка наведения
+        val action = FocusMeteringAction.Builder(point)
+            .addPoint(point, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE)
+            .setAutoCancelDuration(2, TimeUnit.SECONDS)
+            .build()
+        camera?.cameraControl?.startFocusAndMetering(action)
+        autoFocusHandler.postDelayed(autoFocusRunnable, 2000)
+    }
+
+    private fun stopAutoFocusLoop() {
+        autoFocusHandler.removeCallbacks(autoFocusRunnable)
     }
 
     private fun setTorch(on: Boolean) {
@@ -2676,6 +2696,7 @@ private fun startAmrMasterOffline(prodSn: String) {
     }
 
     override fun onDestroy() {
+        stopAutoFocusLoop()
         super.onDestroy()
         scanning = false
         analyzerExecutor.shutdown()
