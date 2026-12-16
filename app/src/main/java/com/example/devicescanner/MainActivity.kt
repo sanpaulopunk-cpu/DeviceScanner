@@ -1737,9 +1737,11 @@ private fun refreshMissingHex() {
             }
 
             val analysis = ImageAnalysis.Builder()
+                .setTargetResolution(Size(1920, 1080))
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .build()
                 .also {
+                    it.setTargetRotation(previewView.display.rotation)
                     it.setAnalyzer(analyzerExecutor) { proxy ->
                         if (!scanning) {
                             proxy.close()
@@ -1781,6 +1783,7 @@ private fun refreshMissingHex() {
                 analysis
             )
             cameraBound = true
+            startAutoFocusLoop()
         }, ContextCompat.getMainExecutor(this))
     }
 
