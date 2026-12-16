@@ -10,6 +10,7 @@ import android.graphics.Bitmap
 import android.hardware.camera2.CameraManager
 import android.net.Uri
 import android.os.Bundle
+import android.util.Size
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -133,6 +134,12 @@ class MainActivity : AppCompatActivity() {
 
     private var camera: Camera? = null
     private var torchOn = false
+    private val autoFocusHandler = Handler(Looper.getMainLooper())
+    private val autoFocusRunnable = object : Runnable {
+        override fun run() {
+            if (cameraBound && scanning) startAutoFocusLoop()
+        }
+    }
 
     private val analyzerExecutor = Executors.newSingleThreadExecutor()
     private val printExecutor = Executors.newSingleThreadExecutor()
@@ -1715,6 +1722,7 @@ private fun refreshMissingHex() {
     // перечитываем содержимое из файловой системы, чтобы показать новые ППК/КС
     override fun onResume() {
         super.onResume()
+        if (cameraBound && scanning) startAutoFocusLoop()   // ← добавь
         if (::listScroll.isInitialized && listScroll.visibility == View.VISIBLE) {
             val folder = currentFolder
             if (folder != null && folder.exists()) showTableList(folder)
@@ -1793,6 +1801,7 @@ private fun refreshMissingHex() {
         }, ContextCompat.getMainExecutor(this))
     }
     private fun startAutoFocusLoop() {
+        autoFocusHandler.removeCallbacks(autoFocusRunnable)   // ← добавь первой строкой
         val point = SurfaceOrientedMeteringPointFactory(1f, 1f)
             .createPoint(0.5f, 0.42f)   // чуть выше центра — там обычно рамка наведения
         val action = FocusMeteringAction.Builder(point)
@@ -1880,6 +1889,7 @@ private fun refreshMissingHex() {
 
     private fun proceedScan() {
         bindCamera()
+        startAutoFocusLoop()   // ← добавь этой строкой сразу после bindCamera()
         scanning = true
         lastScanned = null
         listScroll.visibility = View.GONE
