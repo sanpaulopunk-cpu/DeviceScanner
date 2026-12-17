@@ -65,15 +65,29 @@ class WifiConnectActivity : AppCompatActivity() {
 }
 
     private fun startScan() {
-        val results = wifi.scanResults
-            .filter { it.SSID?.startsWith("PPC", true) == true ||
-                      it.SSID?.startsWith("KC", true) == true }
-            .map { it.SSID.orEmpty() }
-        adapter.submit(results)
-        if (results.isEmpty()) {
-            Toast.makeText(this, "Точек ППК/КС не найдено", Toast.LENGTH_SHORT).show()
-        }
+    val results = wifi.scanResults
+    Toast.makeText(this, "Скан: ${results.size} сетей", Toast.LENGTH_SHORT).show()
+    results.forEach {
+        android.util.Log.d("APSCAN", "SSID='${it.SSID}'")
     }
+
+    val filtered = results
+        .mapNotNull { it.SSID }
+        .map { it.replace('\u00A0', ' ').replace('\u202F', ' ').trim() }
+        .filter { ssid ->
+            ssid.startsWith("ППК", ignoreCase = true) ||
+            ssid.startsWith("ППК", ignoreCase = true) ||
+            ssid.startsWith("PPC", ignoreCase = true) ||
+            ssid.startsWith("KC", ignoreCase = true)  ||
+            ssid.startsWith("КС", ignoreCase = true)  ||
+            ssid.startsWith("KS", ignoreCase = true)
+        }
+
+    adapter.submit(filtered)
+    if (filtered.isEmpty()) {
+        Toast.makeText(this, "Точек ППК/КС не найдено", Toast.LENGTH_SHORT).show()
+    }
+}
 
     private fun showPasswordDialog(ssid: String) {
         val container = LinearLayout(this).apply {
