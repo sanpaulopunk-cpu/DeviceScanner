@@ -28,7 +28,8 @@ class WifiConnectActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+    super.onCreate(savedInstanceState)
+    try {
         setContentView(R.layout.activity_wifi_connect)
 
         adapter = ApAdapter { ssid -> showPasswordDialog(ssid) }
@@ -36,13 +37,23 @@ class WifiConnectActivity : AppCompatActivity() {
         findViewById<RecyclerView>(R.id.apList).adapter = adapter
 
         findViewById<TextView>(R.id.btnRescan).setOnClickListener { startScan() }
+
         if (checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)
-    == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-    startScan()
-} else {
-    requestPermissions(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION), 1)
-}
+            == android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            startScan()
+        } else {
+            requestPermissions(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION), 1)
+        }
+    } catch (e: Exception) {
+        try {
+            java.io.File(getExternalFilesDir(null), "crash_log.txt")
+                .appendText("${java.util.Date()}: ${e.stackTraceToString()}\n\n")
+        } catch (_: Exception) {}
+        Toast.makeText(this, "Ошибка: ${e.message}", Toast.LENGTH_LONG).show()
+        finish()
     }
+}
     override fun onRequestPermissionsResult(
     requestCode: Int, permissions: Array<out String>, grantResults: IntArray
 ) {
