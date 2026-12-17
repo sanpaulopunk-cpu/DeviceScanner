@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.widget.Button
 import androidx.appcompat.app.AppCompatActivity
+import com.example.devicescanner.ui.WifiConnectActivity
 
 class MenuActivity : AppCompatActivity() {
 
@@ -13,6 +14,10 @@ class MenuActivity : AppCompatActivity() {
 
         findViewById<Button>(R.id.apsButton).setOnClickListener {
             startActivity(Intent(this, MainActivity::class.java))
+        }
+
+        findViewById<Button>(R.id.usoWriteButton).setOnClickListener {
+            startActivity(Intent(this, WifiConnectActivity::class.java))
         }
     }
 }
