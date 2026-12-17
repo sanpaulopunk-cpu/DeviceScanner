@@ -19,9 +19,9 @@
         android:layout_height="0dp"
         android:layout_weight="1"/>
 
-    <com.google.android.material.button.MaterialButton
-        android:id="@+id/btnRescan"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="Обновить список"/>
+    <Button
+    android:id="@+id/btnRescan"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:text="Обновить список"/>
 </LinearLayout>
