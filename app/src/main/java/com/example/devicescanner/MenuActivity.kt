@@ -16,7 +16,7 @@ class MenuActivity : AppCompatActivity() {
             startActivity(Intent(this, MainActivity::class.java))
         }
 
-        findViewById<Button>(R.id.usoWriteButton).setOnClickListener {
+        findViewById<Button>(R.id.btnWriteUso).setOnClickListener {
             startActivity(Intent(this, WifiConnectActivity::class.java))
         }
     }
