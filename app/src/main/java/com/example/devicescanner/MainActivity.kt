@@ -1705,6 +1705,7 @@ private fun refreshMissingHex() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        handlePrintRequest(intent)
         setIntent(intent)
         openJkFromIntent()
     }
@@ -2590,10 +2591,7 @@ private fun startAmrMasterOffline(prodSn: String) {
     // Печать всего файла ППК/КС (все занятые слоты)
     private fun printTableToBuffer(table: File) = printTableSlots(table, null)
     // Приём заявки на печать из локального режима (PrinterActivity)
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        handlePrintRequest(intent)
-    }
+   
 
     private fun handlePrintRequest(i: Intent?) {
         val path = i?.getStringExtra("PRINT_TABLE_PATH") ?: return
