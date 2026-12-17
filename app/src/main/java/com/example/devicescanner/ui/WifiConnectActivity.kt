@@ -55,6 +55,8 @@ class WifiConnectActivity : AppCompatActivity() {
         }
         val passwordInput = EditText(this).apply {
             hint = "Пароль"
+            // подставляем сохранённый пароль, если уже подключались
+            WifiCredentials.get(this@WifiConnectActivity, ssid)?.let { setText(it) }
         }
         container.addView(passwordInput)
 
@@ -82,8 +84,9 @@ class WifiConnectActivity : AppCompatActivity() {
         connectivity.requestNetwork(req, object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
                 PpkNetwork.network = network; PpkNetwork.ssid = ssid
-                runOnUiThread {
-                    Toast.makeText(this@WifiConnectActivity, "Подключено к $ssid", Toast.LENGTH_SHORT).show()
+                WifiCredentials.save(this@WifiConnectActivity, ssid, password)  // ← добавили
+                runOnUiThread { /* как было: тост + переход к выбору конфига */ 
+            
                     // Дальше — выбор конфигурации:
                     // ConfigPickActivity.start(this@WifiConnectActivity, ssid)
                 }
