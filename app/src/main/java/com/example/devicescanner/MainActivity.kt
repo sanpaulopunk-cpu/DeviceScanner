@@ -58,7 +58,6 @@ import com.example.devicescanner.data.printer.LabelBuffer
 import com.example.devicescanner.data.printer.NiimbotPrinter
 import com.example.devicescanner.data.DeviceTypes
 import com.example.devicescanner.BuildConfig
-import com.example.yourapp.ui.generator.GenerationParamsActivity
 import com.example.devicescanner.ui.ScanOverlayView
 import com.example.devicescanner.ui.printer.PrintSettingsDialog
 import com.example.devicescanner.data.naturalCompare
