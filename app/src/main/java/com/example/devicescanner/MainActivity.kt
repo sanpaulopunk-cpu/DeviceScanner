@@ -1583,6 +1583,7 @@ private fun refreshMissingHex() {
             prevHandler?.uncaughtException(t, e)
         }
         setContentView(R.layout.activity_main)
+        handlePrintRequest(intent)
 
         previewView = findViewById(R.id.previewView)
         logoView = findViewById(R.id.logoView)
@@ -2520,7 +2521,7 @@ private fun startAmrMasterOffline(prodSn: String) {
     // листы печатаются строго последовательно, последний — с добивкой.
     // onlyNums == null — печатаются все занятые слоты файла,
     // непустой набор — только выбранные слоты (локальный режим «Из файла»)
-    private fun printTableSlots(table: File, onlyNums: Set<Int>? = null) {
+    fun printTableSlots(table: File, onlyNums: Set<Int>? = null) {
         if (!NiimbotPrinter.get().connected) {
             Toast.makeText(this, "Сначала подключите принтер (кнопка «🖨 Принтер»)", Toast.LENGTH_LONG).show()
             return
@@ -2588,6 +2589,19 @@ private fun startAmrMasterOffline(prodSn: String) {
 
     // Печать всего файла ППК/КС (все занятые слоты)
     private fun printTableToBuffer(table: File) = printTableSlots(table, null)
+    // Приём заявки на печать из локального режима (PrinterActivity)
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handlePrintRequest(intent)
+    }
+
+    private fun handlePrintRequest(i: Intent?) {
+        val path = i?.getStringExtra("PRINT_TABLE_PATH") ?: return
+        val nums = i.getIntArrayExtra("PRINT_SLOTS")?.toSet() ?: return
+        i.removeExtra("PRINT_TABLE_PATH")
+        i.removeExtra("PRINT_SLOTS")
+        printTableSlots(File(path), nums)
+    }
 
 
 
