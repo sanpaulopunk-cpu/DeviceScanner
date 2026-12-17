@@ -15,6 +15,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.example.devicescanner.data.PpkNetwork
 import com.google.android.material.button.MaterialButton
+import com.example.devicescanner.R
 
 class WifiConnectActivity : AppCompatActivity() {
 
