@@ -15,6 +15,7 @@ import androidx.appcompat.app.AppCompatActivity
 import com.example.devicescanner.data.CompositeBinding
 import com.example.devicescanner.data.DeviceTypes
 import com.example.devicescanner.data.SubDevice
+import com.example.devicescanner.network.UsoConfigWriter
 
 // Мастер привязки АМР-4.
 // Занят = только слот с реальной привязкой УСО. Слоты, распределённые
