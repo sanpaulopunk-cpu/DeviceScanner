@@ -299,9 +299,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-        private fun saveCurrent() {
-        val file = currentTable ?: return
-        try {
+        // Сохранение текущей таблицы. true — успех, false — сбой записи.
+    // Запись атомарная: сначала во временный файл, затем rename. Если
+    // процесс оборвётся (разряд батареи, нехватка места) — оригинал не пострадает
+    private fun saveCurrent(): Boolean {
+        val file = currentTable ?: return false
+        val tmp = File(file.parentFile, file.name + ".tmp")
+        return try {
             val sb = StringBuilder()
             if (currentSection.isNotBlank() || currentFloor.isNotBlank()) {
                 sb.appendLine(tableMetaLine(currentSection, currentFloor))
@@ -318,9 +322,16 @@ class MainActivity : AppCompatActivity() {
                         .joinToString(";")
                 }
             )
-            file.writeText(sb.toString())
+            tmp.writeText(sb.toString())
+            if (!tmp.renameTo(file)) {
+                file.writeText(sb.toString()) // rename не взял — пишем напрямую
+                tmp.delete()
+            }
+            true
         } catch (e: Exception) {
+            tmp.delete()
             Toast.makeText(this, "Ошибка сохранения: ${e.message}", Toast.LENGTH_LONG).show()
+            false
         }
     }
 
@@ -2505,11 +2516,18 @@ private fun startAmrMasterOffline(prodSn: String) {
         return g to r
     }
 
-    // Печать файла ППК/КС через буфер: фрагменты льются по одному,
+        // Печать файла ППК/КС через буфер: фрагменты льются по одному,
     // листы печатаются строго последовательно, последний — с добивкой
     private fun printTableToBuffer(table: File) {
         if (!NiimbotPrinter.get().connected) {
             Toast.makeText(this, "Сначала подключите принтер (кнопка «🖨 Принтер»)", Toast.LENGTH_LONG).show()
+            return
+        }
+        // Печатаем открытую таблицу — сначала сохраняем её на диск.
+        // Если запись не удалась (нет места, сбой ФС) — печать блокируем:
+        // на наклейках окажутся данные, которых нет в файле
+        if (currentTable == table && !saveCurrent()) {
+            Toast.makeText(this, "Печать отменена: таблица не сохранена", Toast.LENGTH_LONG).show()
             return
         }
         val (fileGroups, fileRows) = parseTableFile(table)
@@ -2558,6 +2576,7 @@ private fun startAmrMasterOffline(prodSn: String) {
                 .show()
         } else go()
     }
+
 
     // Печать списка листов строго по одному: следующий — после завершения
     // предыдущего. При ошибке цепочка останавливается
