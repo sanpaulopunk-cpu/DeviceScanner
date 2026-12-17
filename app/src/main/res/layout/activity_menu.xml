@@ -20,4 +20,10 @@
         android:layout_width="240dp"
         android:layout_height="wrap_content"
         android:text="АПС Рубетек" />
+    <Button
+    android:id="@+id/btnWriteUso"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginTop="12dp"
+    android:text="Залить УСО на ППК/КС"/>
 </LinearLayout>
