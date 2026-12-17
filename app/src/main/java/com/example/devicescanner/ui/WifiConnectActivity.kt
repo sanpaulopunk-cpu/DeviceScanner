@@ -66,26 +66,25 @@ class WifiConnectActivity : AppCompatActivity() {
 
     private fun startScan() {
     val results = wifi.scanResults
-    Toast.makeText(this, "Скан: ${results.size} сетей", Toast.LENGTH_SHORT).show()
-    results.forEach {
-        android.util.Log.d("APSCAN", "SSID='${it.SSID}'")
-    }
 
-    val filtered = results
+    val names = results
         .mapNotNull { it.SSID }
         .map { it.replace('\u00A0', ' ').replace('\u202F', ' ').trim() }
-        .filter { ssid ->
-            ssid.startsWith("ППК", ignoreCase = true) ||
-            ssid.startsWith("ППК", ignoreCase = true) ||
-            ssid.startsWith("PPC", ignoreCase = true) ||
-            ssid.startsWith("KC", ignoreCase = true)  ||
-            ssid.startsWith("КС", ignoreCase = true)  ||
-            ssid.startsWith("KS", ignoreCase = true)
-        }
+        .filter { it.isNotEmpty() }
+        .distinct()
+        .sorted()
 
-    adapter.submit(filtered)
-    if (filtered.isEmpty()) {
-        Toast.makeText(this, "Точек ППК/КС не найдено", Toast.LENGTH_SHORT).show()
+    val marked = names.map { ssid ->
+        val isPpk = ssid.startsWith("ППК", ignoreCase = true) ||
+                ssid.startsWith("PPC", ignoreCase = true) ||
+                ssid.startsWith("КС", ignoreCase = true)  ||
+                ssid.startsWith("KC", ignoreCase = true)
+        if (isPpk) "▶ $ssid" else ssid
+    }
+
+    adapter.submit(marked)
+    if (marked.isEmpty()) {
+        Toast.makeText(this, "Сети не найдены", Toast.LENGTH_SHORT).show()
     }
 }
 
