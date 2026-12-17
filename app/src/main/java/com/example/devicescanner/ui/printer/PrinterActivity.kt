@@ -35,6 +35,8 @@ import com.example.devicescanner.data.printer.LabelSize
 import com.example.devicescanner.data.printer.NiimbotPrinter
 import java.io.File
 import com.example.devicescanner.data.naturalCompare
+import android.content.Intent
+import com.example.devicescanner.MainActivity
 
 class PrinterActivity : AppCompatActivity(), NiimbotPrinter.Listener {
 
@@ -206,9 +208,9 @@ class PrinterActivity : AppCompatActivity(), NiimbotPrinter.Listener {
             text = "Источник надписей"; setPadding(0, px(10), 0, 0)
         })
         val srcGroup = RadioGroup(this)
-        val rbRange = RadioButton(this).apply { text = "Диапазон номеров"; isChecked = true }
-        val rbList = RadioButton(this).apply { text = "Список надписей (по одной на строку)" }
-        val rbFile = RadioButton(this).apply { text = "Из файла (ППК/КС): выбрать слоты" }
+        val rbRange = RadioButton(this).apply { text = "Диапазон номеров"; id = 101; isChecked = true }
+        val rbList = RadioButton(this).apply { text = "Список надписей (по одной на строку)"; id = 102 }
+        val rbFile = RadioButton(this).apply { text = "Из файла (ППК/КС): выбрать слоты"; id = 103 }
         srcGroup.addView(rbRange); srcGroup.addView(rbList); srcGroup.addView(rbFile)
         box.addView(srcGroup)
 
@@ -262,7 +264,7 @@ class PrinterActivity : AppCompatActivity(), NiimbotPrinter.Listener {
                 }
                 val custom = etCustom.text.toString().trim()
                 when {
-                    rbFile.isChecked -> pickFile(useBuffer, custom)
+                    rbFile.isChecked -> pickFile()
                     rbList.isChecked -> {
                         val texts = etList.text.toString().lines()
                             .map { it.trim() }.filter { it.isNotEmpty() }
@@ -471,7 +473,7 @@ class PrinterActivity : AppCompatActivity(), NiimbotPrinter.Listener {
         return out.sortedBy { it.first }
     }
 
-    private fun pickFile(useBuffer: Boolean, custom: String) {
+    private fun pickFile() {
         val tables = allTables()
         if (tables.isEmpty()) {
             Toast.makeText(this, "Нет ни одной ППК/КС в хранилище приложения", Toast.LENGTH_LONG).show()
@@ -480,12 +482,12 @@ class PrinterActivity : AppCompatActivity(), NiimbotPrinter.Listener {
         val names = tables.map { (f, t, n) -> "${f.name} / ${t.nameWithoutExtension} (слотов: $n)" }.toTypedArray()
         AlertDialog.Builder(this)
             .setTitle("Выберите ППК/КС")
-            .setItems(names) { _, which -> chooseSlots(tables[which].second, useBuffer, custom) }
+            .setItems(names) { _, which -> chooseSlots(tables[which].second) }
             .setNegativeButton("Отмена", null)
             .show()
     }
 
-    private fun chooseSlots(file: File, useBuffer: Boolean, custom: String) {
+    private fun chooseSlots(file: File) {
         val slots = parseSlots(file)
         if (slots.isEmpty()) {
             Toast.makeText(this, "В файле нет заполненных слотов", Toast.LENGTH_LONG).show()
@@ -499,12 +501,18 @@ class PrinterActivity : AppCompatActivity(), NiimbotPrinter.Listener {
             .setTitle("Слоты для печати (${slots.size})")
             .setMultiChoiceItems(labels, checked) { _, which, isChecked -> checked[which] = isChecked }
             .setPositiveButton("Печатать") { _, _ ->
-                val sel = slots.filterIndexed { i, _ -> checked[i] }
-                if (sel.isEmpty()) {
+                val nums = slots.filterIndexed { i, _ -> checked[i] }.map { it.first }.toSet()
+                if (nums.isEmpty()) {
                     Toast.makeText(this, "Ничего не выбрано", Toast.LENGTH_SHORT).show()
-                } else {
-                    printSelectedSlots(file.nameWithoutExtension, sel, useBuffer, custom)
+                    return@setPositiveButton
                 }
+                // Печать через MainActivity: состав наклейки собирается той же
+                // composedLabelFor, что и в автоматизированном режиме
+                val i = Intent(this, MainActivity::class.java)
+                    .putExtra("PRINT_TABLE_PATH", file.absolutePath)
+                    .putExtra("PRINT_SLOTS", nums.toIntArray())
+                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                startActivity(i)
             }
             .setNegativeButton("Отмена", null)
             .show()
