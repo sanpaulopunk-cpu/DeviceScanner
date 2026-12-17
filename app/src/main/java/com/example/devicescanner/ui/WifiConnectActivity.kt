@@ -36,8 +36,22 @@ class WifiConnectActivity : AppCompatActivity() {
         findViewById<RecyclerView>(R.id.apList).adapter = adapter
 
         findViewById<TextView>(R.id.btnRescan).setOnClickListener { startScan() }
+        if (checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)
+    == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+    startScan()
+} else {
+    requestPermissions(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION), 1)
+}
+    }
+    override fun onRequestPermissionsResult(
+    requestCode: Int, permissions: Array<out String>, grantResults: IntArray
+) {
+    super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    if (requestCode == 1 && grantResults.firstOrNull() ==
+        android.content.pm.PackageManager.PERMISSION_GRANTED) {
         startScan()
     }
+}
 
     private fun startScan() {
         val results = wifi.scanResults
