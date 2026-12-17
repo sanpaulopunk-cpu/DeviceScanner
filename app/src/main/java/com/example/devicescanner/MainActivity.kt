@@ -1227,57 +1227,76 @@ if (requestCode == REQ_AMR) {
     }
 
     // Дозаполнение HEX только у текущего ППК/КС:
-// берём исключительно строки с кодом блока АМР (parentCode),
-// на блок — один запрос к сети (по серийнику базы), части считаем локально.
-private fun refreshMissingHex() {
-    if (!isOnline()) {
-        Toast.makeText(this, "Нет сети. Обновление HEX недоступно", Toast.LENGTH_LONG).show()
-        return
-    }
-    val targets = rows.filter { it.parentCode.isNotBlank() && it.serial.isBlank() }
-    if (targets.isEmpty()) {
-        Toast.makeText(this, "Нет строк для обновления", Toast.LENGTH_SHORT).show()
-        return
-    }
-    val groups = targets.groupBy { it.parentCode }
-    Toast.makeText(this, "Обновляю HEX: ${targets.size}…", Toast.LENGTH_SHORT).show()
-    exportExecutor.execute {
-        val updates = mutableListOf<DeviceRow>()
-        var failed = 0
-        for ((_, groupRows) in groups) {
-            // база блока: строка того же блока с производственным серийником
-            val baseRow = rows.firstOrNull {
-                it.parentCode == groupRows.first().parentCode && it.prodSerial.isNotBlank()
-            }
-            if (baseRow == null) { failed += groupRows.size; continue }
-            val baseHex = try { lookupHex(baseRow) } catch (e: Exception) { null }
-            if (baseHex.isNullOrBlank()) { failed += groupRows.size; continue }
-            for (row in groupRows) {
-                val hex = if (row.prodSerial.isNotBlank()) baseHex   // сама база
-                          else DeviceTypes.AMR4.subDevices
-                              .firstOrNull { it.title == row.type }
-                              ?.let { DeviceTypes.partHex(baseHex, it.offset) }
-                if (hex.isNullOrBlank()) failed++
-                else updates += row.copy(serial = hex)
-            }
+    // берём исключительно строки с кодом блока АМР (parentCode),
+    // на блок — один запрос к сети (по серийнику базы), части считаем локально.
+    private fun refreshMissingHex() {
+        if (!isOnline()) {
+            Toast.makeText(this, "Нет сети. Обновление HEX недоступно", Toast.LENGTH_LONG).show()
+            return
         }
-        runOnUiThread {
-            if (updates.isNotEmpty()) {
-                for (r in updates) {
-                    rows.removeAll { it.num == r.num }
-                    rows.add(r)
+        // P0-05: фиксируем таблицу и снимок строк в момент запуска.
+        // Пока идёт сеть, пользователь может открыть другую таблицу —
+        // применяем результат только к той, с которой начинали,
+        // и только если её строки не менялись
+        val table = currentTable
+        if (table == null) {
+            Toast.makeText(this, "Таблица не открыта", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val snapshot = rows.toList()
+        val targets = snapshot.filter { it.parentCode.isNotBlank() && it.serial.isBlank() }
+        if (targets.isEmpty()) {
+            Toast.makeText(this, "Нет строк для обновления", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val groups = targets.groupBy { it.parentCode }
+        Toast.makeText(this, "Обновляю HEX: ${targets.size}…", Toast.LENGTH_SHORT).show()
+        exportExecutor.execute {
+            val updates = mutableListOf<DeviceRow>()
+            var failed = 0
+            for ((_, groupRows) in groups) {
+                // база блока: строка того же блока с производственным серийником
+                val baseRow = snapshot.firstOrNull {
+                    it.parentCode == groupRows.first().parentCode && it.prodSerial.isNotBlank()
                 }
-                rows.sortBy { it.num }
-                if (currentTable != null) saveCurrent()
+                if (baseRow == null) { failed += groupRows.size; continue }
+                val baseHex = try { lookupHex(baseRow) } catch (e: Exception) { null }
+                if (baseHex.isNullOrBlank()) { failed += groupRows.size; continue }
+                for (row in groupRows) {
+                    val hex = if (row.prodSerial.isNotBlank()) baseHex   // сама база
+                              else DeviceTypes.AMR4.subDevices
+                                  .firstOrNull { it.title == row.type }
+                                  ?.let { DeviceTypes.partHex(baseHex, it.offset) }
+                    if (hex.isNullOrBlank()) failed++
+                    else updates += row.copy(serial = hex)
+                }
             }
-            val msg = buildString {
-                append("Обновлено HEX: ${updates.size}")
-                if (failed > 0) append(", не удалось: $failed")
+            runOnUiThread {
+                // Применяем только если пользователь так и не ушёл с таблицы
+                if (currentTable !== table) {
+                    Toast.makeText(
+                        this,
+                        "Обновление HEX отменено: открыта другая таблица",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return@runOnUiThread
+                }
+                if (updates.isNotEmpty()) {
+                    for (r in updates) {
+                        rows.removeAll { it.num == r.num }
+                        rows.add(r)
+                    }
+                    rows.sortBy { it.num }
+                    saveCurrent()
+                }
+                val msg = buildString {
+                    append("Обновлено HEX: ${updates.size}")
+                    if (failed > 0) append(", не удалось: $failed")
+                }
+                Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
             }
-            Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
         }
     }
-}
     private fun isOnline(): Boolean {
         val cm = getSystemService(android.content.Context.CONNECTIVITY_SERVICE)
                 as android.net.ConnectivityManager
@@ -2362,6 +2381,24 @@ private fun startAmrMasterOffline(prodSn: String) {
     // Перенос записи УСО в другой слот: запись сохраняет тип, серийник,
     // группу и подпись — меняется только номер слота
     private fun moveDevice(row: DeviceRow, newNum: Int) {
+        // Защита от дублей: целевой слот, занятый реальным устройством
+        // (HEX или меткой офлайн-блока), переносу не подлежит — молча
+        // перезаписывать чужую запись нельзя
+        val occupied = rows.find {
+            it.num == newNum && it !== row &&
+                    (it.serial.isNotBlank() || it.parentCode.isNotBlank())
+        }
+        if (occupied != null) {
+            Toast.makeText(
+                this,
+                "Слот $newNum занят (${occupied.type}${if (occupied.serial.isNotBlank()) ", ${occupied.serial}" else ""}) — перенос отменён",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+        // Плановую строку целевого слота убираем — иначе после добавления
+        // останутся две строки с одним номером (P0-04)
+        rows.removeAll { it.num == newNum && it !== row }
         rows.remove(row)
         rows.add(row.copy(num = newNum))
         rows.sortBy { it.num }
@@ -2370,7 +2407,6 @@ private fun startAmrMasterOffline(prodSn: String) {
             Toast.makeText(this, "УСО перенесено в слот $newNum → «${currentTable!!.nameWithoutExtension}»", Toast.LENGTH_SHORT).show()
         }
     }
-
         // serial здесь — HEX устройства (радио-ID)
     private fun addNewDevice(num: Int, type: String, hex: String, prodSn: String,
                              offlineCode: String = "") {
