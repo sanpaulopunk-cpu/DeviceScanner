@@ -2,6 +2,7 @@ import okhttp3.*
 import okhttp3.WebSocket
 import java.util.concurrent.ArrayDeque
 import java.util.concurrent.TimeUnit
+import javax.net.SocketFactory
 
 /** Одно устройство для заливки. */
 data class UsoEntry(
@@ -35,25 +36,30 @@ class UsoConfigWriter(
 
     data class Cmd(val reg: Int, val json: String)
 
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(5, TimeUnit.SECONDS)
-        .pingInterval(20, TimeUnit.SECONDS)
-        .build()
+    
     private lateinit var ws: WebSocket
     private val queue = ArrayDeque<Cmd>()
     private val acked = HashSet<Int>()
     private var total = 0
     private var started = false
 
-    fun writeUso(devices: List<UsoEntry>) {
-        val cmds = buildCommands(devices)
-        acked.clear(); total = cmds.size; started = false
-        queue.clear(); queue.addAll(cmds)
-        ws = client.newWebSocket(
-            Request.Builder().url("ws://$host:443").build(),
-            listener
-        )
-    }
+    fun writeUso(devices: List<UsoEntry>, socketFactory: SocketFactory? = null) {
+    val cmds = buildCommands(devices)
+    acked.clear(); total = cmds.size; started = false
+    queue.clear(); queue.addAll(cmds)
+
+    // Клиент собираем в момент записи: фабрика сокетов известна только здесь
+    val client = OkHttpClient.Builder()
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .pingInterval(20, TimeUnit.SECONDS)
+        .apply { socketFactory?.let { socketFactory(it) } }
+        .build()
+
+    ws = client.newWebSocket(
+        Request.Builder().url("ws://$host:443").build(),
+        listener
+    )
+}
 
     private fun buildCommands(devices: List<UsoEntry>): List<Cmd> {
         val out = ArrayList<Cmd>()
@@ -124,5 +130,6 @@ class UsoConfigWriter(
         onProgress(acked.size, total)
     }
 
-    fun close() { ws.close(1000, "done"); client.dispatcher.executorService.shutdown() }
+    fun close() {
+    if (::ws.isInitialized) ws.close(1000, "done")
 }
