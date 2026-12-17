@@ -1070,12 +1070,27 @@ if (requestCode == REQ_AMR) {
                             }
                         }
                         else -> {
-                            val name = displayNameOf(uri)
-                            val dest = File(folder, "$name.csv")
-                            if (dest.exists()) skipped++
-                            else {
-                                dest.writeText(text)
-                                imported++
+                            // Строгий гейт: CSV-таблица обязана содержать строку
+                            // #TABLE или заголовок «№;Тип;...». Всё прочее —
+                            // неизвестный формат (PDF, картинки и пр.) — отказ,
+                            // никаких сущностей не создаём. Заодно отсекаем
+                            // бинарный мусор: при чтении PDF как UTF-8 появляется
+                            // много символов замены \uFFFD
+                            val looksCsv = text.lines().any {
+                                val t = it.trim()
+                                t.startsWith("#TABLE") || t.startsWith("№;")
+                            }
+                            val tooMuchGarbage = text.count { it == '\uFFFD' } > text.length / 4
+                            if (!looksCsv || tooMuchGarbage) {
+                                error = "Неизвестный формат файла — импорт отменён"
+                            } else {
+                                val name = displayNameOf(uri)
+                                val dest = File(folder, "$name.csv")
+                                if (dest.exists()) skipped++
+                                else {
+                                    dest.writeText(text)
+                                    imported++
+                                }
                             }
                         }
                     }
