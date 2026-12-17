@@ -81,13 +81,14 @@ class WifiConnectActivity : AppCompatActivity() {
 
         connectivity.requestNetwork(req, object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
-                PpkNetwork.network = network
-                PpkNetwork.ssid = ssid
-                WifiCredentials.save(this@WifiConnectActivity, ssid, password)
-                runOnUiThread {
-                    Toast.makeText(this@WifiConnectActivity, "Подключено к $ssid", Toast.LENGTH_SHORT).show()
-                }
-            }
+    PpkNetwork.network = network
+    PpkNetwork.ssid = ssid
+    WifiCredentials.save(this@WifiConnectActivity, ssid, password)
+    runOnUiThread {
+        Toast.makeText(this@WifiConnectActivity, "Подключено к $ssid", Toast.LENGTH_SHORT).show()
+        startActivity(Intent(this@WifiConnectActivity, ConfigPickActivity::class.java))
+    }
+}
             override fun onUnavailable() {
                 runOnUiThread {
                     Toast.makeText(this@WifiConnectActivity, "Не подключилось: проверьте пароль", Toast.LENGTH_LONG).show()
