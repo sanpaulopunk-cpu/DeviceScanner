@@ -1,52 +1,96 @@
+package com.example.devicescanner.ui
+
+import android.app.AlertDialog
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.net.wifi.WifiNetworkSpecifier
+import android.os.Bundle
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.Toast
+import androidx.appcompat.app.AppCompatActivity
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import com.example.devicescanner.data.PpkNetwork
+import com.google.android.material.button.MaterialButton
+
 class WifiConnectActivity : AppCompatActivity() {
+
     private lateinit var adapter: ApAdapter
-
     private val connectivity by lazy { getSystemService(ConnectivityManager::class.java) }
-    private val wifi by lazy { applicationContext.getSystemService(WifiManager::class.java) }
-
-    // Сетевой объект подключённой точки — его надо отдать writer'у!
-    object PpkNetwork { var network: Network? = null; var ssid: String? = null }
+    private val wifi by lazy { applicationContext.getSystemService(android.net.wifi.WifiManager::class.java) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        // ... разметка: RecyclerView со списком точек + кнопка «Подключиться»
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_wifi_connect)   // список RecyclerView + кнопка «Обновить»
+
+        adapter = ApAdapter { ssid, isSecured -> showPasswordDialog(ssid) }
+        findViewById<RecyclerView>(R.id.apList).layoutManager = LinearLayoutManager(this)
+        findViewById<RecyclerView>(R.id.apList).adapter = adapter
+
+        findViewById<MaterialButton>(R.id.btnRescan).setOnClickListener { startScan() }
         startScan()
     }
 
     private fun startScan() {
-        // Нужны ACCESS_FINE_LOCATION + CHANGE_WIFI_STATE, скан на эмуляторе не работает
+        // Нужны ACCESS_FINE_LOCATION + CHANGE_WIFI_STATE в манифесте,
+        // и включённая геолокация — иначе scanResults будет пустым
         val results = wifi.scanResults
             .filter { it.SSID?.startsWith("PPC", true) == true ||
                       it.SSID?.startsWith("KC", true) == true }
-            .map { it.SSID to it.capabilities?.contains("WPA") == true }
+            .map { it.SSID.orEmpty() }
         adapter.submit(results)
+        if (results.isEmpty()) Toast.makeText(this, "Точек ППК/КС не найдено", Toast.LENGTH_SHORT).show()
+    }
+
+    // ============================================================
+    // ДИАЛОГ ПАРОЛЯ — вот сюда встаёт код подсказки из серийника
+    // ============================================================
+    private fun showPasswordDialog(ssid: String) {
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(64, 32, 64, 0)
+        }
+        val passwordInput = EditText(this).apply {
+            hint = "Пароль"
+        }
+        container.addView(passwordInput)
+
+        AlertDialog.Builder(this)
+            .setTitle("Подключение к $ssid")
+            .setView(container)
+            .setPositiveButton("Подключить") { _, _ ->
+                connect(ssid, passwordInput.text.toString())
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
     }
 
     private fun connect(ssid: String, password: String) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val req = NetworkRequest.Builder()
-                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
-                .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                .setNetworkSpecifier(
-                    WifiNetworkSpecifier.Builder()
-                        .setSsid(ssid)
-                        .setWpa2Passphrase(password)
-                        .build()
-                ).build()
+        val req = NetworkRequest.Builder()
+            .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+            .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .setNetworkSpecifier(
+                WifiNetworkSpecifier.Builder()
+                    .setSsid(ssid)
+                    .setWpa2Passphrase(password)
+                    .build()
+            ).build()
 
-            connectivity.requestNetwork(req, object : ConnectivityManager.NetworkCallback() {
-                override fun onAvailable(network: Network) {
-                    PpkNetwork.network = network; PpkNetwork.ssid = ssid
-                    runOnUiThread {
-                        // Далее: выбор конфига — Activity для выбора или диалог
-                        ConfigPickActivity.start(this@WifiConnectActivity, ssid)
-                    }
+        connectivity.requestNetwork(req, object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                PpkNetwork.network = network; PpkNetwork.ssid = ssid
+                runOnUiThread {
+                    Toast.makeText(this@WifiConnectActivity, "Подключено к $ssid", Toast.LENGTH_SHORT).show()
+                    // Дальше — выбор конфигурации:
+                    // ConfigPickActivity.start(this@WifiConnectActivity, ssid)
                 }
-                override fun onUnavailable() {
-                    runOnUiThread { toast("Не подключилось: проверьте пароль") }
-                }
-            })
-        } else {
-            // Для API < 29 — WifiManager.addNetwork/changeNetwork (ваш минимум, если нужно)
-        }
+            }
+            override fun onUnavailable() {
+                runOnUiThread { Toast.makeText(this@WifiConnectActivity, "Не подключилось: проверьте пароль", Toast.LENGTH_LONG).show() }
+            }
+        })
     }
 }
