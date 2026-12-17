@@ -1,4 +1,4 @@
-package com.example.devicescanner.ui.generator
+package com.example.yourapp.ui.generator
 
 import android.content.Intent
 import android.graphics.Color
