@@ -2516,9 +2516,11 @@ private fun startAmrMasterOffline(prodSn: String) {
         return g to r
     }
 
-        // Печать файла ППК/КС через буфер: фрагменты льются по одному,
-    // листы печатаются строго последовательно, последний — с добивкой
-    private fun printTableToBuffer(table: File) {
+            // Печать файла ППК/КС через буфер: фрагменты льются по одному,
+    // листы печатаются строго последовательно, последний — с добивкой.
+    // onlyNums == null — печатаются все занятые слоты файла,
+    // непустой набор — только выбранные слоты (локальный режим «Из файла»)
+    private fun printTableSlots(table: File, onlyNums: Set<Int>? = null) {
         if (!NiimbotPrinter.get().connected) {
             Toast.makeText(this, "Сначала подключите принтер (кнопка «🖨 Принтер»)", Toast.LENGTH_LONG).show()
             return
@@ -2531,9 +2533,16 @@ private fun startAmrMasterOffline(prodSn: String) {
             return
         }
         val (fileGroups, fileRows) = parseTableFile(table)
-        val occupied = fileRows.filter { it.serial.isNotBlank() }.sortedBy { it.num }
+        val occupied = fileRows
+            .filter { it.serial.isNotBlank() && (onlyNums == null || it.num in onlyNums) }
+            .sortedBy { it.num }
         if (occupied.isEmpty()) {
-            Toast.makeText(this, "В файле нет заполненных слотов", Toast.LENGTH_LONG).show()
+            Toast.makeText(
+                this,
+                if (onlyNums == null) "В файле нет заполненных слотов"
+                else "Среди выбранных слотов нет заполненных",
+                Toast.LENGTH_LONG
+            ).show()
             return
         }
         val (sec, fl) = tableMeta(table)   // секция/этаж из шапки #TABLE файла
@@ -2576,6 +2585,10 @@ private fun startAmrMasterOffline(prodSn: String) {
                 .show()
         } else go()
     }
+
+    // Печать всего файла ППК/КС (все занятые слоты)
+    private fun printTableToBuffer(table: File) = printTableSlots(table, null)
+
 
 
     // Печать списка листов строго по одному: следующий — после завершения
