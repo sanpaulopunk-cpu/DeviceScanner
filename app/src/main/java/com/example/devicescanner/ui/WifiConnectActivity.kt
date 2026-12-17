@@ -17,6 +17,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.example.devicescanner.R
 import com.example.devicescanner.data.PpkNetwork
 import com.example.devicescanner.data.WifiCredentials
+import android.content.Intent
 
 class WifiConnectActivity : AppCompatActivity() {
 
