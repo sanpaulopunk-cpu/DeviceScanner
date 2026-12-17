@@ -823,29 +823,16 @@ class MainActivity : AppCompatActivity() {
 
     // ---------- экспорт JSON (для передачи на другое устройство) ----------
 
-    // Сериализация одной ППК/КС в JSON. Строки храним как массивы полей —
-    // сохраняется всё содержимое, включая серийники, поэтому привязка УСО
-    // на другом устройстве восстановится без потерь
+    // Сериализация одной ППК/КС в JSON. Формат v2: CSV кладётся целиком,
+    // включая #GROUPS, #DEVICES и шапку колонок — при импорте на другом
+    // устройстве содержимое восстанавливается байт в байт
     private fun tableJson(table: File): JSONObject {
         val obj = JSONObject()
         obj.put("name", table.nameWithoutExtension)
         val (sec, fl) = tableMeta(table)
         if (sec.isNotBlank()) obj.put("section", sec)
         if (fl.isNotBlank()) obj.put("floor", fl)
-        // layout опознаём по строке данных с колонкой «Этаж», а не по шапке #TABLE
-        val isLayout = table.readLines().firstOrNull { it.startsWith("№;") }?.contains("Этаж") == true
-        obj.put("format", if (isLayout) "layout" else "devices")
-        val rowsArr = JSONArray()
-        table.readLines().forEach { line ->
-            val parts = line.split(";")
-            if (parts.isEmpty() || parts[0].trim() == "№") return@forEach
-            if (parts[0].trim().startsWith("#")) return@forEach
-            if (parts[0].trim().toIntOrNull() == null) return@forEach
-            val arr = JSONArray()
-            parts.forEach { arr.put(it.trim()) }
-            rowsArr.put(arr)
-        }
-        obj.put("rows", rowsArr)
+        obj.put("csv", table.readText())
         return obj
     }
 
@@ -855,7 +842,7 @@ class MainActivity : AppCompatActivity() {
             try {
                 val root = JSONObject()
                 root.put("app", "DeviceScanner")
-                root.put("version", 1)
+                root.put("version", 2)
                 root.put("jk", folder.name)
                 root.put("table", tableJson(table))
                 val exportDir = File(filesRoot(), "export").apply { mkdirs() }
@@ -1109,34 +1096,55 @@ if (requestCode == REQ_AMR) {
             }
             ?: "Импорт"
 
-    // Разбор JSON: один файл = одна ППК/КС (ключ "table"), старый формат с
-    // "tables" тоже принимается. CSV восстанавливается из массивов полей —
-    // тип и серийный номер УСО сохраняются для привязки
+    // Разбор JSON: формат v2 (ключ "csv" — CSV целиком, ничего не теряется)
+    // и старый v1 (массив "rows", для файлов, разосланных до обновления)
     private fun importJsonText(folder: File, text: String): Pair<Int, Int> {
         val root = JSONObject(text)
         var imported = 0
         var skipped = 0
+
+        // Атомарная запись: сначала во временный файл, затем rename
+        fun writeFileAtomic(dest: File, content: String) {
+            val tmp = File(folder, dest.name + ".tmp")
+            tmp.writeText(content)
+            if (!tmp.renameTo(dest)) {
+                dest.writeText(content)   // rename не взял — пишем напрямую
+                tmp.delete()
+            }
+        }
+
         val writeTable: (JSONObject) -> Unit = { obj ->
             val name = sanitizeName(obj.optString("name", "Таблица"))
             val dest = File(folder, "$name.csv")
             if (dest.exists()) {
                 skipped++
             } else {
-                val fmt = obj.optString("format", "devices")
-                val sec = obj.optString("section", "")
-                val fl = obj.optString("floor", "")
-                val sb = StringBuilder()
-                if (sec.isNotBlank() || fl.isNotBlank()) sb.appendLine(tableMetaLine(sec, fl))
-                if (fmt == "layout") sb.appendLine("№;Этаж;Квартира;Группа")
-                val rowsArr = obj.optJSONArray("rows") ?: JSONArray()
-                for (j in 0 until rowsArr.length()) {
-                    val arr = rowsArr.getJSONArray(j)
-                    sb.appendLine((0 until arr.length()).joinToString(";") { arr.getString(it) })
+                val csv = obj.optString("csv", "")
+                if (csv.isNotBlank()) {
+                    // v2: содержимое сохранено полностью — пишем как есть
+                    val content = if (csv.endsWith("\n")) csv else csv + "\n"
+                    writeFileAtomic(dest, content)
+                } else {
+                    // Старый формат v1: собираем CSV из массивов.
+                    // Шапки и группы там утеряны при экспорте — восстановим,
+                    // что возможно, loadTable разберёт по косвенным признакам
+                    val fmt = obj.optString("format", "devices")
+                    val sec = obj.optString("section", "")
+                    val fl = obj.optString("floor", "")
+                    val sb = StringBuilder()
+                    if (sec.isNotBlank() || fl.isNotBlank()) sb.appendLine(tableMetaLine(sec, fl))
+                    if (fmt == "layout") sb.appendLine("№;Этаж;Квартира;Группа")
+                    val rowsArr = obj.optJSONArray("rows") ?: JSONArray()
+                    for (j in 0 until rowsArr.length()) {
+                        val arr = rowsArr.getJSONArray(j)
+                        sb.appendLine((0 until arr.length()).joinToString(";") { arr.getString(it) })
+                    }
+                    writeFileAtomic(dest, sb.toString())
                 }
-                dest.writeText(sb.toString())
                 imported++
             }
         }
+
         if (root.has("table")) {
             writeTable(root.getJSONObject("table"))
         } else if (root.has("tables")) {
@@ -1147,7 +1155,6 @@ if (requestCode == REQ_AMR) {
         }
         return imported to skipped
     }
-
     // ---------- экран списков ----------
 
     private fun buildListContainer() {
