@@ -20,6 +20,10 @@
         android:label="DeviceScanner"
         android:theme="@style/Theme.DeviceScanner">
 
+        <activity android:name=".HubActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize" />
+
         <activity
             android:name=".ui.generator.GenerationParamsActivity"
             android:label="Мастер генерации — Параметры"
@@ -34,8 +38,7 @@
         <activity android:name="com.example.yourapp.ui.generator.UniqueGroupsActivity" />
 
         <activity android:name=".ui.WifiConnectActivity" android:exported="false"/>
-<activity android:name=".ui.ConfigPickActivity" android:exported="false"/>
-
+        <activity android:name=".ui.ConfigPickActivity" android:exported="false"/>
 
         <activity
             android:name=".ui.printer.PrinterActivity"
