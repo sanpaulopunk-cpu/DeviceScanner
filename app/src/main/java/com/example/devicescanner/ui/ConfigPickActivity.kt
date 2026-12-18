@@ -1,6 +1,5 @@
 package com.example.devicescanner.ui
 
-import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -8,11 +7,12 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import com.example.devicescanner.data.PpkNetwork
 import com.example.devicescanner.data.UsoConfigParser
 import com.example.devicescanner.data.UsoEntry
-import com.example.devicescanner.data.PpkNetwork
-import org.json.JSONObject
+import java.io.File
 
 class ConfigPickActivity : AppCompatActivity() {
 
@@ -46,18 +46,35 @@ class ConfigPickActivity : AppCompatActivity() {
         showFiles()
     }
 
-    private fun showFiles() {
-        val dir = getExternalFilesDir(null) ?: return
-        dir.listFiles { f -> f.extension == "json" || f.extension == "txt" }
-            ?.sortedByDescending { it.lastModified() }
-            ?.forEach { f ->
-                TextView(this).apply {
-                    text = "📁 ${f.name}\n${java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale.getDefault()).format(java.util.Date(f.lastModified()))}"
-                    textSize = 16f
-                    setPadding(0, 32, 0, 32)
-                    setOnClickListener { loadAndPreview(f.readText()) }
-                }.also { listContainer.addView(it) }
+    // Рекурсивный обход папки приложения: находим конфигурации и в подпапках
+    // (например, export). Логи и служебные файлы в список не попадают.
+    private fun collectConfigs(dir: File, out: MutableList<File>) {
+        dir.listFiles()?.forEach { f ->
+            when {
+                f.isDirectory -> collectConfigs(f, out)
+                (f.extension == "json" || f.extension == "txt") &&
+                        !f.name.startsWith("crash_log") -> out.add(f)
             }
+        }
+    }
+
+    private fun showFiles() {
+        val root = getExternalFilesDir(null) ?: return
+        val files = mutableListOf<File>()
+        collectConfigs(root, files)
+        files.sortedByDescending { it.lastModified() }.forEach { f ->
+            // Показываем путь, если файл лежит в подпапке (например, export/…)
+            val rel = f.absolutePath.removePrefix(root.absolutePath).trimStart('/')
+            val label = if (rel.contains("/")) "$rel\n" else ""
+            TextView(this).apply {
+                text = "📁 ${f.name}\n$label${java.text.SimpleDateFormat(
+                    "dd.MM HH:mm", java.util.Locale.getDefault()
+                ).format(java.util.Date(f.lastModified()))}"
+                textSize = 16f
+                setPadding(0, 32, 0, 32)
+                setOnClickListener { loadAndPreview(f.readText()) }
+            }.also { listContainer.addView(it) }
+        }
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -80,7 +97,7 @@ class ConfigPickActivity : AppCompatActivity() {
         }
         val (ppkName, devices) = parsed
         if (devices.isEmpty()) {
-            Toast.makeText(this, "Точек ППК/КС не найдено", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "В конфигурации нет привязанных УСО", Toast.LENGTH_LONG).show()
             return
         }
 
@@ -88,8 +105,7 @@ class ConfigPickActivity : AppCompatActivity() {
         val preview = devices.joinToString("\n") {
             "слот ${it.slot}: ${it.name.ifEmpty { "(без имени)" }} — тип ${it.devType}, S/N ${it.serialHex}"
         }
-        androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle("$ppkName: ${devices.size} устройств")
+        AlertDialog.Builder(this)
             .setTitle("$ppkName: ${devices.size} устройств")
             .setMessage(preview)
             .setPositiveButton("Залить") { _, _ -> startWrite(devices) }
@@ -102,7 +118,7 @@ class ConfigPickActivity : AppCompatActivity() {
             onProgress = { done, total ->
                 runOnUiThread {
                     title = "Заливка: $done из $total"
-        }
+                }
             },
             onError = { msg ->
                 runOnUiThread { Toast.makeText(this, msg, Toast.LENGTH_LONG).show() }
