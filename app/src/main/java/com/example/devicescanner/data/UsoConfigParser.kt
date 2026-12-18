@@ -4,24 +4,41 @@ import org.json.JSONObject
 
 object UsoConfigParser {
 
+    /** Код типа по названию («ИПД», «АМРвход3»…). Подключается из DeviceTypes. */
+    var typeCodeOf: ((name: String) -> Int?)? = null
+
     /** Возвращает (имя ППК, список устройств) или null, если разбор не удался. */
     fun parse(text: String): Pair<String, List<UsoEntry>>? {
         return try {
-            // 1) Старый формат: JSON с rf/dev
-            parseJsonFormat(text)?.let { return it }
-            // 2) Формат v2: JSON, внутри которого CSV с секциями #GROUPS/#DEVICES
-            parseCsvInJson(text)?.let { return it }
-            // 3) Просто CSV-текст с секциями
-            if (text.contains("#DEVICES", ignoreCase = true)) {
-                parseCsvText(text, ppkNameFromCsv(text))?.let { return it }
-            }
-            null
+            parseV2(text) ?: parseJsonFormat(text)
         } catch (e: Exception) {
             null
         }
     }
 
-    // ---------- Старый JSON-формат ----------
+    // ---------- Формат v2: JSON, внутри которого таблица в CSV ----------
+
+    private fun parseV2(text: String): Pair<String, List<UsoEntry>>? {
+        val root = JSONObject(text)
+        val csv = findCsv(root) ?: return null
+        val jk = root.optString("jk", "").ifEmpty { root.optString("name", "") }
+        val tableName = root.optJSONObject("table")?.optString("name", "") ?: ""
+        val ppkName = listOf(jk, tableName).filter { it.isNotEmpty() }
+            .joinToString(" — ").ifEmpty { "Без имени" }
+        return parseCsvText(csv, ppkName)
+    }
+
+    // Рекурсивный поиск строкового поля с секцией #DEVICES на любом уровне вложенности
+    private fun findCsv(node: Any?): String? = when (node) {
+        is String -> if (node.contains("#DEVICES", ignoreCase = true)) node else null
+        is JSONObject -> {
+            for (k in node.keys()) findCsv(node.opt(k))?.let { return it }
+            null
+        }
+        else -> null
+    }
+
+    // ---------- Старый JSON-формат (rf/dev) — для совместимости ----------
 
     private fun parseJsonFormat(text: String): Pair<String, List<UsoEntry>>? {
         val config = unwrap(JSONObject(text)) ?: return null
@@ -65,41 +82,11 @@ object UsoConfigParser {
         return cur
     }
 
-    // ---------- Формат v2: CSV внутри JSON ----------
-
-    private fun parseCsvInJson(text: String): Pair<String, List<UsoEntry>>? {
-        val root = JSONObject(text)
-        // Ищем любое строковое поле, внутри которого лежит CSV с секцией #DEVICES
-        val names = root.names() ?: return null
-        var csv: String? = null
-        for (i in 0 until names.length()) {
-            val key = names.getString(i)
-            val v = root.opt(key)
-            if (v is String && v.contains("#DEVICES", ignoreCase = true)) {
-                csv = v
-                break
-            }
-        }
-        csv ?: return null
-        val ppkName = root.optString("ppk_name", "").ifEmpty {
-            root.optString("name", "Без имени")
-        }
-        return parseCsvText(csv, ppkName)
-    }
-
-    // ---------- Разбор CSV с секциями ----------
-
-    private fun ppkNameFromCsv(text: String): String {
-        text.lines().firstOrNull { it.trimStart().startsWith("#PPK", ignoreCase = true) }?.let {
-            return it.substringAfter(":").trim().ifEmpty { "Без имени" }
-        }
-        return "Без имени"
-    }
+    // ---------- Разбор CSV с секциями (#GROUPS / #DEVICES) ----------
 
     private fun parseCsvText(text: String, ppkName: String): Pair<String, List<UsoEntry>>? {
-        var header: List<String>? = null
-        var col: Map<String, Int> = emptyMap()
         var inDevices = false
+        var col: Map<String, Int> = emptyMap()
         val devices = ArrayList<UsoEntry>()
 
         for (raw in text.lines()) {
@@ -107,34 +94,39 @@ object UsoConfigParser {
             if (line.isEmpty()) continue
             if (line.startsWith("#")) {
                 inDevices = line.equals("#DEVICES", ignoreCase = true)
-                header = null
+                col = emptyMap()
                 continue
             }
             if (!inDevices) continue
-            if (header == null) {
-                header = splitCsv(line)
-                col = mapColumns(header)
-                // В шапке нет ни слота, ни серийника — это не таблица устройств
-                if (!col.containsKey("slot") && !col.containsKey("serial")) {
-                    header = null
-                    col = emptyMap()
-                }
+            // Разделитель определяем по строке: у нас таблицы на «;»
+            val sep = if (line.contains(';')) ';' else ','
+            if (col.isEmpty()) {
+                col = mapColumns(line.split(sep))
                 continue
             }
-            val v = splitCsv(line)
-            val slot = col["slot"]?.let { v.getOrNull(it)?.trim()?.toIntOrNull() }
+            val v = line.split(sep)
+            val slotNo = col["slot"]?.let { v.getOrNull(it)?.trim()?.toIntOrNull() }
             val serialRaw = col["serial"]?.let { v.getOrNull(it)?.trim() } ?: ""
-            if (serialRaw.isEmpty() || serialRaw == "0") continue
+            val hexRaw = col["hex"]?.let { v.getOrNull(it)?.trim() } ?: ""
+            // Пустая строка таблицы (запланированный свободный слот) — пропускаем
+            if (serialRaw.isEmpty() && hexRaw.isEmpty()) continue
 
-            val serial = parseSerial(serialRaw) ?: continue
-            val devType = col["devType"]?.let { v.getOrNull(it)?.trim()?.toIntOrNull() } ?: 0
             val name = col["name"]?.let { v.getOrNull(it)?.trim() } ?: ""
+            val typeRaw = col["devType"]?.let { v.getOrNull(it)?.trim() } ?: ""
             val group = col["group"]?.let { v.getOrNull(it)?.trim()?.toIntOrNull() } ?: 0
 
+            // devType: сначала по названию из словаря типов,
+            // затем — код модели из серийника (цифры 4–6: 110ХХХ…)
+            val devType = typeCodeOf?.invoke(typeRaw)
+                ?: serialRaw.takeIf { it.length >= 6 }?.substring(3, 6)?.toIntOrNull()
+                ?: 0
+
+            // Адрес: HEX из таблицы как есть; если пуст — ничего не придумываем
+            if (hexRaw.isEmpty()) continue
             devices.add(
                 UsoEntry(
-                    slot = slot ?: devices.size,
-                    serialHex = serial.toString(16).padStart(6, '0').uppercase(),
+                    slot = (slotNo ?: (devices.size + 1)) - 1,
+                    serialHex = hexRaw.uppercase(),
                     devType = devType,
                     name = name,
                     group = group
@@ -150,39 +142,16 @@ object UsoConfigParser {
         header.forEachIndexed { i, rawCol ->
             val c = rawCol.trim().lowercase()
             when {
-                c.contains("slot") || c.contains("слот") -> out.putIfAbsent("slot", i)
-                c.contains("serial") || c.contains("серий") || c.contains("зав") ->
+                c == "№" || c.contains("слот") -> out.putIfAbsent("slot", i)
+                c.contains("серий") || c.contains("serial") || c.contains("зав") ->
                     out.putIfAbsent("serial", i)
-                c.contains("dev_type") || c.contains("devtype") || c.contains("тип") ->
-                    out.putIfAbsent("devType", i)
-                c.contains("name") || c.contains("имя") || c.contains("наимен") ->
+                c.contains("hex") || c.contains("адрес") -> out.putIfAbsent("hex", i)
+                c.contains("тип") -> out.putIfAbsent("devType", i)
+                c.contains("наимен") || c.contains("имя") || c.contains("name") ->
                     out.putIfAbsent("name", i)
-                c.contains("group") || c.contains("групп") -> out.putIfAbsent("group", i)
+                c.contains("групп") -> out.putIfAbsent("group", i)
             }
         }
-        return out
-    }
-
-    // Серийник может лежать и как HEX, и как десятичное число
-    private fun parseSerial(raw: String): Long? {
-        val s = raw.removePrefix("0x").removePrefix("0X").trim()
-        s.toLongOrNull(16)?.let { return it }
-        return s.toLongOrNull(10)
-    }
-
-    // CSV-строка с учётом кавычек (внутри имени может быть запятая)
-    private fun splitCsv(line: String): List<String> {
-        val out = ArrayList<String>()
-        val sb = StringBuilder()
-        var inQ = false
-        for (ch in line) {
-            when {
-                ch == '"' -> inQ = !inQ
-                ch == ',' && !inQ -> { out.add(sb.toString()); sb.clear() }
-                else -> sb.append(ch)
-            }
-        }
-        out.add(sb.toString())
         return out
     }
 }
