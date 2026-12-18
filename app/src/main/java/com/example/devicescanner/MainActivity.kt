@@ -443,7 +443,7 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    // Меню для ППК/КС: переименовать / переместить / печать / экспорты / обновить HEX / удалить
+    // Меню для ППК/КС: переименовать / переместить / печать / Wi-Fi / экспорты / обновить HEX / удалить
     private fun showTableMenu(folder: File, table: File) {
         // P0-02: меню может быть открыто для таблицы, отличной от текущей
         // (из списка ЖК/Домов). Счётчик и все действия ниже работают с
@@ -458,6 +458,17 @@ class MainActivity : AppCompatActivity() {
             "✏ Переименовать" to { renameTable(folder, table) },
             "📦 Переместить в другой ЖК/Дом" to { moveTable(folder, table) },
             "🖨 Печать на принтер (через буфер)" to { printTableToBuffer(table) },
+            "📶 Подключиться по Wi-Fi (залить УСО)" to {
+                try {
+                    startActivity(Intent(this, com.example.devicescanner.ui.WifiConnectActivity::class.java))
+                } catch (e: Exception) {
+                    try {
+                        java.io.File(getExternalFilesDir(null), "crash_log.txt")
+                            .appendText("${java.util.Date()}: ${e.stackTraceToString()}\n\n")
+                    } catch (_: Exception) {}
+                    Toast.makeText(this, "Ошибка: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            },
             "📤 Экспорт в Excel (для загрузки в ППК)" to { exportToExcel(table) },
             "📤 Экспорт для передачи (JSON)" to { exportTableJson(folder, table) }
         )
