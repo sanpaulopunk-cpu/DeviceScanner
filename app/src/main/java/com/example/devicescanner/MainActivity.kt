@@ -2493,6 +2493,17 @@ private fun moveDevice(
     // Плановую строку целевого слота убираем — иначе после добавления
     // останутся две строки с одним номером (P0-04)
     rows.removeAll { it.num == newNum && it !== row }
+
+    // Метаданные старого слота сохраняем ДО удаления: группа и подписи
+    // принадлежат слоту и должны пережить переезд УСО
+    val oldNum = row.num
+    val leftover = if (oldNum != newNum) row.copy(
+        type = "",
+        serial = "",
+        prodSerial = "",
+        parentCode = ""
+    ) else null
+
     rows.remove(row)
     rows.add(
         row.copy(
@@ -2502,6 +2513,12 @@ private fun moveDevice(
             legacyGroupName = newLegacy
         )
     )
+    // Старый слот возвращаем как плановую строку с его группой и подписями
+    if (leftover != null &&
+        ((leftover.groupNo ?: 0) != 0 || leftover.label.isNotBlank() || leftover.legacyGroupName.isNotBlank())
+    ) {
+        rows.add(leftover)
+    }
     rows.sortBy { it.num }
     if (currentTable != null) {
         saveCurrent()
