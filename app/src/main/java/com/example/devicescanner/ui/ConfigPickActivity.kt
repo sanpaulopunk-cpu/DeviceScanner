@@ -62,7 +62,15 @@ class ConfigPickActivity : AppCompatActivity() {
         val root = getExternalFilesDir(null) ?: return
         val files = mutableListOf<File>()
         collectConfigs(root, files)
+        // Показываем только файлы, которые разборщик понимает.
+        // Старые выгрузки (устаревший формат) молча скрываем — они
+        // не участвуют ни в заливке, ни в импорте
+        val hidden = mutableListOf<String>()
         files.sortedByDescending { it.lastModified() }.forEach { f ->
+            val ok = try {
+                UsoConfigParser.parse(f.readText()) != null
+            } catch (_: Exception) { false }
+            if (!ok) { hidden.add(f.name); return@forEach }
             // Показываем путь, если файл лежит в подпапке (например, export/…)
             val rel = f.absolutePath.removePrefix(root.absolutePath).trimStart('/')
             val label = if (rel.contains("/")) "$rel\n" else ""
@@ -73,6 +81,13 @@ class ConfigPickActivity : AppCompatActivity() {
                 textSize = 16f
                 setPadding(0, 32, 0, 32)
                 setOnClickListener { loadAndPreview(f.readText()) }
+                if (hidden.isNotEmpty()) {
+            listContainer.addView(TextView(this).apply {
+                text = "Скрыто устаревших файлов: ${hidden.size}"
+                textSize = 13f
+                setPadding(0, 16, 0, 8)
+            })
+        }
             }.also { listContainer.addView(it) }
         }
     }
