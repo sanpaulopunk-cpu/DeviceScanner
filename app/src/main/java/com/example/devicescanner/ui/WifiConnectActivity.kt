@@ -318,7 +318,7 @@ class WifiConnectActivity : AppCompatActivity() {
                         "Прибор отвечает. Занятых слотов УСО: $count",
                         Toast.LENGTH_LONG
                     ).show()
-                    startActivity(Intent(this@WifiConnectActivity, ConfigPickActivity::class.java))
+                    startActivity(Intent(this@WifiConnectActivity, PpkPickActivity::class.java))
                 }
             },
             onFail = { msg ->
@@ -334,7 +334,7 @@ class WifiConnectActivity : AppCompatActivity() {
                                     "но это не ППК/КС. Продолжить всё равно?"
                         )
                         .setPositiveButton("Продолжить") { _, _ ->
-                            startActivity(Intent(this@WifiConnectActivity, ConfigPickActivity::class.java))
+                            startActivity(Intent(this@WifiConnectActivity, PpkPickActivity::class.java))
                         }
                         .setNegativeButton("Вернуться", null)
                         .show()
