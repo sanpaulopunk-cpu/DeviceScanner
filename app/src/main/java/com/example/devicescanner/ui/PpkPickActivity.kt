@@ -12,6 +12,12 @@ import com.example.devicescanner.data.PpkNetwork
 import com.example.devicescanner.data.UsoConfigWriter
 import com.example.devicescanner.data.UsoEntry
 import java.io.File
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.net.wifi.WifiNetworkSpecifier
+import com.example.devicescanner.data.KnownNetworks
 
 // Экран выбора таблицы для заливки: ЖК/Дом → ППК/КС → подтверждение → заливка.
 // Читает таблицы приложения напрямую (CSV), без промежуточных файлов.
@@ -295,21 +301,70 @@ class PpkPickActivity : AppCompatActivity() {
         }.start()
     }
 
-    private fun write(devices: List<UsoEntry>) {
+        private fun write(devices: List<UsoEntry>) {
         if (devices.isEmpty()) {
             Toast.makeText(this, "Заливать нечего", Toast.LENGTH_LONG).show()
             return
         }
-        val writer = UsoConfigWriter(
-            onProgress = { done, total ->
-                runOnUiThread { title = "Заливка: $done из $total" }
-            },
-            onError = { msg ->
-                runOnUiThread { Toast.makeText(this, msg, Toast.LENGTH_LONG).show() }
+        // Точечное Wi-Fi соединение Android рвёт при простое —
+        // поэтому перед заливкой всегда поднимаем его заново
+        title = "Подключаюсь к прибору…"
+        reconnect { factory ->
+            if (factory == null) {
+                Toast.makeText(
+                    this,
+                    "Не подключилось к ППК/КС — запустите «Подключиться по Wi-Fi» ещё раз",
+                    Toast.LENGTH_LONG
+                ).show()
+                return@reconnect
             }
-        )
-        writer.writeUso(devices, socketFactory = PpkNetwork.network?.socketFactory)
+            val writer = UsoConfigWriter(
+                onProgress = { done, total ->
+                    runOnUiThread { title = "Заливка: $done из $total" }
+                },
+                onError = { msg ->
+                    runOnUiThread { Toast.makeText(this, msg, Toast.LENGTH_LONG).show() }
+                }
+            )
+            writer.writeUso(devices, socketFactory = factory)
+        }
     }
+
+    // Повторное подключение к той же сети прибора: SSID и пароль берём
+    // из сохранённых сетей — пароль вводить заново не нужно
+    private fun reconnect(onReady: (java.net.SocketFactory?) -> Unit) {
+        val ssid = PpkNetwork.ssid
+        val pass = ssid?.let { KnownNetworks.password(this, it) }
+        if (ssid.isNullOrBlank() || pass.isNullOrBlank()) {
+            onReady(PpkNetwork.network?.socketFactory)
+            return
+        }
+        try {
+            val cm = getSystemService(ConnectivityManager::class.java)
+            val req = NetworkRequest.Builder()
+                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .setNetworkSpecifier(
+                    WifiNetworkSpecifier.Builder()
+                        .setSsid(ssid)
+                        .setWpa2Passphrase(pass)
+                        .build()
+                ).build()
+            cm.requestNetwork(req, object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    PpkNetwork.network = network
+                    runOnUiThread { onReady(network.socketFactory) }
+                }
+
+                override fun onUnavailable() {
+                    runOnUiThread { onReady(null) }
+                }
+            })
+        } catch (e: Exception) {
+            onReady(PpkNetwork.network?.socketFactory)
+        }
+    }
+
 
     // HEX базы по производственному серийнику — тот же запрос, что в привязке
     private fun fetchHexFromSite(sn: String): String? {
