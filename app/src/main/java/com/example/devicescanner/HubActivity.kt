@@ -1,49 +1,33 @@
 package com.example.devicescanner
 
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.view.ViewGroup
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import com.example.devicescanner.data.Updater
 
 class HubActivity : AppCompatActivity() {
+
+    private var versionTapCount = 0
+    private var versionTapTime = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(48, 32, 48, 48)
+            setPadding(px(16), px(16), px(16), px(16))
         }
         setContentView(root)
 
-        // Версия и билд сверху справа
-        val pm = packageManager.getPackageInfo(packageName, 0)
-        val versionCode = if (android.os.Build.VERSION.SDK_INT >= 28) {
-            pm.longVersionCode
-        } else {
-            @Suppress("DEPRECATION")
-            pm.versionCode.toLong()
-        }
-        val versionLabel = TextView(this).apply {
-            text = "v${pm.versionName} (${versionCode})"
-            textSize = 13f
-            gravity = android.view.Gravity.END
-            setPadding(0, 0, 0, 24)
-            // Долгое нажатие — сброс памяти версии прошивки (перенесу из SplashActivity в следующей сборке)
-            setOnLongClickListener {
-                Toast.makeText(this@HubActivity,
-                    "Сброс версии прошивки подключим в следующей сборке",
-                    Toast.LENGTH_SHORT).show()
-                true
-            }
-        }
-        root.addView(versionLabel)
-
-        // Кнопка по центру экрана
         val center = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
@@ -53,6 +37,7 @@ class HubActivity : AppCompatActivity() {
 
         val apsButton = Button(this).apply {
             text = "АПС Рубетек"
+            isAllCaps = false
             textSize = 18f
             setOnClickListener {
                 try {
@@ -71,5 +56,60 @@ class HubActivity : AppCompatActivity() {
             FrameLayout.LayoutParams.WRAP_CONTENT,
             android.view.Gravity.CENTER
         ))
+
+        showVersionLabel()
+        Updater.check(this)
+    }
+
+    private fun px(dp: Int): Int = (dp * resources.displayMetrics.density).toInt()
+
+    // Плашка с версией сборки в правом верхнем углу. 5 тапов за 2 сек —
+    // сброс памяти об обновлении и повторная проверка (как на главном экране)
+    private fun showVersionLabel() {
+        val root = findViewById<ViewGroup>(android.R.id.content)
+        val versionView = TextView(this).apply {
+            text = "v${BuildConfig.VERSION_NAME}"
+            setTextColor(Color.WHITE)
+            textSize = 12f
+            setPadding(px(8), px(4), px(8), px(4))
+            background = GradientDrawable().apply {
+                setColor(Color.argb(90, 0, 0, 0))
+                cornerRadius = px(8).toFloat()
+            }
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                gravity = android.view.Gravity.TOP or android.view.Gravity.END
+                setMargins(0, px(8), px(8), 0)
+            }
+            setOnClickListener {
+                val now = System.currentTimeMillis()
+                if (now - versionTapTime > 2000) versionTapCount = 0
+                versionTapTime = now
+                versionTapCount++
+                if (versionTapCount >= 5) {
+                    versionTapCount = 0
+                    confirmUpdateReset()
+                }
+            }
+        }
+        root.addView(versionView)
+    }
+
+    private fun confirmUpdateReset() {
+        AlertDialog.Builder(this)
+            .setTitle("Сброс памяти обновления")
+            .setMessage("Сбросить запись о найденном обновлении и запустить проверку заново?")
+            .setPositiveButton("Сбросить") { _, _ ->
+                getSharedPreferences("updater", MODE_PRIVATE)
+                    .edit()
+                    .putInt("lastSeen", 0)
+                    .apply()
+                Toast.makeText(this, "Память сброшена, проверяю обновление…", Toast.LENGTH_SHORT).show()
+                Updater.check(this)
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
     }
 }
