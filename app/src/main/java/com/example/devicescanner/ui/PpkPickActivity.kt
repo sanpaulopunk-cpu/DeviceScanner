@@ -212,16 +212,16 @@ class PpkPickActivity : AppCompatActivity() {
         folder.listFiles { f -> f.isFile && f.extension == "csv" }
             ?.sortedBy { it.name } ?: emptyList()
 
-    private fun label(text: String) = TextView(this).apply {
-        text = text
+    private fun label(txt: String) = TextView(this).apply {
+        text = txt
         textSize = 14f
         setPadding(0, 24, 0, 24)
     }
 
-    private fun button(text: String, big: Boolean = false, onClick: () -> Unit) =
+    private fun button(txt: String, big: Boolean = false, onClick: () -> Unit) =
         TextView(this).apply {
-            this.text = text
-            textSize = if (big) 16f else 16f
+            text = txt
+            textSize = 16f
             setPadding(0, if (big) 32 else 20, 0, if (big) 32 else 20)
             setOnClickListener { onClick() }
         }
