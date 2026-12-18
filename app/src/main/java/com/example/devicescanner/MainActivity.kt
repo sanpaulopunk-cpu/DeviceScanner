@@ -2337,7 +2337,7 @@ private fun askRebindSlot(existingRow: DeviceRow, type: String, prodSn: String, 
         .setMessage(
             "Это УСО уже записано в слот ${existingRow.num}.\n" +
                     "Тип: ${existingRow.type.ifBlank { "неизв." }}\n\n" +
-            "Чтобы перенести его в другой слот, введите новый номер (1–250):"
+                    "Чтобы перенести его в другой слот, введите новый номер (1–250):"
         )
         .setView(container)
         .setPositiveButton("Перепривязать", null)
@@ -2347,46 +2347,51 @@ private fun askRebindSlot(existingRow: DeviceRow, type: String, prodSn: String, 
             setOnShowListener {
                 getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                     val num = input.text.toString().toIntOrNull()
-            when {
-                num == null || num < 1 || num > 250 -> {
-                    Toast.makeText(
-                this@MainActivity,
-                "Номер должен быть от 1 до 250",
-                Toast.LENGTH_SHORT
-            ).show()
-        }
-                num == existingRow.num -> {
-            Toast.makeText(
-                this@MainActivity,
-                "Устройство уже в этом слоте",
-                Toast.LENGTH_SHORT
-            ).show()
-        }
-                else -> {
-            val target = rows.find { it.num == num }
-            val planned = target != null && target.serial.isBlank()
-            if (target != null && !planned) {
-                AlertDialog.Builder(this@MainActivity)
-                    .setTitle("Строка занята")
-            .setMessage(
-                "Слот $num уже занят:\n" +
-                "Тип: ${target.type}\n" +
-                "HEX: ${target.serial}\n\n" +
-                "Заменить его перенесённым УСО?"
-            )
-            .setPositiveButton("Заменить") { _, _ ->
-                rows.remove(target)
-                moveDevice(existingRow, num)
-                dismiss()
-            }
-            .setNegativeButton("Оставить", null)
-            .show()
-        } else {
-            moveDevice(existingRow, num)
-            dismiss()
-        }
-    }
-}
+                    when {
+                        num == null || num < 1 || num > 250 -> {
+                            Toast.makeText(
+                                this@MainActivity,
+                                "Номер должен быть от 1 до 250",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                        num == existingRow.num -> {
+                            Toast.makeText(
+                                this@MainActivity,
+                                "Устройство уже в этом слоте",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                        else -> {
+                            val target = rows.find { it.num == num }
+                            val planned = target != null && target.serial.isBlank()
+                            if (target != null && !planned) {
+                                // Запоминаем метаданные слота ДО замены:
+                                // группа и подпись принадлежат слоту и должны пережить замену УСО
+                                val slotGroup = target.groupNo
+                                val slotLabel = target.label
+                                val slotLegacy = target.legacyGroupName
+                                AlertDialog.Builder(this@MainActivity)
+                                    .setTitle("Строка занята")
+                                    .setMessage(
+                                        "Слот $num уже занят:\n" +
+                                                "Тип: ${target.type}\n" +
+                                                "HEX: ${target.serial}\n\n" +
+                                                "Заменить его перенесённым УСО?"
+                                    )
+                                    .setPositiveButton("Заменить") { _, _ ->
+                                        rows.remove(target)
+                                        moveDevice(existingRow, num, slotGroup, slotLabel, slotLegacy)
+                                        dismiss()
+                                    }
+                                    .setNegativeButton("Оставить", null)
+                                    .show()
+                            } else {
+                                moveDevice(existingRow, num)
+                                dismiss()
+                            }
+                        }
+                    }
                 }
             }
             setOnDismissListener { resumeScanning() }
@@ -2394,15 +2399,25 @@ private fun askRebindSlot(existingRow: DeviceRow, type: String, prodSn: String, 
         }
 }
 
-// Перенос записи УСО в другой слот: переносим только физические параметры УСО
-// (серийник, тип, HEX и т. д.), группа и имя берутся из нового слота
-private fun moveDevice(row: DeviceRow, newNum: Int) {
+// Перенос записи УСО в другой слот.
+// Правила переноса: группа принадлежит слоту, а не УСО — она не переезжает.
+// Подписи (label, legacyGroupName) тоже остаются в старом слоте: имя УСО
+// сформируется заново в новом слоте из его номера и группы. Переносятся
+// только «физические» параметры: тип, HEX, производственный серийник,
+// привязка к блоку (parentCode).
+private fun moveDevice(
+    row: DeviceRow,
+    newNum: Int,
+    slotGroup: Int? = null,
+    slotLabel: String? = null,
+    slotLegacy: String? = null
+) {
     // Защита от дублей: целевой слот, занятый реальным устройством
     // (HEX или меткой офлайн-блока), переносу не подлежит — молча
     // перезаписывать чужую запись нельзя
     val occupied = rows.find {
         it.num == newNum && it !== row &&
-        (it.serial.isNotBlank() || it.parentCode.isNotBlank())
+                (it.serial.isNotBlank() || it.parentCode.isNotBlank())
     }
     if (occupied != null) {
         Toast.makeText(
@@ -2413,38 +2428,26 @@ private fun moveDevice(row: DeviceRow, newNum: Int) {
         return
     }
 
-    // Находим новый слот (или создаём его, если его нет)
-    val newSlot = rows.find { it.num == newNum }
+    // Метаданные слота: если при замене занятой строки они не были переданы
+    // явно, берём их из плановой строки целевого слота (если есть)
+    val planned = rows.find { it.num == newNum && it !== row }
+    val newGroup = slotGroup ?: planned?.groupNo ?: 0
+    val newLabel = slotLabel ?: planned?.label ?: ""
+    val newLegacy = slotLegacy ?: planned?.legacyGroupName ?: ""
 
-    // Удаляем старую запись
+    // Плановую строку целевого слота убираем — иначе после добавления
+    // останутся две строки с одним номером (P0-04)
+    rows.removeAll { it.num == newNum && it !== row }
     rows.remove(row)
-
-    // Создаём новую запись с теми же физическими параметрами УСО,
-    // но с группой и именем из нового слота (если есть) или пустыми
-    val newRow = if (newSlot != null) {
-        // Если слот уже существует, берём его группу и имя
+    rows.add(
         row.copy(
             num = newNum,
-            group = newSlot.group,
-            name = newSlot.name
+            groupNo = newGroup,
+            label = newLabel,
+            legacyGroupName = newLegacy
         )
-    } else {
-        // Если слота нет, создаём новый с пустой группой и именем
-        row.copy(
-            num = newNum,
-            group = "",
-            name = ""
-        )
-    }
-
-    // Убираем старую плановую строку целевого слота, если она есть
-    rows.removeAll { it.num == newNum && it !== newRow }
-
-
-    // Добавляем новую запись
-    rows.add(newRow)
+    )
     rows.sortBy { it.num }
-
     if (currentTable != null) {
         saveCurrent()
         Toast.makeText(this, "УСО перенесено в слот $newNum → «${currentTable!!.nameWithoutExtension}»", Toast.LENGTH_SHORT).show()
