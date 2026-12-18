@@ -1,5 +1,8 @@
 package com.example.devicescanner.data
 
+// ─── Импорты ────────────────────────────────────────────────────────────────
+// OkHttp тянет и WebSocket-клиент, и сокет-фабрику (нужна для привязки
+// соединения к конкретному Wi-Fi интерфейсу устройства).
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -9,7 +12,15 @@ import java.util.ArrayDeque
 import java.util.concurrent.TimeUnit
 import javax.net.SocketFactory
 
-/** Одно устройство для заливки. */
+/**
+ * Одно устройство (слот ППК) для заливки.
+ * Все поля уже приведены к финальному виду:
+ * @param slot      номер слота в ППК (№ из таблицы, база 0/1 — сверяется)
+ * @param serialHex HEX устройства — пишется в регистр серийника как число
+ * @param devType   код типа из DeviceTypes (0 — тип не определён, не пишем)
+ * @param name      имя слота: формула «№ + Тип + Группа», максимум 15 символов
+ * @param group     № группы из таблицы (имя группы в ППК не пишется — только номер)
+ */
 data class UsoEntry(
     val slot: Int,
     val serialHex: String,
@@ -18,46 +29,70 @@ data class UsoEntry(
     val group: Int
 )
 
+/**
+ * UsoConfigWriter — заливка конфигурации УСО в ППК по WebSocket.
+ *
+ * Как это работает целиком:
+ * 1. Строим очередь команд (buildCommands): старт-магия → для каждого слота
+ *    стирание всех 12 регистров → запись фактических значений → сброс магии.
+ * 2. Открываем WebSocket к ППК (ws://host:port/v2).
+ * 3. Отправляем команды окном по WINDOW штук; следующая порция уходит только
+ *    когда прибор подтвердил предыдущие — фиксированные паузы не нужны.
+ * 4. По каждому подтверждению дёргаем onResult (успех/ошибка регистра),
+ *    по исчерпанию очереди — закрываем соединение и зовём onComplete.
+ *
+ * Карта регистров подтверждена дампом прибора:
+ *   USO_BASE = 33447 — начало таблицы слотов;
+ *   слот = 12 регистров (0..11), см. раскладку в buildCommands;
+ *   ZONE_BASE = 37237 — таблица зон, по 2 регистра на слот;
+ *   ADDR = 222 — служебный регистр: запись сюда 0x11111111 разрешает
+ *   изменение конфигурации, запись 0 — блокирует обратно.
+ */
 class UsoConfigWriter(
-    private val host: String = "192.168.4.1",
+    private val host: String = "192.168.4.1", // стандартный адрес ППК в AP-режиме
     private val port: Int = 80,
     private val onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
     private val onResult: (reg: Int, ok: Boolean) -> Unit = { _, _ -> },
     private val onError: (String) -> Unit = {},
-    private val onComplete: () -> Unit = {}
+    private val onComplete: () -> Unit = {} // нужен окну «Заливка завершена»
 ) {
-    // --- Карта регистров (подтверждена дампом) ---
-    private val USO_BASE = 33447
-    private val SLOT_SIZE = 12
-    private val ZONE_BASE = 37237
-    private val ADDR = 222
-    private val START_MAGIC = 286331153
-    private val WINDOW = 8
+    // ─── Адресное пространство ППК ───────────────────────────────────────────
+    private val USO_BASE = 33447   // первый регистр слота №0
+    private val SLOT_SIZE = 12     // регистров на слот
+    private val ZONE_BASE = 37237  // таблица зон: 2 регистра на слот
+    private val ADDR = 222         // служебный регистр (магия разрешения записи)
+    private val START_MAGIC = 286331153 // 0x11111111 — «конфигурация разблокирована»
+    private val WINDOW = 8         // сколько команд в полёте одновременно
 
-    var writeDisabled = false
-    var writeReactionMask = false
-    var writeFireReactions = false
-    var writeEvt = false
-    var writeZones = false
+    // Флаги «что заливать». Стерание идёт всегда, а вот эти блоки — по желанию.
+    // Сейчас всё выключено: нужны только серийник, тип, группа и имя.
+    var writeDisabled = false      // регистр 2 — «слот отключён»
+    var writeReactionMask = false  // регистр 4 — маска реакций
+    var writeFireReactions = false // регистры 5..8 — реакции по пожаку
+    var writeEvt = false           // регистр 9 —Evt-настройки
+    var writeZones = false         // зона слота в ZONE_BASE
 
+    /** Команда: в какой регистр какой JSON отправить. */
     private data class Cmd(val reg: Int, val json: String)
 
-    private var client: OkHttpClient? = null
-    private lateinit var ws: WebSocket
-    private val queue = ArrayDeque<Cmd>()
-    private var sent = 0
-    private var ackedCount = 0
-    private var total = 0
-    private var doneNotified = false
+    // ─── Состояние сессии заливки ────────────────────────────────────────────
+    private var client: OkHttpClient? = null       // держим, чтобы закрыть в close()
+    private lateinit var ws: WebSocket             // само соединение
+    private val queue = ArrayDeque<Cmd>()          // очередь неотправленных команд
+    private var sent = 0                           // отправлено всего (вкл. не подтверждённые)
+    private var ackedCount = 0                     // подтверждено прибором
+    private var total = 0                          // размер очереди в начале
+    private var doneNotified = false               // onComplete уже вызван? (защита от дубля)
 
+    /** Точка входа: залить список устройств. Вызывается из PpkPickActivity. */
     fun writeUso(devices: List<UsoEntry>, socketFactory: SocketFactory? = null) {
         val cmds = buildCommands(devices)
         sent = 0; ackedCount = 0; total = cmds.size; doneNotified = false
         queue.clear(); queue.addAll(cmds)
 
         val builder = OkHttpClient.Builder()
-            .connectTimeout(5, TimeUnit.SECONDS)
-            .pingInterval(20, TimeUnit.SECONDS)
+            .connectTimeout(5, TimeUnit.SECONDS)   // прибор отвечает быстро; долгий таймаут = нет связи
+            .pingInterval(20, TimeUnit.SECONDS)    // держим канал живым на больших заливках
         if (socketFactory != null) builder.socketFactory(socketFactory)
         val c = builder.build()
         client = c
@@ -68,17 +103,37 @@ class UsoConfigWriter(
         )
     }
 
-    // Двухпроходная запись каждого слота: сначала стирание всех регистров
-    // слота (нули и пустые строки), затем запись фактических значений.
-    // Порядок держится на подтверждениях прибора: следующая команда уходит
-    // только после ack предыдущей — фиксированные паузы не нужны.
+    /**
+     * Строим очередь команд. Схема двухпроходная, на каждый слот:
+     *
+     *   Проход 1 — СТИРАНИЕ (гарантирует чистое состояние):
+     *     регистры 0..9  → нули;
+     *     регистры 10,11 → пустые строки (имя — строковый тип, не числовой);
+     *     зона (если writeZones) → нули.
+     *   Проход 2 — ЗАПИСЬ фактических значений:
+     *     base+0  серийник (число из HEX);
+     *     base+1  тип — ТОЛЬКО если devType > 0: ноль прибор игнорирует,
+     *             а писать ноль поверх старого типа нельзя (останется мусор
+     *             «Вход5/6/7» на приборе);
+     *     base+2  «отключён» — только если writeDisabled;
+     *     base+3  № группы;
+     *     base+4..9  маска/реакции/evt — только по флагам;
+     *     base+10 имя, первые 7 символов (8-й байт — служебный);
+     *     base+11 имя, хвост до 8 символов (второй регистр целиком под имя).
+     *
+     * В начале — разрешение записи (магия в 222), в конце — блокировка (0).
+     */
     private fun buildCommands(devices: List<UsoEntry>): List<Cmd> {
         val out = ArrayList<Cmd>()
+
+        // Разрешаем изменение конфигурации
         out.add(Cmd(0, """{"addr":$ADDR,"write":0,"value":$START_MAGIC}"""))
+
         for (d in devices) {
+            // base — первый регистр текущего слота
             val base = USO_BASE + d.slot * SLOT_SIZE
 
-            // --- проход 1: стирание слота ---
+            // ── Проход 1: стирание слота ──
             for (off in 0 until SLOT_SIZE) {
                 val reg = base + off
                 out.add(
@@ -91,35 +146,59 @@ class UsoConfigWriter(
                 out.add(Cmd(ZONE_BASE + 2 * d.slot + 1, cmd(ZONE_BASE + 2 * d.slot + 1, 0)))
             }
 
-            // --- проход 2: запись ---
+            // ── Проход 2: запись ──
+            // HEX не разобрался в число — слот пропускаем (плохой/пустой HEX)
             val serial = d.serialHex.toLongOrNull(16) ?: continue
-            out.add(Cmd(base, cmd(base, serial)))
-            // Тип пишем только если он реально определён: ноль прибор
-            // игнорирует, а писать ноль поверх старого типа нельзя
+
+            out.add(Cmd(base, cmd(base, serial))) // серийник
+
+            // Тип пишем только если он реально определён (см. шапку)
             if (d.devType > 0) out.add(Cmd(base + 1, cmd(base + 1, d.devType)))
-            out.add(Cmd(base + 3, cmd(base + 3, d.group)))
+
+            out.add(Cmd(base + 3, cmd(base + 3, d.group))) // группа
+
+            // Имя: режем по символам (7 + хвост), не по байтам!
             val (n1, n2) = splitName(d.name)
             out.add(Cmd(base + 10, cmdStr(base + 10, n1)))
             if (n2.isNotEmpty()) out.add(Cmd(base + 11, cmdStr(base + 11, n2)))
+
+            // Необязательные блоки — по флагам
             if (writeDisabled) out.add(Cmd(base + 2, cmd(base + 2, "false")))
             if (writeReactionMask) out.add(Cmd(base + 4, cmd(base + 4, 0)))
             if (writeFireReactions) for (off in 5..8) out.add(Cmd(base + off, cmd(base + off, 0)))
             if (writeEvt) out.add(Cmd(base + 9, cmd(base + 9, 0)))
         }
+
+        // Блокируем конфигурацию обратно
         out.add(Cmd(0, """{"addr":$ADDR,"write":0,"value":0}"""))
         return out
     }
 
-    // Регистр 10: 7 символов имени + 1 служебный байт.
-    // Регистр 11: 8 символов целиком. Итого лимит — 15 символов.
+    /**
+     * Раскладка имени по регистрам.
+     * Регистр 10: 7 символов имени + 1 служебный байт.
+     * Регистр 11: 8 символов целиком. Итого лимит — 15 символов.
+     * Резаем ПО СИМВОЛАМ: раньше резали по байтам (8 байт = 4 кириллические
+     * буквы) — четвёртая буква залезала вторым байтом на служебную позицию
+     * регистра 10, и прибор обрезал имя по ней. Отсюда «доходит 4 символа».
+     */
     private fun splitName(name: String): Pair<String, String> {
         val s = name.take(15)
         return s.take(7) to s.drop(7)
     }
 
+    // ─── Генераторы JSON-команд ──────────────────────────────────────────────
+    // Число:  {"addr":222,"write":REG,"value":ЧИСЛО}
     private fun cmd(reg: Int, value: Any) = """{"addr":$ADDR,"write":$reg,"value":$value}"""
+    // Строка: {"addr":222,"write":REG,"value":"СТРОКА"}  — так пишется имя
     private fun cmdStr(reg: Int, value: String) = """{"addr":$ADDR,"write":$reg,"value":"$value"}"""
 
+    /**
+     * pump() — двигатель очереди: добирает команды в окно отправки.
+     * Условие (sent - ackedCount) < WINDOW = «в полёте меньше WINDOW команд».
+     * Вызывается после onOpen и после каждого ack — так очередь сама
+     * проталкивается без таймеров.
+     */
     @Synchronized
     private fun pump() {
         while (queue.isNotEmpty() && (sent - ackedCount) < WINDOW) {
@@ -127,36 +206,53 @@ class UsoConfigWriter(
             sent++
             ws.send(c.json)
         }
-        onProgress(ackedCount.coerceAtMost(total), total)
+        onProgress(ackedCount.coerceAtMost(total), total) // прогресс UI
     }
 
+    /** Слушатель WebSocket: подтверждения, пинг, разрыв. */
     private val listener = object : WebSocketListener() {
+
         override fun onOpen(webSocket: WebSocket, response: Response) {
-            pump()
+            pump() // канал открыт — запускаем первый пакет команд
         }
+
         override fun onMessage(webSocket: WebSocket, text: String) {
             when {
+                // Ответ на запись: содержит "result" (успех/ошибка конкретного регистра)
                 text.contains("\"result\"") -> {
+                    // Вытаскиваем номер регистра из ответа — для onResult (лог/диагностика)
                     val reg = Regex("\"write\":(\\d+)").find(text)
                         ?.groupValues?.get(1)?.toIntOrNull()
                     if (reg != null) onResult(reg, text.contains("\"result\":true"))
-                    ackedCount++
-                    pump()
+
+                    ackedCount++  // слот окна освободился
+                    pump()        // проталкиваем очередь дальше
+
+                    // Очередь исчерпана → закрываемся и сообщаем об успехе.
+                    // doneNotified — защита, чтобы onComplete не вызывался дважды
                     if (total > 0 && ackedCount >= total && !doneNotified) {
                         doneNotified = true
                         try { ws.close(1000, "done") } catch (_: Exception) {}
                         onComplete()
                     }
                 }
+                // Пинг от прибора — отвечаем, иначе соединение рвётся
                 text.contains("\"ping\"") -> ws.send("""{"ping":0}""")
             }
         }
+
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-            onError("Соединение потеряно: ${t.message}. " +
-                    "Осталось отправить: ${total - ackedCount}. Повторите заливку — уже записанные регистры перезапишутся без вреда.")
+            // Сообщение человеком: что случилось + сколько осталось.
+            // Повторная заливка безопасна: уже записанные регистры перезапишутся.
+            onError(
+                "Соединение потеряно: ${t.message}. " +
+                "Осталось отправить: ${total - ackedCount}. " +
+                "Повторите заливку — уже записанные регистры перезапишутся без вреда."
+            )
         }
     }
 
+    /** Явное закрытие соединения. Вызывать из onDestroy активности. */
     fun close() {
         if (::ws.isInitialized) try { ws.close(1000, "done") } catch (_: Exception) {}
         client?.dispatcher?.executorService?.shutdown()
