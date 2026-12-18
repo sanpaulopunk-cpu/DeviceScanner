@@ -12,9 +12,9 @@ class SplashActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_splash)
 
-        // Заставка показывается 1,5 секунды, затем открывается меню
+        // Заставка показывается 1,5 секунды, затем открывается стартовый экран
         Handler(Looper.getMainLooper()).postDelayed({
-            startActivity(Intent(this, MenuActivity::class.java))
+            startActivity(Intent(this, HubActivity::class.java))
             finish()
         }, 1500)
     }
