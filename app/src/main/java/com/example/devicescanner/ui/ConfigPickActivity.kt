@@ -46,8 +46,8 @@ class ConfigPickActivity : AppCompatActivity() {
         showFiles()
     }
 
-    // Рекурсивный обход папки приложения: находим конфигурации и в подпапках
-    // (например, export). Логи и служебные файлы в список не попадают.
+    // Рекурсивный обход папки приложения: конфигурации и в подпапках (export).
+    // Логи и служебные файлы в список не попадают.
     private fun collectConfigs(dir: File, out: MutableList<File>) {
         dir.listFiles()?.forEach { f ->
             when {
@@ -60,35 +60,46 @@ class ConfigPickActivity : AppCompatActivity() {
 
     private fun showFiles() {
         val root = getExternalFilesDir(null) ?: return
-        val files = mutableListOf<File>()
-        collectConfigs(root, files)
-        // Показываем только файлы, которые разборщик понимает.
-        // Старые выгрузки (устаревший формат) молча скрываем — они
-        // не участвуют ни в заливке, ни в импорте
+        val all = mutableListOf<File>()
+        collectConfigs(root, all)
+
+        // Показываем только то, что разборщик понимает.
+        // Старые выгрузки (устаревший формат) молча скрываем
         val hidden = mutableListOf<String>()
-        files.sortedByDescending { it.lastModified() }.forEach { f ->
+        val visible = mutableListOf<File>()
+        all.sortedByDescending { it.lastModified() }.forEach { f ->
             val ok = try {
                 UsoConfigParser.parse(f.readText()) != null
             } catch (_: Exception) { false }
-            if (!ok) { hidden.add(f.name); return@forEach }
-            // Показываем путь, если файл лежит в подпапке (например, export/…)
+            if (ok) visible.add(f) else hidden.add(f.name)
+        }
+
+        visible.forEach { f ->
+            // Путь, если файл лежит в подпапке (например, export/…)
             val rel = f.absolutePath.removePrefix(root.absolutePath).trimStart('/')
-            val label = if (rel.contains("/")) "$rel\n" else ""
-            TextView(this).apply {
-                text = "📁 ${f.name}\n$label${java.text.SimpleDateFormat(
-                    "dd.MM HH:mm", java.util.Locale.getDefault()
-                ).format(java.util.Date(f.lastModified()))}"
-                textSize = 16f
-                setPadding(0, 32, 0, 32)
-                setOnClickListener { loadAndPreview(f.readText()) }
-                if (hidden.isNotEmpty()) {
+            val sub = if (rel.contains("/")) "$rel\n" else ""
+            val item = TextView(this)
+            item.text = "📁 ${f.name}\n$sub${java.text.SimpleDateFormat(
+                "dd.MM HH:mm", java.util.Locale.getDefault()
+            ).format(java.util.Date(f.lastModified()))}"
+            item.textSize = 16f
+            item.setPadding(0, 32, 0, 32)
+            item.setOnClickListener { loadAndPreview(f.readText()) }
+            listContainer.addView(item)
+        }
+
+        if (visible.isEmpty()) {
+            listContainer.addView(TextView(this).apply {
+                text = "Читаемых файлов нет"
+                textSize = 14f
+                setPadding(0, 24, 0, 24)
+            })
+        } else if (hidden.isNotEmpty()) {
             listContainer.addView(TextView(this).apply {
                 text = "Скрыто устаревших файлов: ${hidden.size}"
                 textSize = 13f
                 setPadding(0, 16, 0, 8)
             })
-        }
-            }.also { listContainer.addView(it) }
         }
     }
 
