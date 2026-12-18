@@ -477,6 +477,7 @@ class MainActivity : AppCompatActivity() {
         }
         menu.add("🧹 Очистить слот" to { promptClearSlot() })
         menu.add("🗑 Удалить ППК/КС" to { deleteTable(folder, table) })
+        menu.add("🧾 Лог ошибок" to { showCrashLog() })
 
         AlertDialog.Builder(this)
             .setTitle("ППК/КС «${table.nameWithoutExtension}»")
@@ -620,6 +621,26 @@ class MainActivity : AppCompatActivity() {
             .setNegativeButton("Отмена", null)
             .show()
     }
+        // Лог крашей: читаем и показываем текстом, чтобы не зависеть
+    // от доступа проводника к папкам приложения
+    private fun showCrashLog() {
+        val f = File(filesRoot(), "crash_log.txt")
+        if (!f.exists()) {
+            Toast.makeText(this, "Лог пуст — падений не зафиксировано", Toast.LENGTH_LONG).show()
+            return
+        }
+        val text = try {
+            f.readText().takeLast(6000)
+        } catch (e: Exception) {
+            "Не удалось прочитать лог: ${e.message}"
+        }
+        AlertDialog.Builder(this)
+            .setTitle("crash_log.txt (последние записи)")
+            .setMessage(text)
+            .setPositiveButton("Закрыть", null)
+            .show()
+    }
+
 
    // ---------- экспорт в Excel ----------
 
@@ -2140,7 +2161,7 @@ if (requestCode == REQ_AMR) {
                             }
                         } else {
                             Toast.makeText(this, "HEX не найден на странице", Toast.LENGTH_LONG).show()
-                            if (DeviceTypes.compositeOf(sn) != null) {
+                            if (DeviceTypes.codeOf(sn) == 62) {
                                 startAmrMasterOffline(sn)   // АМР: раскладываем все части пустыми
                             } else {
                                 askRowNumber(localType, sn, "")
@@ -2169,8 +2190,8 @@ if (requestCode == REQ_AMR) {
             } catch (e: Exception) {
                 runOnUiThread {
                     if (localType != null && sn != null) {
-                        if (DeviceTypes.compositeOf(sn) != null) {
-                            startAmrMasterOffline(sn)   // АМР: раскладываем все части пустыми
+                        if (DeviceTypes.codeOf(sn) == 62) {
+                                startAmrMasterOffline(sn)   // АМР: раскладываем все части пустыми
                         } else {
                             // Офлайн-привязка: тип опознан локально — пишем без HEX,
                             // HEX подтянется позже через обновление ППК/КС
@@ -2193,6 +2214,12 @@ if (requestCode == REQ_AMR) {
     // Любой сбой внутри перехватчика НЕ роняет приложение: ведём себя как с обычным УСО.
     private fun handleComposite(prodSn: String, hex: String): Boolean {
     return try {
+        // Серийник решает первым. Если тип по серийнику опознан и это НЕ
+        // АМР-4 (код 62) — устройство самостоятельное, и HEX-окно блока
+        // АМР не должно его перехватывать, даже если HEX попал в окно базы
+        if (DeviceTypes.codeOf(prodSn) != 62 &&
+            DeviceTypes.shortType(prodSn) != null) return false
+
         val comp = DeviceTypes.compositeOf(prodSn)   // АМР-4 распознаётся по коду модели (62)
         val boundHexes = rows.map { it.serial }      // HEX всех привязанных записей таблицы
         // Диагностика: видно, что решил перехватчик (смотреть в logcat: HandleComposite)
