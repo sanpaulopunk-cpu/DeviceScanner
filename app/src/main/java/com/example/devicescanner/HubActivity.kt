@@ -63,7 +63,7 @@ class HubActivity : AppCompatActivity() {
 
     private fun px(dp: Int): Int = (dp * resources.displayMetrics.density).toInt()
 
-    // Плашка с версией сборки в правом верхнем углу. 5 тапов за 2 сек ->
+    // Плашка с версией сборки в правом верхнем углу. 5 тапов за 2 сек —
     // сброс памяти об обновлении и повторная проверка (как на главном экране)
     private fun showVersionLabel() {
         val root = findViewById<ViewGroup>(android.R.id.content)
