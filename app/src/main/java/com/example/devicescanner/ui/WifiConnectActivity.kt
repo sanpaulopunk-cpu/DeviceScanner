@@ -322,6 +322,10 @@ class WifiConnectActivity : AppCompatActivity() {
                 }
             },
             onFail = { msg ->
+                try {
+                    java.io.File(getExternalFilesDir(null), "crash_log.txt")
+                        .appendText("${java.util.Date()}: ОПРОС: $msg\n")
+                } catch (_: Exception) {}
                 runOnUiThread {
                     AlertDialog.Builder(this)
                         .setTitle("Прибор не отвечает")
