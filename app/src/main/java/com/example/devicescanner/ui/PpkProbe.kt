@@ -39,25 +39,11 @@ class PpkProbe(
         .readTimeout(15, TimeUnit.SECONDS)
         .pingInterval(20, TimeUnit.SECONDS)
         .apply { socketFactory?.let { socketFactory(it) } }
-        // Прибор использует самодельный сертификат — не проверяем его
-        .hostnameVerifier { _, _ -> true }
-        .sslSocketFactory(makeTrustAllFactory(), makeTrustAllManager())
         .build()
 
-    private fun makeTrustAllFactory(): javax.net.ssl.SSLSocketFactory {
-        val ctx = javax.net.ssl.SSLContext.getInstance("TLS")
-        ctx.init(null, arrayOf(makeTrustAllManager()), java.security.SecureRandom())
-        return ctx.socketFactory
-    }
+    
 
-    private fun makeTrustAllManager(): javax.net.ssl.X509TrustManager =
-        object : javax.net.ssl.X509TrustManager {
-            override fun checkClientTrusted(
-                chain: Array<out java.security.cert.X509Certificate>?, authType: String?) {}
-            override fun checkServerTrusted(
-                chain: Array<out java.security.cert.X509Certificate>?, authType: String?) {}
-            override fun getAcceptedIssuers(): Array<java.security.cert.X509Certificate> = arrayOf()
-        }
+    
 
     private var ws: WebSocket? = null
     private var next = 0
@@ -76,7 +62,7 @@ class PpkProbe(
     fun start() {
         main.postDelayed(timeout, TIMEOUT_MS)
         ws = client.newWebSocket(
-            Request.Builder().url("wss://$host:443").build(),
+            Request.Builder().url("ws://$host:$port").build(),
             listener
         )
     }
