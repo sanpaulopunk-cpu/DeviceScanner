@@ -80,7 +80,7 @@ class ConfigPickActivity : AppCompatActivity() {
         }
         val (ppkName, devices) = parsed
         if (devices.isEmpty()) {
-            Toast.makeText(this, "В конфигурации нет привязанных УСО", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Точек ППК/КС не найдено", Toast.LENGTH_SHORT).show()
             return
         }
 
@@ -89,6 +89,7 @@ class ConfigPickActivity : AppCompatActivity() {
             "слот ${it.slot}: ${it.name.ifEmpty { "(без имени)" }} — тип ${it.devType}, S/N ${it.serialHex}"
         }
         androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("$ppkName: ${devices.size} устройств")
             .setTitle("$ppkName: ${devices.size} устройств")
             .setMessage(preview)
             .setPositiveButton("Залить") { _, _ -> startWrite(devices) }
@@ -101,7 +102,7 @@ class ConfigPickActivity : AppCompatActivity() {
             onProgress = { done, total ->
                 runOnUiThread {
                     title = "Заливка: $done из $total"
-                }
+        }
             },
             onError = { msg ->
                 runOnUiThread { Toast.makeText(this, msg, Toast.LENGTH_LONG).show() }
