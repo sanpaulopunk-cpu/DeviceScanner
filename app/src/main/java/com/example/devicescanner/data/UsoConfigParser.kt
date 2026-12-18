@@ -114,7 +114,7 @@ object UsoConfigParser {
             val typeRaw = col["devType"]?.let { v.getOrNull(it)?.trim() } ?: ""
             val group = col["group"]?.let { v.getOrNull(it)?.trim()?.toIntOrNull() } ?: 0
 
-            / dev_type: у составных блоков — по названию части («АМРвход3» → 55),
+            // dev_type: у составных блоков — по названию части («АМРвход3» → 55),
             // у обычных УСО — по коду модели из серийника (110128… → 69)
             val devType = DeviceTypes.devTypeFor(serialRaw, typeRaw) ?: 0
 
