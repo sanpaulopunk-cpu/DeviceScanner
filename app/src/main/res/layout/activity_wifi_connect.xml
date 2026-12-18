@@ -3,25 +3,23 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:padding="16dp">
+    android:padding="12dp">
 
-    <TextView
+    <Button
+        android:id="@+id/btnRescan"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="Точки доступа ППК/КС"
-        android:textSize="18sp"
-        android:textStyle="bold"
-        android:paddingBottom="8dp"/>
+        android:text="Сканировать сети" />
+
+    <Button
+        android:id="@+id/btnKnownMode"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Известные сети" />
 
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/apList"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1"/>
-
-    <Button
-    android:id="@+id/btnRescan"
-    android:layout_width="match_parent"
-    android:layout_height="wrap_content"
-    android:text="Обновить список"/>
+        android:layout_weight="1" />
 </LinearLayout>
