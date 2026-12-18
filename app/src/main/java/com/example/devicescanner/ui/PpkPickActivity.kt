@@ -15,9 +15,26 @@ import java.io.File
 
 // Экран выбора таблицы для заливки: ЖК/Дом → ППК/КС → подтверждение → заливка.
 // Читает таблицы приложения напрямую (CSV), без промежуточных файлов.
+// HEX частей блоков АМР-4 вычисляется от HEX базы; если в таблице пуст
+// и сама база — HEX берётся с сайта по её производственному серийнику.
 class PpkPickActivity : AppCompatActivity() {
 
     private lateinit var listContainer: LinearLayout
+
+    // Строка таблицы в сыром виде — до вычисления HEX
+    private class RawRow(
+        val num: Int, val type: String, val serial: String,
+        val prodSerial: String, val group: Int,
+        val parentCode: String, val name: String
+    )
+
+    private class TableData(
+        val section: String, val floor: String,
+        val devices: List<UsoEntry>,      // готовые к заливке
+        val pending: List<RawRow>,        // части блоков: HEX посчитаем после загрузки базы
+        val lookup: Map<String, String>,  // блок (parentCode) → серийник базы для запроса на сайт
+        val skippedNoHex: Int             // плановые/офлайн без HEX и без блока
+    )
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -38,21 +55,15 @@ class PpkPickActivity : AppCompatActivity() {
         listContainer.removeAllViews()
         val root = getExternalFilesDir(null) ?: return
         val folders = root.listFiles { f -> f.isDirectory }?.sortedBy { it.name } ?: return
-
-        listContainer.addView(
-            button("← Назад") { finish() }
-        )
-
+        listContainer.addView(button("← Назад") { finish() })
         if (folders.isEmpty()) {
-            listContainer.addView(
-                label("Нет ЖК/Домов. Сначала создайте их в главном меню.")
-            )
+            listContainer.addView(label("Нет ЖК/Домов. Сначала создайте их в главном меню."))
             return
         }
         folders.forEach { f ->
-            val tables = tablesIn(f)
+            val count = tablesIn(f).size
             listContainer.addView(
-                button("${f.name} — ППК/КС: ${tables.size}", big = true) { showTables(f) }
+                button("${f.name} — ППК/КС: $count", big = true) { showTables(f) }
             )
         }
     }
@@ -63,7 +74,6 @@ class PpkPickActivity : AppCompatActivity() {
         title = folder.name
         listContainer.removeAllViews()
         listContainer.addView(button("← Назад к ЖК/Домам") { showFolders() })
-
         val tables = tablesIn(folder)
         if (tables.isEmpty()) {
             listContainer.addView(label("В этом ЖК/Доме нет ППК/КС"))
@@ -73,26 +83,21 @@ class PpkPickActivity : AppCompatActivity() {
             val d = parseTable(t)
             if (d == null) return@forEach
             val meta = buildString {
-                if (d.section.isNotBlank() || d.floor.isNotBlank()) {
+                if (d.section.isNotBlank() || d.floor.isNotBlank())
                     append("секция ${d.section}, этаж ${d.floor} — ")
-                }
-                append("залить: ${d.devices.size}")
-                if (d.skippedNoHex > 0) append(", без HEX пропущено: ${d.skippedNoHex}")
+                append("залить: ${d.devices.size + d.pending.size}")
+                if (d.lookup.isNotEmpty()) append(", HEX баз с сайта: ${d.lookup.size}")
+                if (d.skippedNoHex > 0) append(", пропущено без HEX: ${d.skippedNoHex}")
             }
             listContainer.addView(
-                button("${t.nameWithoutExtension} — $meta", big = true) { confirmAndWrite(t, d) }
+                button("${t.nameWithoutExtension} — $meta", big = true) {
+                    confirmAndWrite(t, d)
+                }
             )
         }
     }
 
-    // ---------- Разбор таблицы (тот же формат, что в loadTable) ----------
-
-    private class TableData(
-        val section: String,
-        val floor: String,
-        val devices: List<UsoEntry>,
-        val skippedNoHex: Int
-    )
+    // ---------- Разбор таблицы (формат как в loadTable) ----------
 
     private fun parseTable(file: File): TableData? {
         return try {
@@ -101,11 +106,10 @@ class PpkPickActivity : AppCompatActivity() {
             var mode = "DEVICES"
             var headerSeen = false
             val groupNames = HashMap<Int, String>()
-            val devices = ArrayList<UsoEntry>()
-            var skipped = 0
+            val raw = ArrayList<RawRow>()
 
-            file.readLines().forEach { raw ->
-                val t = raw.trim()
+            file.readLines().forEach { rawLine ->
+                val t = rawLine.trim()
                 when {
                     t.startsWith("#TABLE") -> {
                         val p = t.split(";")
@@ -131,46 +135,86 @@ class PpkPickActivity : AppCompatActivity() {
                 if (p[0].trim() == "№") { headerSeen = true; return@forEach }
                 val num = p[0].trim().toIntOrNull() ?: return@forEach
 
-                val type: String
-                val serial: String
-                val group: Int
+                var type = ""
+                var serial = ""
+                var prodSerial = ""
+                var group = 0
+                var parentCode = ""
                 when {
                     // Новый формат: №;Тип;Серийный;HEX;№группы;Блок
                     headerSeen && p.size >= 5 -> {
                         type = p[1].trim()
+                        prodSerial = p[2].trim()
                         serial = p[3].trim()
                         group = p[4].trim().toIntOrNull() ?: 0
+                        parentCode = p.getOrNull(5)?.trim() ?: ""
                     }
                     // Старая раскладка: №;Этаж;Квартира;Группа;Тип;Серийный
-                    p.size >= 6 -> {
-                        type = p[4].trim()
-                        serial = p[5].trim()
-                        group = 0
-                    }
+                    p.size >= 6 -> { type = p[4].trim(); serial = p[5].trim() }
                     // Старый devices: №;Тип;HEX
-                    p.size >= 3 -> {
-                        type = p[1].trim()
-                        serial = p[2].trim()
-                        group = 0
-                    }
+                    p.size >= 3 -> { type = p[1].trim(); serial = p[2].trim() }
                     else -> return@forEach
                 }
-                // Заливать можно только записи с HEX: плановые строки и
-                // офлайн-привязки (HEX придёт после обновления) пропускаем
-                if (serial.isBlank() || serial == "0") { skipped++; return@forEach }
-
-                devices.add(
-                    UsoEntry(
-                        slot = num - 1,
-                        serialHex = serial.uppercase(),
-                        devType = DeviceTypes.devTypeFor(serial, type) ?: 0,
-                        name = groupNames[group]?.takeIf { it.isNotBlank() } ?: type,
-                        group = group
+                raw.add(
+                    RawRow(
+                        num, type, serial, prodSerial, group, parentCode,
+                        groupNames[group]?.takeIf { it.isNotBlank() } ?: type
                     )
                 )
             }
-            if (devices.isEmpty()) null
-            else TableData(section, floor, devices, skipped)
+
+            // ---- HEX: готовые записи + вычисление частей блоков ----
+            val resolved = HashMap<Int, String>()
+            raw.forEach { r ->
+                if (r.serial.isNotBlank() && r.serial != "0") resolved[r.num] = r.serial.uppercase()
+            }
+            val lookup = LinkedHashMap<String, String>()
+            raw.filter { it.parentCode.isNotBlank() }.groupBy { it.parentCode }
+                .forEach { (parent, blockRows) ->
+                    val base = blockRows.firstOrNull { it.prodSerial.isNotBlank() }
+                    val baseHex = base?.serial?.takeIf { it.isNotBlank() }
+                    if (baseHex != null) {
+                        // База известна — раскладываем части локально: baseHex − offset
+                        blockRows.forEach { r ->
+                            if (resolved.containsKey(r.num)) return@forEach
+                            val hex = if (r.prodSerial.isNotBlank()) baseHex
+                                      else DeviceTypes.AMR4.subDevices
+                                          .firstOrNull { it.title == r.type }
+                                          ?.let { DeviceTypes.partHex(baseHex, it.offset) }
+                            if (hex != null) resolved[r.num] = hex.uppercase()
+                        }
+                    } else {
+                        // База без HEX — возьмём с сайта по её серийнику
+                        base?.prodSerial?.takeIf { it.isNotBlank() }?.let { lookup[parent] = it }
+                    }
+                }
+
+            val devices = ArrayList<UsoEntry>()
+            val pending = ArrayList<RawRow>()
+            var skipped = 0
+            raw.forEach { r ->
+                val hex = resolved[r.num]
+                if (hex != null) {
+                    devices.add(
+                        UsoEntry(
+                            slot = r.num - 1,
+                            serialHex = hex,
+                            devType = DeviceTypes.devTypeFor(
+                                r.prodSerial.ifBlank { hex }, r.type
+                            ) ?: 0,
+                            name = r.name,
+                            group = r.group
+                        )
+                    )
+                } else if (r.parentCode.isNotBlank()) {
+                    pending.add(r) // HEX посчитаем после загрузки базы
+                } else {
+                    skipped++ // плановые и офлайн-привязки — заливать нечего
+                }
+            }
+
+            if (devices.isEmpty() && pending.isEmpty()) null
+            else TableData(section, floor, devices, pending, lookup, skipped)
         } catch (e: Exception) {
             null
         }
@@ -179,22 +223,83 @@ class PpkPickActivity : AppCompatActivity() {
     // ---------- Подтверждение и заливка ----------
 
     private fun confirmAndWrite(table: File, d: TableData) {
-        val meta = buildString {
-            if (d.section.isNotBlank() || d.floor.isNotBlank()) {
+        val msg = buildString {
+            if (d.section.isNotBlank() || d.floor.isNotBlank())
                 append("секция ${d.section}, этаж ${d.floor}\n")
-            }
-            append("Устройств: ${d.devices.size}")
-            if (d.skippedNoHex > 0) append("\nБез HEX (плановые) пропущено: ${d.skippedNoHex}")
+            append("Устройств: ${d.devices.size + d.pending.size}")
+            if (d.lookup.isNotEmpty())
+                append("\nHEX баз блоков возьму с сайта: ${d.lookup.size}")
+            if (d.skippedNoHex > 0)
+                append("\nПропущено без HEX (плановые): ${d.skippedNoHex}")
         }
         AlertDialog.Builder(this)
             .setTitle("Залить в ППК: ${table.nameWithoutExtension}?")
-            .setMessage(meta)
-            .setPositiveButton("Залить") { _, _ -> startWrite(d.devices) }
+            .setMessage(msg)
+            .setPositiveButton("Залить") { _, _ -> startWrite(d) }
             .setNegativeButton("Отмена", null)
             .show()
     }
 
-    private fun startWrite(devices: List<UsoEntry>) {
+    private fun startWrite(d: TableData) {
+        if (d.lookup.isEmpty()) { write(d.devices); return }
+        title = "Получаю HEX баз с сайта…"
+        Thread {
+            val fetched = HashMap<String, String>()
+            var failBlocks = 0
+            d.lookup.forEach { (parent, sn) ->
+                val hex = fetchHexFromSite(sn)
+                if (hex != null) fetched[parent] = hex.uppercase() else failBlocks++
+            }
+            runOnUiThread {
+                if (fetched.isEmpty()) {
+                    Toast.makeText(
+                        this,
+                        "HEX баз блоков не получен с сайта — заливка отменена",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return@runOnUiThread
+                }
+                val all = ArrayList(d.devices)
+                var stillMissing = 0
+                d.pending.groupBy { it.parentCode }.forEach { (parent, rows) ->
+                    val baseHex = fetched[parent] ?: return@forEach
+                    rows.forEach { r ->
+                        val hex = if (r.prodSerial.isNotBlank()) baseHex
+                                  else DeviceTypes.AMR4.subDevices
+                                      .firstOrNull { it.title == r.type }
+                                      ?.let { DeviceTypes.partHex(baseHex, it.offset) }
+                        if (hex == null) { stillMissing++; return@forEach }
+                        all.add(
+                            UsoEntry(
+                                slot = r.num - 1,
+                                serialHex = hex.uppercase(),
+                                devType = DeviceTypes.devTypeFor(
+                                    r.prodSerial.ifBlank { hex }, r.type
+                                ) ?: 0,
+                                name = r.name,
+                                group = r.group
+                            )
+                        )
+                    }
+                }
+                all.sortBy { it.slot }
+                if (failBlocks > 0 || stillMissing > 0) {
+                    Toast.makeText(
+                        this,
+                        "Блоков без HEX: $failBlocks (строк пропущено: $stillMissing)",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+                write(all)
+            }
+        }.start()
+    }
+
+    private fun write(devices: List<UsoEntry>) {
+        if (devices.isEmpty()) {
+            Toast.makeText(this, "Заливать нечего", Toast.LENGTH_LONG).show()
+            return
+        }
         val writer = UsoConfigWriter(
             onProgress = { done, total ->
                 runOnUiThread { title = "Заливка: $done из $total" }
@@ -204,6 +309,23 @@ class PpkPickActivity : AppCompatActivity() {
             }
         )
         writer.writeUso(devices, socketFactory = PpkNetwork.network?.socketFactory)
+    }
+
+    // HEX базы по производственному серийнику — тот же запрос, что в привязке
+    private fun fetchHexFromSite(sn: String): String? {
+        return try {
+            val conn = java.net.URL("https://devices.rubetek.com/sn/$sn")
+                .openConnection() as java.net.HttpURLConnection
+            conn.connectTimeout = 8000
+            conn.readTimeout = 8000
+            val html = conn.inputStream.bufferedReader().use { it.readText() }
+            conn.disconnect()
+            val text = org.jsoup.Jsoup.parse(html, "https://devices.rubetek.com/sn/$sn").text()
+            "HEX:\\s*([a-fA-F0-9]+)".toRegex().find(text)?.groupValues?.get(1)
+                ?.takeIf { it.isNotBlank() }
+        } catch (_: Exception) {
+            null
+        }
     }
 
     // ---------- Вспомогательное ----------
