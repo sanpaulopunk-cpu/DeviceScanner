@@ -116,10 +116,6 @@ class UsoConfigWriter(
         val s = name.take(15)
         return s.take(7) to s.drop(7)
     }
-        val first = takeWithin(name, 8)
-        val rest = name.substring(first.length)
-        return first to takeWithin(rest, 8)
-    }
 
     private fun cmd(reg: Int, value: Any) = """{"addr":$ADDR,"write":$reg,"value":$value}"""
     private fun cmdStr(reg: Int, value: String) = """{"addr":$ADDR,"write":$reg,"value":"$value"}"""
