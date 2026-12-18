@@ -65,6 +65,7 @@ class WifiConnectActivity : AppCompatActivity() {
                 modeKnown = true
                 showKnown()
             }
+            findViewById<TextView>(R.id.btnWifiToggle).setOnClickListener { openWifiPanel() }
 
             if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) ==
                 PackageManager.PERMISSION_GRANTED
@@ -286,6 +287,22 @@ class WifiConnectActivity : AppCompatActivity() {
                 }
             }
         })
+    }
+
+    // Программно выключить Wi-Fi Android 10+ запрещает — открываем системную
+    // панель, где переключатель дёргается одним тапом, эфир пересканируется
+    private fun openWifiPanel() {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            try {
+                startActivity(android.content.Intent(android.provider.Settings.Panel.ACTION_INTERNET_CONNECTIVITY))
+            } catch (_: Exception) {
+                @Suppress("DEPRECATION")
+                startActivity(android.content.Intent(android.provider.Settings.ACTION_WIFI_SETTINGS))
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            startActivity(android.content.Intent(android.provider.Settings.ACTION_WIFI_SETTINGS))
+        }
     }
 
     // Сверка прибора: жив ли, сколько УСО на борту.
