@@ -106,6 +106,32 @@ class WifiConnectActivity : AppCompatActivity() {
             .setNegativeButton("Отмена", null)
             .show()
     }
+    private var pendingSsid: String? = null
+
+override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+    super.onActivityResult(requestCode, resultCode, data)
+    val result = com.google.zxing.integration.android.IntentIntegrator
+        .parseActivityResult(resultCode, data)
+    if (result?.contents != null) {
+        val pass = extractPassword(result.contents)
+        if (pass == null) {
+            Toast.makeText(this, "В QR не найден идентификатор", Toast.LENGTH_LONG).show()
+        } else {
+            pendingSsid?.let { showPasswordDialog(it, pass) } // диалог с уже заполненным паролем
+        }
+    }
+}
+
+private fun extractPassword(raw: String): String? {
+    // вариант 1: в QR HEX-идентификатор вида 1c21cf63
+    Regex("(?i)\\b[0-9a-f]{8}\\b").findAll(raw).firstOrNull()?.let {
+        val dec = it.value.toULongOrNull(16)?.toString() ?: return@let
+        return dec.padStart(8, '0').takeLast(8)
+    }
+    // вариант 2: в QR готовое десятичное число — берём последние 8 цифр
+    val numbers = Regex("\\d{8,}").findAll(raw).map { it.value }.toList()
+    return numbers.maxByOrNull { it.length }?.takeLast(8)
+}
 
     private fun connect(ssid: String, password: String) {
         val req = NetworkRequest.Builder()
