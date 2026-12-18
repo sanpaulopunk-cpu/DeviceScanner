@@ -4,9 +4,9 @@ import android.content.Context
 import android.content.Intent
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.FileProvider
 import com.example.devicescanner.BuildConfig
-import com.example.devicescanner.MainActivity
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
@@ -30,7 +30,9 @@ object Updater {
     private fun buildNumber(s: String): Int =
         Regex("b(\\d+)").find(s)?.groupValues?.get(1)?.toIntOrNull() ?: 0
 
-    fun check(activity: MainActivity) {
+    // Принимаем любой экран приложения (стартовый, главный, будущие) —
+    // проверка обновлений не привязана к конкретной активности
+    fun check(activity: AppCompatActivity) {
         val prefs = activity.getSharedPreferences("updater", Context.MODE_PRIVATE)
         val current = maxOf(
             buildNumber(BuildConfig.VERSION_NAME),
@@ -57,19 +59,19 @@ object Updater {
                     }
                     apkUrl ?: return@Thread
                     activity.runOnUiThread {
-    AlertDialog.Builder(activity)
-        .setTitle("Доступна новая сборка")
-        .setMessage(
-            "Установить $tag?\n" +
-                    "Сейчас на телефоне: ${BuildConfig.VERSION_NAME}"
-        )
-        .setPositiveButton("Установить") { _, _ ->
-            prefs.edit().putInt("lastSeen", remote).apply()
-            download(activity, apkUrl)
-        }
-        .setNegativeButton("Позже", null)
-        .show()
-}
+                        AlertDialog.Builder(activity)
+                            .setTitle("Доступна новая сборка")
+                            .setMessage(
+                                "Установить $tag?\n" +
+                                        "Сейчас на телефоне: ${BuildConfig.VERSION_NAME}"
+                            )
+                            .setPositiveButton("Установить") { _, _ ->
+                                prefs.edit().putInt("lastSeen", remote).apply()
+                                download(activity, apkUrl)
+                            }
+                            .setNegativeButton("Позже", null)
+                            .show()
+                    }
                 }
             } catch (_: Exception) {
                 // нет сети или API недоступен — просто пропускаем проверку
@@ -77,7 +79,7 @@ object Updater {
         }.start()
     }
 
-    private fun download(activity: MainActivity, url: String) {
+    private fun download(activity: AppCompatActivity, url: String) {
         Toast.makeText(activity, "Скачиваю обновление…", Toast.LENGTH_SHORT).show()
         Thread {
             try {
@@ -102,7 +104,7 @@ object Updater {
         }.start()
     }
 
-    private fun install(activity: MainActivity, apk: File) {
+    private fun install(activity: AppCompatActivity, apk: File) {
         val uri = FileProvider.getUriForFile(
             activity, "${activity.packageName}.fileprovider", apk
         )
