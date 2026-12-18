@@ -1687,9 +1687,37 @@ if (requestCode == REQ_AMR) {
 
         showFolderList()
         openJkFromIntent()
+
+        // Восстановление состояния после пересоздания активности
+        // (система убила процесс, пока пользователь был в Wi-Fi-подключении)
+        savedInstanceState?.let { s ->
+            s.getString("curFolder")?.let { p ->
+                val f = File(p)
+                if (f.exists()) {
+                    currentFolder = f
+                    showTableList(f)
+                }
+            }
+            s.getString("curTable")?.let { p ->
+                val t = File(p)
+                if (t.exists()) loadTable(t)
+            }
+            currentSection = s.getString("curSection") ?: ""
+            currentFloor = s.getString("curFloor") ?: ""
+        }
+
         showVersionLabel()
         Updater.check(this)
     }
+
+        override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString("curFolder", currentFolder?.absolutePath)
+        outState.putString("curTable", currentTable?.absolutePath)
+        outState.putString("curSection", currentSection)
+        outState.putString("curFloor", currentFloor)
+    }
+
 
    // Плашка с версией сборки в правом верхнем углу главного экрана.
     // 5 тапов за 2 сек — сброс памяти об обновлении и повторная проверка
