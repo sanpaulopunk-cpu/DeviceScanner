@@ -61,7 +61,7 @@ class UsoConfigWriter(
         client = c
 
         ws = c.newWebSocket(
-            Request.Builder().url("ws://$host:$port").build(),
+            Request.Builder().url("ws://$host:$port/v2").build(),
             listener
         )
     }
