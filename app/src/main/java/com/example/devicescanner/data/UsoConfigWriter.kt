@@ -110,21 +110,12 @@ class UsoConfigWriter(
         return out
     }
 
-    // Имя раскладывается по регистрам по БАЙТАМ, а не по символам:
-    // кириллица в UTF-8 занимает 2 байта, и разрез по 8 символов рвал
-    // слово посреди буквы — отсюда «куски» в названиях на приборе.
-    // Регистр вмещает 8 байт: кириллических букв — до 4 на половину.
+    // Регистр 10: 7 символов имени + 1 служебный байт.
+    // Регистр 11: 8 символов целиком. Итого лимит — 15 символов.
     private fun splitName(name: String): Pair<String, String> {
-        fun takeWithin(s: String, maxBytes: Int): String {
-            var b = 0
-            var end = 0
-            for (ch in s) {
-                val need = ch.toString().toByteArray(Charsets.UTF_8).size
-                if (b + need > maxBytes) break
-                b += need; end++
-            }
-            return s.take(end)
-        }
+        val s = name.take(15)
+        return s.take(7) to s.drop(7)
+    }
         val first = takeWithin(name, 8)
         val rest = name.substring(first.length)
         return first to takeWithin(rest, 8)
