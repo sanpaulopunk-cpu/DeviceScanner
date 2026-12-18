@@ -18,6 +18,7 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.wifi.WifiNetworkSpecifier
 import com.example.devicescanner.data.KnownNetworks
+import android.widget.ProgressBar
 
 // Экран выбора таблицы для заливки: ЖК/Дом → ППК/КС → подтверждение → заливка.
 // Читает таблицы приложения напрямую (CSV), без промежуточных файлов.
@@ -306,8 +307,6 @@ class PpkPickActivity : AppCompatActivity() {
             Toast.makeText(this, "Заливать нечего", Toast.LENGTH_LONG).show()
             return
         }
-        // Точечное Wi-Fi соединение Android рвёт при простое —
-        // поэтому перед заливкой всегда поднимаем его заново
         title = "Подключаюсь к прибору…"
         reconnect { factory ->
             if (factory == null) {
@@ -318,12 +317,60 @@ class PpkPickActivity : AppCompatActivity() {
                 ).show()
                 return@reconnect
             }
+
+            // Окно прогресса: полоса, счётчик команд, финал отдельным окном
+            val container = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(64, 48, 64, 8)
+            }
+            val text = TextView(this).apply {
+                text = "Подготовка команд…"
+                textSize = 15f
+            }
+            val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+                max = 1
+                progress = 0
+            }
+            container.addView(text)
+            container.addView(bar)
+            val dialog = AlertDialog.Builder(this)
+                .setTitle("Заливка в ППК")
+                .setView(container)
+                .setCancelable(false)
+                .create()
+            dialog.show()
+
             val writer = UsoConfigWriter(
                 onProgress = { done, total ->
-                    runOnUiThread { title = "Заливка: $done из $total" }
+                    runOnUiThread {
+                        bar.max = total
+                        bar.progress = done
+                        text.text = "Заливка: $done из $total"
+                    }
                 },
                 onError = { msg ->
-                    runOnUiThread { Toast.makeText(this, msg, Toast.LENGTH_LONG).show() }
+                    runOnUiThread {
+                        dialog.dismiss()
+                        AlertDialog.Builder(this)
+                            .setTitle("Ошибка заливки")
+                            .setMessage(msg)
+                            .setPositiveButton("Ок", null)
+                            .show()
+                    }
+                },
+                onComplete = {
+                    runOnUiThread {
+                        bar.progress = bar.max
+                        text.text = "Готово: ${bar.max} из ${bar.max}"
+                        AlertDialog.Builder(this)
+                            .setTitle("Заливка завершена")
+                            .setMessage(
+                                "Все команды приняты прибором.\n" +
+                                        "Переподключитесь по Wi-Fi и сверьте занятость слотов."
+                            )
+                            .setPositiveButton("Ок") { _, _ -> dialog.dismiss() }
+                            .show()
+                    }
                 }
             )
             writer.writeUso(devices, socketFactory = factory)
