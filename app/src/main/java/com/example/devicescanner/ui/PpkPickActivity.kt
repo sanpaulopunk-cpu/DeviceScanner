@@ -332,7 +332,8 @@ class PpkPickActivity : AppCompatActivity() {
 
     // Повторное подключение к той же сети прибора: SSID и пароль берём
     // из сохранённых сетей — пароль вводить заново не нужно
-    private fun reconnect(onReady: (java.net.SocketFactory?) -> Unit) {
+        private fun reconnect(onReady: (javax.net.SocketFactory?) -> Unit) {
+
         val ssid = PpkNetwork.ssid
         val pass = ssid?.let { KnownNetworks.password(this, it) }
         if (ssid.isNullOrBlank() || pass.isNullOrBlank()) {
