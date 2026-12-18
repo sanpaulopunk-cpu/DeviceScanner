@@ -62,7 +62,7 @@ class PpkProbe(
     fun start() {
         main.postDelayed(timeout, TIMEOUT_MS)
         ws = client.newWebSocket(
-            Request.Builder().url("ws://$host:$port").build(),
+            Request.Builder().url("ws://$host:$port/v2").build(),
             listener
         )
     }
