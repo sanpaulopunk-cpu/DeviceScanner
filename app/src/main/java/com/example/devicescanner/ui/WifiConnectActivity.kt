@@ -70,30 +70,63 @@ class WifiConnectActivity : AppCompatActivity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        val result = IntentIntegrator.parseActivityResult(resultCode, data)
-        if (result?.contents != null) {
-            val pass = extractPassword(result.contents)
-            if (pass == null) {
-                Toast.makeText(this, "В QR не найден идентификатор устройства", Toast.LENGTH_LONG).show()
-            } else {
-                pendingSsid?.let { showPasswordDialog(it, pass) }
+        val result = IntentIntegrator.parseActivityResult(resultCode, data) ?: return
+        val raw = result.contents ?: return
+        val ssid = pendingSsid ?: return
+
+        // 1) HEX-идентификатор прямо в QR → пароль сразу
+        val pass = extractPassword(raw)
+        if (pass != null) {
+            showPasswordDialog(ssid, pass)
+            return
+        }
+
+        // 2) Ссылка/серийник → достаём HEX со страницы производителя
+        val serial = Regex("\\d{12,}").findAll(raw).map { it.value }.firstOrNull()
+        if (serial != null) {
+            Toast.makeText(this, "Получаю пароль с сайта производителя…", Toast.LENGTH_SHORT).show()
+            fetchPasswordFromSite(serial) { p ->
+                if (p != null) {
+                    showPasswordDialog(ssid, p)
+                } else {
+                    Toast.makeText(this, "Пароль с сайта не получен — введите вручную", Toast.LENGTH_LONG).show()
+                    showPasswordDialog(ssid, null)
+                }
             }
+        } else {
+            Toast.makeText(this, "В QR не найден идентификатор устройства", Toast.LENGTH_LONG).show()
         }
     }
 
-    // Пароль = последние 8 цифр DEC-представления HEX-идентификатора из QR
+    // Локальный разбор: HEX вида 1c21cf63 → DEC → последние 8 цифр
     private fun extractPassword(raw: String): String? {
-        // вариант 1: в QR HEX-идентификатор вида 1c21cf63
         Regex("(?i)\\b[0-9a-f]{8}\\b").findAll(raw).firstOrNull()?.let { m ->
             m.value.toULongOrNull(16)?.toString()?.let { dec ->
                 return dec.padStart(8, '0').takeLast(8)
             }
         }
-        // вариант 2: в QR готовое десятичное число (или серийник) — берём последние 8 цифр
-        return Regex("\\d{8,}").findAll(raw)
-            .map { it.value }
-            .maxByOrNull { it.length }
-            ?.takeLast(8)
+        return null
+    }
+
+    // Загрузка страницы devices.rubetek.com/sn/<серийник> и разбор HEX
+    private fun fetchPasswordFromSite(serial: String, onDone: (String?) -> Unit) {
+        Thread {
+            var result: String? = null
+            try {
+                val conn = java.net.URL("https://devices.rubetek.com/sn/$serial")
+                    .openConnection() as java.net.HttpURLConnection
+                conn.connectTimeout = 8000
+                conn.readTimeout = 8000
+                conn.instanceFollowRedirects = true
+                val html = conn.inputStream.bufferedReader().use { it.readText() }
+                val hex = Regex("(?i)hex\\s*:?\\s*([0-9a-f]{8})").find(html)?.groupValues?.get(1)
+                result = hex?.toULongOrNull(16)?.toString()
+                    ?.padStart(8, '0')?.takeLast(8)
+            } catch (_: Exception) {
+                result = null
+            }
+            runOnUiThread { onDone(result) }
+        }.start()
     }
 
     private fun startScan() {
