@@ -20,6 +20,7 @@ data class UsoEntry(
 
 class UsoConfigWriter(
     private val host: String = "192.168.4.1",
+    private val port: Int = 80,
     private val onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
     private val onResult: (reg: Int, ok: Boolean) -> Unit = { _, _ -> },
     private val onError: (String) -> Unit = {}
@@ -60,7 +61,7 @@ class UsoConfigWriter(
         client = c
 
         ws = c.newWebSocket(
-            Request.Builder().url("ws://$host:443").build(),
+            Request.Builder().url("ws://$host:$port").build(),
             listener
         )
     }
