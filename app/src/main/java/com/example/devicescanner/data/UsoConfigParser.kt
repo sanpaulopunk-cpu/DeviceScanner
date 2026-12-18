@@ -4,8 +4,7 @@ import org.json.JSONObject
 
 object UsoConfigParser {
 
-    /** Код типа по названию («ИПД», «АМРвход3»…). Подключается из DeviceTypes. */
-    var typeCodeOf: ((name: String) -> Int?)? = null
+    
 
     /** Возвращает (имя ППК, список устройств) или null, если разбор не удался. */
     fun parse(text: String): Pair<String, List<UsoEntry>>? {
@@ -115,11 +114,9 @@ object UsoConfigParser {
             val typeRaw = col["devType"]?.let { v.getOrNull(it)?.trim() } ?: ""
             val group = col["group"]?.let { v.getOrNull(it)?.trim()?.toIntOrNull() } ?: 0
 
-            // devType: сначала по названию из словаря типов,
-            // затем — код модели из серийника (цифры 4–6: 110ХХХ…)
-            val devType = typeCodeOf?.invoke(typeRaw)
-                ?: serialRaw.takeIf { it.length >= 6 }?.substring(3, 6)?.toIntOrNull()
-                ?: 0
+            / dev_type: у составных блоков — по названию части («АМРвход3» → 55),
+            // у обычных УСО — по коду модели из серийника (110128… → 69)
+            val devType = DeviceTypes.devTypeFor(serialRaw, typeRaw) ?: 0
 
             // Адрес: HEX из таблицы как есть; если пуст — ничего не придумываем
             if (hexRaw.isEmpty()) continue
