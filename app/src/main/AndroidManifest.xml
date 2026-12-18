@@ -40,6 +40,8 @@
 
         <activity android:name=".ui.WifiConnectActivity" android:exported="false"/>
         <activity android:name=".ui.ConfigPickActivity" android:exported="false"/>
+        <activity android:name=".ui.PpkPickActivity" android:exported="false" />
+
 
         <activity
             android:name=".ui.printer.PrinterActivity"
