@@ -162,10 +162,18 @@ class PpkPickActivity : AppCompatActivity() {
                     p.size >= 3 -> { type = p[1].trim(); serial = p[2].trim() }
                     else -> return@forEach
                 }
+                // Имя слота — та же формула, что и в карточке таблицы:
+                // № + Тип + НазваниеГруппы (без группы — без хвоста).
+                // Примеры: «4ИПДкор1», «20АМР», «6ИПД».
+                // У приборного лимита 15 символов запас большой; резку на
+                // регистры (7 + 8) делает splitName в UsoConfigWriter.
+                // Формулу считаем ЗДЕСЬ, один раз: оба места заливки
+                // (обычная и после догрузки HEX с сайта) берут готовый r.name.
+                val groupName = groupNames[r.group]?.takeIf { it.isNotBlank() } ?: ""
                 raw.add(
                     RawRow(
                         num, type, serial, prodSerial, group, parentCode,
-                        groupNames[group]?.takeIf { it.isNotBlank() } ?: type
+                        "$num$type$groupName"
                     )
                 )
             }
