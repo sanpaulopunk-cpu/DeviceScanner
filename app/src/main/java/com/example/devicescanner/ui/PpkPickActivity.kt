@@ -169,7 +169,7 @@ class PpkPickActivity : AppCompatActivity() {
                 // регистры (7 + 8) делает splitName в UsoConfigWriter.
                 // Формулу считаем ЗДЕСЬ, один раз: оба места заливки
                 // (обычная и после догрузки HEX с сайта) берут готовый r.name.
-                val groupName = groupNames[r.group]?.takeIf { it.isNotBlank() } ?: ""
+                val groupName = groupNames[group]?.takeIf { it.isNotBlank() } ?: ""
                 raw.add(
                     RawRow(
                         num, type, serial, prodSerial, group, parentCode,
