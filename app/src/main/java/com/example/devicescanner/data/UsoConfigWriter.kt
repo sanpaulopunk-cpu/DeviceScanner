@@ -26,8 +26,17 @@ data class UsoEntry(
     val serialHex: String,
     val devType: Int,
     val name: String,
-    val group: Int
+    val group: Int,
+    val reactionMask: Int = 0   // маска реакций; 0 — взять дефолт по типу
 )
+
+/** Дефолтная маска реакций по типу УСО — расшифрована экспериментально. */
+private fun defaultReactionMask(devType: Int) = when (devType) {
+    183   -> 24832  // АМР-вход: R-норма(256) + зона1(8192) + зона2(16384), пожары выкл
+    184   -> 7168   // АМР-выход: неисправность(1024) + отключён(2048) + авар.откл(4096)
+    186   -> 12     // АМР: тампер(4) + кнопка тест(8)
+    else  -> 0      // реле и прочие — реакций нет
+}
 
 /**
  * UsoConfigWriter — заливка конфигурации УСО в ППК по WebSocket.
@@ -174,7 +183,11 @@ class UsoConfigWriter(
 
             // Необязательные блоки — по флагам
             if (writeDisabled) out.add(Cmd(base + 2, cmd(base + 2, "false")))
-            if (writeReactionMask) out.add(Cmd(base + 4, cmd(base + 4, 0)))
+            // Маска реакций: явное значение из UsoEntry или дефолт по типу.
+            // Ноль не пишем — стирание слота уже обнулило регистр.
+            val mask = if (d.reactionMask != 0) d.reactionMask
+                       else defaultReactionMask(d.devType)
+            if (mask != 0) out.add(Cmd(base + 4, cmd(base + 4, mask)))
             if (writeFireReactions) for (off in 5..8) out.add(Cmd(base + off, cmd(base + off, 0)))
             if (writeEvt) out.add(Cmd(base + 9, cmd(base + 9, 0)))
         }
