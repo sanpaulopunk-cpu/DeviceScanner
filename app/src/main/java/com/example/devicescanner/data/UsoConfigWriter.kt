@@ -183,13 +183,12 @@ class UsoConfigWriter(
 
             // Необязательные блоки — по флагам
             if (writeDisabled) out.add(Cmd(base + 2, cmd(base + 2, "false")))
-            // Маска реакций: явное значение из UsoEntry или дефолт по типу.
+           // Маска реакций: явное значение из UsoEntry или дефолт по типу.
             // Ноль не пишем — стирание слота уже обнулило регистр.
             val mask = if (d.reactionMask != 0) d.reactionMask
                        else defaultReactionMask(d.devType)
+            android.util.Log.d("USO_MASK", "slot=${d.slot} devType=${d.devType} mask=$mask")
             if (mask != 0) out.add(Cmd(base + 4, cmd(base + 4, mask)))
-            if (writeFireReactions) for (off in 5..8) out.add(Cmd(base + off, cmd(base + off, 0)))
-            if (writeEvt) out.add(Cmd(base + 9, cmd(base + 9, 0)))
         }
 
         // Блокируем конфигурацию обратно
