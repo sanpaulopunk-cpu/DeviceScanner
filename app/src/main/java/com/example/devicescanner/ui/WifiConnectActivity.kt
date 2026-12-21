@@ -1,5 +1,6 @@
 package com.example.devicescanner.ui
 
+// ─── Импорты ────────────────────────────────────────────────────────────────
 import android.Manifest
 import android.app.AlertDialog
 import android.content.Intent
@@ -9,6 +10,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.wifi.WifiNetworkSpecifier
+import android.os.Build
 import android.os.Bundle
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -23,11 +25,28 @@ import com.example.devicescanner.data.PpkNetwork
 import com.example.devicescanner.data.PpkProbe
 import com.google.zxing.integration.android.IntentIntegrator
 
+/**
+ * Подключение к сети прибора: скан эфира, известные сети, пароль/QR.
+ *
+ * Правки по ревью 21.12:
+ *  — P1: WifiNetworkSpecifier — это API 29. При minSdk 21 на Android 9
+ *    и ниже метод валиден на бумаге, но системный сервис такой specifier
+ *    не знает, и подключение молча не работает. Теперь при SDK < 29 сразу
+ *    показываем понятное сообщение вместо тихого сбоя.
+ *  — P1: на Android 12+ одиночный запрос только ACCESS_FINE_LOCATION может
+ *    быть системой проигнорирован — запрашиваем ОБЕ детализации
+ *    (fine + coarse) одной пачкой, с обработкой отказа.
+ *  — P1: повторный onAvailable не запускает опрос второй раз — колбэк
+ *    снимается с регистрации сразу после первого срабатывания.
+ */
 class WifiConnectActivity : AppCompatActivity() {
 
     private lateinit var adapter: ApAdapter
     private var pendingSsid: String? = null
     private var modeKnown = false
+
+    /** Предохранитель от повторного запуска опроса (см. connect()/verifyDevice). */
+    private var verifyStarted = false
 
     private val connectivity by lazy { getSystemService(ConnectivityManager::class.java) }
     private val wifi by lazy {
@@ -56,10 +75,7 @@ class WifiConnectActivity : AppCompatActivity() {
 
             findViewById<TextView>(R.id.btnRescan).setOnClickListener {
                 modeKnown = false
-                if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) ==
-                    PackageManager.PERMISSION_GRANTED
-                ) startScan()
-                else requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION), 1)
+                ensureLocationPermission { startScan() }
             }
             findViewById<TextView>(R.id.btnKnownMode).setOnClickListener {
                 modeKnown = true
@@ -67,13 +83,8 @@ class WifiConnectActivity : AppCompatActivity() {
             }
             findViewById<TextView>(R.id.btnWifiToggle).setOnClickListener { openWifiPanel() }
 
-            if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) ==
-                PackageManager.PERMISSION_GRANTED
-            ) {
-                startScan()
-            } else {
-                requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION), 1)
-            }
+            // Первый запуск: та же проверка разрешений, что и при рескане
+            ensureLocationPermission { startScan() }
         } catch (e: Exception) {
             try {
                 java.io.File(getExternalFilesDir(null), "crash_log.txt")
@@ -84,14 +95,46 @@ class WifiConnectActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * Разрешения местоположения (P1 ревью):
+     *  — сканирование Wi-Fi требует точного местоположения;
+     *  — на Android 12+ запрос только FINE может быть проигнорирован,
+     *    поэтому пачкой просим FINE + COARSE;
+     *  — отказ = объяснение, без повторного навязывания запроса.
+     * Результат приходит в onRequestPermissionsResult ниже.
+     */
+    private fun ensureLocationPermission(onGranted: () -> Unit) {
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            onGranted()
+        } else {
+            requestPermissions(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+                ),
+                1
+            )
+        }
+    }
+
     override fun onRequestPermissionsResult(
         requestCode: Int, permissions: Array<out String>, grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 1 && grantResults.firstOrNull() ==
-            PackageManager.PERMISSION_GRANTED
+        if (requestCode == 1 &&
+            grantResults.isNotEmpty() &&
+            grantResults.contains(PackageManager.PERMISSION_GRANTED)
         ) {
             startScan()
+        } else if (requestCode == 1) {
+            // Отказ: не молчим и не уходим в цикл запросов — объясняем
+            Toast.makeText(
+                this,
+                "Без разрешения на местоположение список сетей недоступен",
+                Toast.LENGTH_LONG
+            ).show()
         }
     }
 
@@ -247,9 +290,27 @@ class WifiConnectActivity : AppCompatActivity() {
             .show()
     }
 
+    /**
+     * Подключение к сети прибора. WifiNetworkSpecifier существует с API 29
+     * (P1 ревью: раньше при minSdk 21 вызов на Android 9 просто падал или
+     * тихо не работал). Ниже 29 — честное сообщение о требовании.
+     */
     private fun connect(ssid: String, password: String) {
         if (password.isBlank()) {
             showPasswordDialog(ssid)
+            return
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            AlertDialog.Builder(this)
+                .setTitle("Нужен Android 10+")
+                .setMessage(
+                    "Точечное подключение к сети прибора (WifiNetworkSpecifier) " +
+                    "работает только на Android 10 и новее. " +
+                    "На этой версии устройства используйте обычное подключение " +
+                    "к Wi-Fi системными средствами, затем вернитесь в приложение."
+                )
+                .setPositiveButton("Понятно", null)
+                .show()
             return
         }
         val req = NetworkRequest.Builder()
@@ -262,8 +323,11 @@ class WifiConnectActivity : AppCompatActivity() {
                     .build()
             ).build()
 
-        connectivity.requestNetwork(req, object : ConnectivityManager.NetworkCallback() {
+        // P1 ревью: снимаем регистрацию после первого срабатывания —
+        // повторное событие доступности не запустит опрос второй раз.
+        val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
+                try { connectivity.unregisterNetworkCallback(this) } catch (_: Exception) {}
                 PpkNetwork.network = network
                 PpkNetwork.ssid = ssid
                 KnownNetworks.save(this@WifiConnectActivity, ssid, password)
@@ -278,6 +342,7 @@ class WifiConnectActivity : AppCompatActivity() {
             }
 
             override fun onUnavailable() {
+                try { connectivity.unregisterNetworkCallback(this) } catch (_: Exception) {}
                 runOnUiThread {
                     Toast.makeText(
                         this@WifiConnectActivity,
@@ -286,13 +351,14 @@ class WifiConnectActivity : AppCompatActivity() {
                     ).show()
                 }
             }
-        })
+        }
+        connectivity.requestNetwork(req, callback)
     }
 
     // Программно выключить Wi-Fi Android 10+ запрещает — открываем системную
     // панель, где переключатель дёргается одним тапом, эфир пересканируется
     private fun openWifiPanel() {
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             try {
                 startActivity(android.content.Intent(android.provider.Settings.Panel.ACTION_INTERNET_CONNECTIVITY))
             } catch (_: Exception) {
@@ -305,20 +371,53 @@ class WifiConnectActivity : AppCompatActivity() {
         }
     }
 
-    // Сверка прибора: жив ли, сколько УСО на борту.
-    // Если по SSID нашёлся «левый» прибор или роутер — запросы останутся
-    // без ответа, и пользователь узнает об этом до заливки, а не после.
+    /**
+     * Сверка прибора: жив ли, сколько УСО на борту.
+     * Если по SSID нашёлся «левый» прибор или роутер — запросы останутся
+     * без ответа, и пользователь узнает об этом до заливки, а не после.
+     *
+     * P1 ревью: опрос теперь возвращает ПОЛНОТУ (сколько слотов ответили).
+     * Полный опрос = 250 ответов → обычный путь. Неполный → предупреждение
+     * с числом ответивших: «0 занятых» больше не выдаётся за истину,
+     * если прибор успел ответить лишь на часть слотов.
+     */
     private fun verifyDevice(network: Network) {
+        // Одноразовый запуск: второй onAvailable сюда уже не дойдёт
+        // (колбэки сняты), но страховка не помешает.
+        if (verifyStarted) return
+        verifyStarted = true
+
         PpkProbe(
             socketFactory = network.socketFactory,
-            onDone = { count ->
+            onDone = { count, answered ->
                 runOnUiThread {
-                    Toast.makeText(
-                        this,
-                        "Прибор отвечает. Занятых слотов УСО: $count",
-                        Toast.LENGTH_LONG
-                    ).show()
-                    startActivity(Intent(this@WifiConnectActivity, PpkPickActivity::class.java))
+                    if (answered >= 250) {
+                        // Полный опрос — результату доверяем
+                        Toast.makeText(
+                            this,
+                            "Прибор отвечает. Занятых слотов УСО: $count",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        startActivity(Intent(this@WifiConnectActivity, PpkPickActivity::class.java))
+                    } else {
+                        // Неполный опрос (таймаут/разрыв посреди опроса).
+                        // Показываем фактическое состояние и выбор пользователя.
+                        AlertDialog.Builder(this)
+                            .setTitle("Опрос прибора неполный")
+                            .setMessage(
+                                "Прибор ответил на $answered из 250 слотов " +
+                                "(занятых среди них: $count).\n\n" +
+                                "Список таблиц мог получиться неполным. Продолжить всё равно?"
+                            )
+                            .setPositiveButton("Продолжить") { _, _ ->
+                                startActivity(Intent(this@WifiConnectActivity, PpkPickActivity::class.java))
+                            }
+                            .setNegativeButton("Повторить") { _, _ ->
+                                verifyStarted = false
+                                verifyDevice(network)
+                            }
+                            .show()
+                    }
                 }
             },
             onFail = { msg ->
@@ -326,6 +425,7 @@ class WifiConnectActivity : AppCompatActivity() {
                     java.io.File(getExternalFilesDir(null), "crash_log.txt")
                         .appendText("${java.util.Date()}: ОПРОС: $msg\n")
                 } catch (_: Exception) {}
+                verifyStarted = false // вернёмся на экран — можно повторить
                 runOnUiThread {
                     AlertDialog.Builder(this)
                         .setTitle("Прибор не отвечает")
