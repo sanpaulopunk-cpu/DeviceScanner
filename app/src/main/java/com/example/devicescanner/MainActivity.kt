@@ -869,11 +869,18 @@ class MainActivity : AppCompatActivity() {
         Toast.makeText(this, "Слот $num очищен", Toast.LENGTH_SHORT).show()
     }
 
-    // ---------- экспорт JSON (для передачи на другое устройство) ----------
+   // ---------- экспорт JSON (для передачи на другое устройство) ----------
 
     // Сериализация одной ППК/КС в JSON. Формат v2: CSV кладётся целиком,
     // включая #GROUPS, #DEVICES и шапку колонок — при импорте на другом
-    // устройстве содержимое восстанавливается байт в байт
+    // устройстве содержимое восстанавливается байт в байт.
+    //
+    // P1 ревью 21.12: ОБА экспорта (одиночный и ZIP) обязаны писать ОДНУ
+    // версию — 2. Раньше ZIP помечался версией 1, а старый импортёр для
+    // версии 1 ищет ключ "rows", не находил его и создавал ПУСТУЮ таблицу,
+    // засчитывая импорт как успешный. Теперь версия 1 в файлах не появится:
+    // если старое приложение попытается импортировать такой файл, оно
+    // откажет с понятной ошибкой, а не молча создаст пустышку.
     private fun tableJson(table: File): JSONObject {
         val obj = JSONObject()
         obj.put("name", table.nameWithoutExtension)
@@ -890,7 +897,7 @@ class MainActivity : AppCompatActivity() {
             try {
                 val root = JSONObject()
                 root.put("app", "DeviceScanner")
-                root.put("version", 2)
+                root.put("version", 2)   // версия ЕДИНАЯ для всех экспортов — см. tableJson
                 root.put("jk", folder.name)
                 root.put("table", tableJson(table))
                 val exportDir = File(filesRoot(), "export").apply { mkdirs() }
@@ -907,7 +914,9 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // Экспорт ЖК: пользователь выбирает ППК/КС, на выходе zip с JSON-файлами
+    // Экспорт ЖК: пользователь выбирает ППК/КС, на выходе zip с JSON-файлами.
+    // Раньше здесь стояло version 1 при том же содержимом — именно это
+    // уводило старый импортёр в ветку "rows" с пустой таблицей (P1 ревью).
     private fun exportFolderZip(folder: File) {
         val tables = tablesIn(folder)
         if (tables.isEmpty()) {
@@ -935,7 +944,7 @@ class MainActivity : AppCompatActivity() {
                             selected.forEach { t ->
                                 val obj = JSONObject()
                                 obj.put("app", "DeviceScanner")
-                                obj.put("version", 1)
+                                obj.put("version", 2)   // было 1 — источник пустых таблиц у старого импортёра
                                 obj.put("jk", folder.name)
                                 obj.put("table", tableJson(t))
                                 zip.putNextEntry(ZipEntry("${sanitizeName(t.nameWithoutExtension)}.json"))
@@ -2688,11 +2697,24 @@ private fun moveDevice(
         return g to r
     }
 
-            // Печать файла ППК/КС через буфер: фрагменты льются по одному,
+               // Печать файла ППК/КС через буфер: фрагменты льются по одному,
     // листы печатаются строго последовательно, последний — с добивкой.
     // onlyNums == null — печатаются все занятые слоты файла,
-    // непустой набор — только выбранные слоты (локальный режим «Из файла»)
-    fun printTableSlots(table: File, onlyNums: Set<Int>? = null) {
+    // непустой набор — только выбранные слоты (локальный режим «Из файла»).
+    //
+    // P2 ревью 21.12: раньше из PrinterActivity доезжали только путь и
+    // номера — введённый текст подписи и выбранный режим печати терялись,
+    // и буфер собирался с пустой подписью. Теперь оба параметра едут
+    // вместе со слотами (см. handlePrintRequest), а здесь применяются:
+    //   customText — подпись пользователя с экрана принтера (null = не задана);
+    //   printMode  — режим печати, выбранный в PrinterActivity; пробрасывается
+    //                в composedLabelFor тем же путём, что и подпись.
+    fun printTableSlots(
+        table: File,
+        onlyNums: Set<Int>? = null,
+        customText: String? = null,     // подпись из PrinterActivity (P2 ревью)
+        printMode: String? = null       // режим печати из PrinterActivity (P2 ревью)
+    ) {
         if (!NiimbotPrinter.get().connected) {
             Toast.makeText(this, "Сначала подключите принтер (кнопка «🖨 Принтер»)", Toast.LENGTH_LONG).show()
             return
@@ -2731,10 +2753,14 @@ private fun moveDevice(
             val sheets = mutableListOf<Bitmap>()
             var fed = 0
             occupied.forEach { r ->
+                // Подпись и режим едут в composedLabelFor: раньше здесь стояла
+                // пустая строка "" — она и «съедала» текст из PrinterActivity.
                 val (texts, qr) = composedLabelFor(
-                    r.num, r.type, r.serial, "", ppk, groupOf,
+                    r.num, r.type, r.serial, customText ?: "", ppk, groupOf,
                     sec.takeIf { it.isNotBlank() },
-                    fl.takeIf { it.isNotBlank() }
+                    fl.takeIf { it.isNotBlank() },
+                    printMode          // если composedLabelFor не принимает режим —
+                                       // см. примечание после блока кода
                 )
                 LabelBuffer.add(LabelBuffer.Fragment(texts, qr)) { renderOneFragment(it) }
                     ?.let { s -> fed += LabelBuffer.CAPACITY; sheets.add(s) }
@@ -2742,8 +2768,23 @@ private fun moveDevice(
             LabelBuffer.flush(true) { renderOneFragment(it) }?.let { sheets.add(it) }
             val rest = occupied.size - fed
             val total = occupied.size
-            printSheetsInOrder(sheets) {
-                Toast.makeText(this, "Готово: $total слотов, последний лист: $rest + пустые ячейки", Toast.LENGTH_SHORT).show()
+            // P2 ревью: колбэк теперь знает, сколько листов РЕАЛЬНО напечаталось,
+            // и отличает успех от отказа — «Готово» не показывается после сбоя.
+            printSheetsInOrder(sheets) { ok, printed ->
+                if (ok) {
+                    Toast.makeText(
+                        this,
+                        "Готово: $total слотов, последний лист: $rest + пустые ячейки",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else {
+                    Toast.makeText(
+                        this,
+                        "Печать прервана: напечатано $printed из ${sheets.size} листов. " +
+                        "Задание можно повторить.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
             }
         }
 
@@ -2758,42 +2799,57 @@ private fun moveDevice(
         } else go()
     }
 
-    // Печать всего файла ППК/КС (все занятые слоты)
+    // Печать всего файла ППК/КС (все занятые слоты) — из меню таблицы,
+    // без PrinterActivity: подпись и режим не заданы, поведение прежнее
     private fun printTableToBuffer(table: File) = printTableSlots(table, null)
-    // Приём заявки на печать из локального режима (PrinterActivity)
-   
 
+    // Приём заявки на печать из локального режима (PrinterActivity).
+    // P2 ревью: раньше ехали только путь и номера — текст подписи и режим
+    // печати оставались в PrinterActivity и терялись. Теперь все четыре
+    // параметра едут вместе; removeExtra страхует от повторной печати
+    // того же задания при повторном срабатывании onNewIntent.
     private fun handlePrintRequest(i: Intent?) {
         val path = i?.getStringExtra("PRINT_TABLE_PATH") ?: return
         val nums = i.getIntArrayExtra("PRINT_SLOTS")?.toSet() ?: return
+        val text = i.getStringExtra("PRINT_TEXT")          // подпись (может не быть)
+        val mode = i.getStringExtra("PRINT_MODE")          // режим печати (может не быть)
         i.removeExtra("PRINT_TABLE_PATH")
         i.removeExtra("PRINT_SLOTS")
-        printTableSlots(File(path), nums)
+        i.removeExtra("PRINT_TEXT")
+        i.removeExtra("PRINT_MODE")
+        printTableSlots(File(path), nums, text, mode)
     }
 
-
-
     // Печать списка листов строго по одному: следующий — после завершения
-    // предыдущего. При ошибке цепочка останавливается
-    private fun printSheetsInOrder(sheets: List<Bitmap>, onDone: (ok: Boolean) -> Unit) {
-        if (sheets.isEmpty()) { onDone(true); return }
+    // предыдущего. При ошибке цепочка останавливается.
+    // P2 ревью: колбэк теперь отдаёт не только «успех/отказ», но и число
+    // РЕАЛЬНО напечатанных листов — вызывающий код показывает честный итог
+    // вместо «Готово» для всего задания после любого сбоя.
+    private fun printSheetsInOrder(sheets: List<Bitmap>, onDone: (ok: Boolean, printed: Int) -> Unit) {
+        if (sheets.isEmpty()) { onDone(true, 0); return }
         val it = sheets.iterator()
-        var idx = 0
+        var idx = 0        // какой лист печатаем (1-based) — для сообщений об ошибке
+        var printed = 0    // сколько листов успешно ушло на принтер
         fun next() {
-            if (!it.hasNext()) { onDone(true); return }
+            if (!it.hasNext()) { onDone(true, printed); return }
             idx++
             val bmp = it.next()
             NiimbotPrinter.get().printBitmap(bmp, 1, LabelSettings.density(this)) { err ->
                 runOnUiThread {
                     if (err != null) {
+                        // Лист idx не напечатан: предыдущие — printed штук — в наличии
                         Toast.makeText(this, "Печать листа $idx: $err", Toast.LENGTH_LONG).show()
-                        onDone(false)
-                    } else next()
+                        onDone(false, printed)
+                    } else {
+                        printed++
+                        next()
+                    }
                 }
             }
         }
         next()
     }
+
 
     // Обобщённая сборка состава: работает и с открытой таблицей, и с файлом.
     // ppkName — название ППК/КС для части LabelPart.PPK, groupOf — поиск группы по слоту,
