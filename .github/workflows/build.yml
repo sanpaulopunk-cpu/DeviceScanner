@@ -108,7 +108,10 @@ jobs:
   ios:
     name: iOS · Tests and iPhone simulator
     if: github.ref == 'refs/heads/test/prime-android'
-    runs-on: macos-26
+    concurrency:
+      group: prime-iphone-${{ github.ref }}
+      cancel-in-progress: true
+    runs-on: macos-15-intel
     timeout-minutes: 20
     permissions:
       contents: read
@@ -140,5 +143,47 @@ jobs:
             ios/preview/*.png
             ios/preview/PRIME-iPhone.html
             ios/preview/PRIME-iOS-demo.html
+          if-no-files-found: warn
+          retention-days: 30
+
+  webkit:
+    name: iOS · Offline interface in WebKit (Linux)
+    if: github.ref == 'refs/heads/test/prime-android'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check Swift syntax and build the standalone page
+        run: |
+          swiftc -frontend -parse -target arm64-apple-ios16.0-simulator -D DEBUG App/*.swift Tests/SimulatorCheck.swift
+          python3 build.py
+          python3 -m unittest discover -s Tests -p '*_test.py'
+          for suite in Tests/*.mjs; do node "$suite"; done
+          mkdir -p web-preview
+          cp App/DeviceScanner.html web-preview/PRIME-iOS-demo.html
+      - name: Install WebKit
+        run: |
+          npm install --prefix "$RUNNER_TEMP/qa" --ignore-scripts --no-audit --no-fund playwright@1.58.2
+          "$RUNNER_TEMP/qa/node_modules/.bin/playwright" install --with-deps webkit
+      - name: Exercise the Windows demo in WebKit
+        run: |
+          NODE_PATH="$RUNNER_TEMP/qa/node_modules" node Tests/browser.cjs
+          python3 Tests/gallery.py --webkit
+      - name: Save browser preview separately from iPhone screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: PRIME-WebKit-b${{ github.run_number }}
+          path: ios/web-preview/
           if-no-files-found: warn
           retention-days: 30

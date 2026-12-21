@@ -2,8 +2,10 @@
 from base64 import b64encode
 from pathlib import Path
 import os
+import sys
 
-root = Path('preview')
+web = '--webkit' in sys.argv
+root = Path('web-preview' if web else 'preview')
 screens = [
     ('home', 'Объекты', 'На карточке прибора видны готовые слоты и те, где ещё нет HEX.'),
     ('table', 'Таблица ППК', 'В учебной таблице 12 слотов. Можно отфильтровать строки без HEX и свободные места.'),
@@ -63,5 +65,8 @@ window.onkeydown=e=>{
  if(e.key==='ArrowLeft')select(index-1);
 };
 </script></body></html>"""
-(root / 'PRIME-iPhone.html').write_text(html.replace('RUN_NO', run).replace('BUTTONS', ''.join(buttons))
+if web:
+    html = html.replace('Симулятор iPhone', 'WebKit · браузер').replace('Шесть снимков из приложения с учебными данными.', 'Браузерная проверка интерфейса на учебных данных. Размер окна 393 × 852.')
+    html = html.replace('тёмным оформлением iOS', 'тёмным оформлением браузера')
+(root / ('PRIME-WebKit.html' if web else 'PRIME-iPhone.html')).write_text(html.replace('RUN_NO', run).replace('BUTTONS', ''.join(buttons))
                                       .replace('IMAGES', ''.join(images)), encoding='utf-8')
