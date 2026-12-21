@@ -1,0 +1,66 @@
+#if DEBUG && targetEnvironment(simulator)
+import WebKit
+
+// GitHub uses a clean simulator. No test hooks are compiled for a physical device.
+@MainActor
+func checkPreview(_ web: WKWebView) {
+    guard let screen = ProcessInfo.processInfo.environment["PRIME_PREVIEW"],
+          ["home", "table", "wizard", "slots", "print", "dark"].contains(screen) else { return }
+    let marker = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("prime-check.txt")
+    web.callAsyncJavaScript("""
+        const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+        const get = selector => document.querySelector(selector);
+        const assertUI = (ok, message) => { if (!ok) throw Error(message); };
+        const clickText = (selector, title) => {
+            const button = Array.from(document.querySelectorAll(selector)).find(b => b.textContent.trim() === title);
+            assertUI(button, title);
+            button.click();
+        };
+        try {
+            for (let i = 0; i < 100 && !get('#main .brand'); i++) await delay(100);
+            assertUI(get('#main .brand')?.textContent.includes('PRIME ПНР'), 'home');
+            assertUI(get('#main .pill')?.textContent === 'Демо' && window.webkit.messageHandlers.device, 'demo');
+            assertUI(get('#main .brand img')?.naturalWidth > 0, 'logo');
+            if (screenName === 'dark') assertUI(document.documentElement.dataset.theme === 'dark', 'theme');
+            if (screenName === 'table') {
+                clickText('#nav button', 'Таблица');
+                assertUI(document.querySelectorAll('#list .slot').length === 12, 'table rows');
+            }
+            if (screenName === 'wizard' || screenName === 'slots') {
+                clickText('#main button', 'Мастер этажей');
+                assertUI(get('#sheet[open] #first')?.value === '1', 'first apartment');
+                if (screenName === 'slots') {
+                    clickText('#sheet button', 'Настроить группы и слоты');
+                    clickText('#sheet button', 'Сетка');
+                    assertUI(document.querySelectorAll('#wfGrid button').length === 250, 'grid');
+                    assertUI(get('[data-slot="2"]').disabled, 'reserved slot');
+                    get('[data-slot="11"]').click();
+                    assertUI(get('[data-slot="11"]').getAttribute('aria-pressed') === 'true', 'selection');
+                }
+            }
+            if (screenName === 'print') {
+                get('[aria-label="Настройки печати"]').click();
+                for (const [id, value] of [['#lpSize', '70×40'], ['#lpQR', 'pair']]) {
+                    get(id).value = value;
+                    get(id).dispatchEvent(new Event('change'));
+                    assertUI(get(id).value === value, id);
+                }
+                assertUI(get('#labelCanvas').width > 300 && !get('#err').textContent, 'sheet preview');
+            }
+            document.activeElement?.blur();
+            await delay(350);
+            return 'OK';
+        } catch (error) {
+            return 'FAIL ' + error.message;
+        }
+        """, arguments: ["screenName": screen], in: nil, in: .page) { result in
+            let status: String
+            switch result {
+            case .success(let value): status = value as? String ?? "Missing result"
+            case .failure(let error): status = error.localizedDescription
+            }
+            try? status.write(to: marker, atomically: true, encoding: .utf8)
+        }
+}
+#endif

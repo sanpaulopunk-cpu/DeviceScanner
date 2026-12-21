@@ -1,0 +1,228 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+        AA0000000000000000000008 = {
+            isa = "PBXFileReference";
+            lastKnownFileType = "sourcecode.swift";
+            path = "Tests/SimulatorCheck.swift";
+            sourceTree = "SOURCE_ROOT";
+        };
+        AA0000000000000000000010 = {
+            isa = "PBXBuildFile";
+            fileRef = "AA0000000000000000000008";
+        };
+		AA0000000000000000000001 = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "sourcecode.swift";
+			path = "DeviceScannerApp.swift";
+			sourceTree = "<group>";
+		};
+		AA000000000000000000000B = {
+			isa = "PBXBuildFile";
+			fileRef = "AA0000000000000000000001";
+		};
+		AA0000000000000000000002 = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "sourcecode.swift";
+			path = "ScanController.swift";
+			sourceTree = "<group>";
+		};
+		AA000000000000000000000C = {
+			isa = "PBXBuildFile";
+			fileRef = "AA0000000000000000000002";
+		};
+		AA0000000000000000000007 = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "sourcecode.swift";
+			path = "PrinterBluetooth.swift";
+			sourceTree = "<group>";
+		};
+		AA000000000000000000000F = {
+			isa = "PBXBuildFile";
+			fileRef = "AA0000000000000000000007";
+		};
+		AA0000000000000000000003 = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "text.html";
+			path = "DeviceScanner.html";
+			sourceTree = "<group>";
+		};
+		AA000000000000000000000D = {
+			isa = "PBXBuildFile";
+			fileRef = "AA0000000000000000000003";
+		};
+		AA0000000000000000000004 = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "folder.assetcatalog";
+			path = "Assets.xcassets";
+			sourceTree = "<group>";
+		};
+		AA000000000000000000000E = {
+			isa = "PBXBuildFile";
+			fileRef = "AA0000000000000000000004";
+		};
+		AA0000000000000000000005 = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "text.plist.xml";
+			path = "Info.plist";
+			sourceTree = "<group>";
+		};
+		AA0000000000000000000006 = {
+			isa = "PBXFileReference";
+			explicitFileType = "wrapper.application";
+			includeInIndex = 0;
+			path = "DeviceScanner.app";
+			sourceTree = "BUILT_PRODUCTS_DIR";
+		};
+		AA0000000000000000000014 = {
+			isa = "PBXGroup";
+			children = ("AA0000000000000000000015", "AA0000000000000000000016", "AA0000000000000000000008");
+			sourceTree = "<group>";
+		};
+		AA0000000000000000000015 = {
+			isa = "PBXGroup";
+			children = ("AA0000000000000000000001", "AA0000000000000000000002", "AA0000000000000000000007", "AA0000000000000000000003", "AA0000000000000000000004", "AA0000000000000000000005");
+			path = "App";
+			sourceTree = "<group>";
+		};
+		AA0000000000000000000016 = {
+			isa = "PBXGroup";
+			children = ("AA0000000000000000000006");
+			name = "Products";
+			sourceTree = "<group>";
+		};
+		AA000000000000000000001E = {
+			isa = "PBXSourcesBuildPhase";
+			buildActionMask = 2147483647;
+			files = ("AA000000000000000000000B", "AA000000000000000000000C", "AA000000000000000000000F", "AA0000000000000000000010");
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AA000000000000000000001F = {
+			isa = "PBXResourcesBuildPhase";
+			buildActionMask = 2147483647;
+			files = ("AA000000000000000000000D", "AA000000000000000000000E");
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AA0000000000000000000020 = {
+			isa = "PBXFrameworksBuildPhase";
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AA0000000000000000000028 = {
+			isa = "PBXNativeTarget";
+			buildConfigurationList = "AA0000000000000000000033";
+			buildPhases = ("AA000000000000000000001E", "AA0000000000000000000020", "AA000000000000000000001F");
+			buildRules = ();
+			dependencies = ();
+			name = "DeviceScanner";
+			productName = "DeviceScanner";
+			productReference = "AA0000000000000000000006";
+			productType = "com.apple.product-type.application";
+		};
+		AA0000000000000000000029 = {
+			isa = "PBXProject";
+			attributes = {
+				LastSwiftUpdateCheck = "1600";
+				LastUpgradeCheck = "1600";
+				TargetAttributes = {
+					AA0000000000000000000028 = {
+						CreatedOnToolsVersion = "16.0";
+					};
+				};
+			};
+			buildConfigurationList = "AA0000000000000000000032";
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = "ru";
+			hasScannedForEncodings = 0;
+			knownRegions = ("ru", "en", "Base");
+			mainGroup = "AA0000000000000000000014";
+			productRefGroup = "AA0000000000000000000016";
+			projectDirPath = "";
+			projectRoot = "";
+			targets = ("AA0000000000000000000028");
+		};
+		AA0000000000000000000032 = {
+			isa = "XCConfigurationList";
+			buildConfigurations = ("AA000000000000000000003C", "AA000000000000000000003D");
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = "Release";
+		};
+		AA0000000000000000000033 = {
+			isa = "XCConfigurationList";
+			buildConfigurations = ("AA000000000000000000003E", "AA000000000000000000003F");
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = "Release";
+		};
+		AA000000000000000000003C = {
+			isa = "XCBuildConfiguration";
+			name = "Debug";
+			buildSettings = {
+				SDKROOT = "iphoneos";
+				IPHONEOS_DEPLOYMENT_TARGET = "16.0";
+				SWIFT_VERSION = "5.0";
+				CLANG_ENABLE_MODULES = "YES";
+				CLANG_ENABLE_OBJC_ARC = "YES";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				DEBUG_INFORMATION_FORMAT = "dwarf";
+				ENABLE_TESTABILITY = "YES";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG";
+				ONLY_ACTIVE_ARCH = "YES";
+			};
+		};
+		AA000000000000000000003E = {
+			isa = "XCBuildConfiguration";
+			name = "Debug";
+			buildSettings = {
+				PRODUCT_NAME = "DeviceScanner";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.example.devicescanner.pnr.ios";
+				CODE_SIGN_STYLE = "Automatic";
+				INFOPLIST_FILE = "App/Info.plist";
+				GENERATE_INFOPLIST_FILE = "NO";
+				CURRENT_PROJECT_VERSION = "5";
+				MARKETING_VERSION = "0.5.0";
+				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
+				TARGETED_DEVICE_FAMILY = "1";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = "NO";
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks");
+			};
+		};
+		AA000000000000000000003D = {
+			isa = "XCBuildConfiguration";
+			name = "Release";
+			buildSettings = {
+				SDKROOT = "iphoneos";
+				IPHONEOS_DEPLOYMENT_TARGET = "16.0";
+				SWIFT_VERSION = "5.0";
+				CLANG_ENABLE_MODULES = "YES";
+				CLANG_ENABLE_OBJC_ARC = "YES";
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+			};
+		};
+		AA000000000000000000003F = {
+			isa = "XCBuildConfiguration";
+			name = "Release";
+			buildSettings = {
+				PRODUCT_NAME = "DeviceScanner";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.example.devicescanner.pnr.ios";
+				CODE_SIGN_STYLE = "Automatic";
+				INFOPLIST_FILE = "App/Info.plist";
+				GENERATE_INFOPLIST_FILE = "NO";
+				CURRENT_PROJECT_VERSION = "5";
+				MARKETING_VERSION = "0.5.0";
+				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
+				TARGETED_DEVICE_FAMILY = "1";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = "NO";
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks");
+			};
+		};
+	};
+	rootObject = "AA0000000000000000000029";
+}

@@ -1,0 +1,8 @@
+/App/DeviceScanner.html
+/Interface/catalog.js
+/build/
+/preview/
+__pycache__/
+xcuserdata/
+*.xcuserstate
+.DS_Store

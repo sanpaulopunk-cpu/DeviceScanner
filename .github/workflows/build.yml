@@ -7,9 +7,30 @@ permissions:
 
 jobs:
   build:
+    name: Android · Tests and APK
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Check for PRIME Android changes
+        id: prime
+        if: github.event_name == 'push' && github.ref == 'refs/heads/test/prime-android'
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          if [[ "$BEFORE" != "0000000000000000000000000000000000000000" ]]; then
+            if ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+              git fetch --no-tags --depth=1 origin "$BEFORE"
+            fi
+            if git diff --quiet "$BEFORE" "$GITHUB_SHA" -- . ':(exclude)ios/**' ':(exclude).github/workflows/build.yml'; then
+              echo 'Only iOS or CI changed. Testing Android without publishing a new version.'
+              exit 0
+            fi
+          fi
+          echo 'publish=true' >> "$GITHUB_OUTPUT"
 
       - name: Set up JDK
         uses: actions/setup-java@v4
@@ -69,7 +90,7 @@ jobs:
           cp "$apk" "PRIME-Test-b$GITHUB_RUN_NUMBER.apk"
 
       - name: Publish only to the PRIME preview channel
-        if: github.event_name == 'push' && github.ref == 'refs/heads/test/prime-android'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/test/prime-android' && steps.prime.outputs.publish == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: prime-b${{ github.run_number }}
@@ -83,3 +104,40 @@ jobs:
             Тестовая сборка PRIME ПНР для Android. Устанавливается поверх предыдущих версий PRIME Тест.
             Канал обновлений и данные отделены от основного приложения DeviceScanner.
             Проверяйте подключение к ППК и КС на испытательном стенде.
+
+  ios:
+    name: iOS · Tests and iPhone simulator
+    if: github.ref == 'refs/heads/test/prime-android'
+    runs-on: macos-15
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Generate the shared catalogue and test the interface
+        run: |
+          python3 build.py
+          python3 -m unittest discover -s Tests -p '*_test.py'
+          for suite in Tests/*.mjs; do node "$suite"; done
+      - name: Build, launch and verify PRIME on iPhone
+        run: |
+          xcodebuild -version
+          bash Tests/simulator.sh
+      - name: Save simulator screenshots and the offline Windows demo
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: PRIME-iPhone-b${{ github.run_number }}
+          path: |
+            ios/preview/*.png
+            ios/preview/PRIME-iOS-demo.html
+          if-no-files-found: warn
+          retention-days: 30
