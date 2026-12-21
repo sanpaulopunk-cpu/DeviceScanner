@@ -88,6 +88,7 @@ class UsoConfigWriter(
     private val ADDR = 222         // служебный регистр (магия разрешения записи)
     private val START_MAGIC = 286331153 // 0x11111111 — «конфигурация разблокирована»
     private val WINDOW = 8         // сколько команд в полёте одновременно
+    var cleanInternalSlots: List<Int> = emptyList() // слоты 249..252 к очистке перед заливкой
 
     // Флаги «что заливать». Стерание идёт всегда, а вот эти блоки — по желанию.
     // Сейчас всё выключено: нужны только серийник, тип, группа и имя.
@@ -153,6 +154,18 @@ class UsoConfigWriter(
 
         // Разрешаем изменение конфигурации
         out.add(Cmd(0, """{"addr":$ADDR,"write":0,"value":$START_MAGIC}"""))
+        // ── Фаза 0: очистка внутренних сущностей ППК (249..252) ──
+// По политике проекта при ПНР они не привязываются — стираем в ноль.
+// Список слотов передаётся снаружи (из экрана заливки): где какие
+// записи 249..252 — знает тот, кто читал список устройств.
+for (slot in cleanInternalSlots) {
+    val base = USO_BASE + slot * SLOT_SIZE
+    for (off in 0 until SLOT_SIZE) {
+        val reg = base + off
+        out.add(if (off == 10 || off == 11) Cmd(reg, cmdStr(reg, ""))
+                else Cmd(reg, cmd(reg, 0)))
+    }
+}
 
         for (d in devices) {
             // base — первый регистр текущего слота
