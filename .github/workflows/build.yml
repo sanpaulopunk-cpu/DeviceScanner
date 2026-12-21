@@ -53,3 +53,33 @@ jobs:
         with:
           name: DeviceScanner-debug
           path: app/build/outputs/apk/debug/*.apk
+
+      - name: Verify the PRIME pilot APK before publishing
+        if: github.event_name == 'push' && github.ref == 'refs/heads/test/prime-android'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)"
+          apk="app/build/outputs/apk/debug/app-debug.apk"
+          "$sdk" verify --print-certs "$apk" > "$RUNNER_TEMP/prime-cert.txt"
+          grep -Fiq '925d11a91fc12bbf34d220032ca9f43cd560b76e1a2fee84d4b473ab78d52ce3' "$RUNNER_TEMP/prime-cert.txt"
+          "$(dirname "$sdk")/aapt" dump badging "$apk" > "$RUNNER_TEMP/prime-meta.txt"
+          grep -Fq "package: name='com.example.devicescanner.primepilot'" "$RUNNER_TEMP/prime-meta.txt"
+          grep -Fq "versionName='1.0-b$GITHUB_RUN_NUMBER'" "$RUNNER_TEMP/prime-meta.txt"
+          cp "$apk" "PRIME-Test-b$GITHUB_RUN_NUMBER.apk"
+
+      - name: Publish only to the PRIME preview channel
+        if: github.event_name == 'push' && github.ref == 'refs/heads/test/prime-android'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: prime-b${{ github.run_number }}
+          name: PRIME ПНР · b${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          prerelease: true
+          make_latest: 'false'
+          fail_on_unmatched_files: true
+          files: PRIME-Test-b${{ github.run_number }}.apk
+          body: |
+            Тестовая сборка PRIME ПНР для Android. Устанавливается поверх предыдущих версий PRIME Тест.
+            Канал обновлений и данные отделены от основного приложения DeviceScanner.
+            Проверяйте подключение к ППК и КС на испытательном стенде.

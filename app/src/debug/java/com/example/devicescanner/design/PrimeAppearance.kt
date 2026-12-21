@@ -19,8 +19,10 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import com.example.devicescanner.R
+import com.example.devicescanner.data.Updater
+import androidx.appcompat.app.AppCompatActivity
 
-/** Debug-only appearance. No changes to listeners, input values, navigation or storage. */
+/** PRIME pilot styling and one-tap update check via the version badge. */
 class PrimeAppearance : Application(), Application.ActivityLifecycleCallbacks {
     override fun onCreate() {
         super.onCreate()
@@ -32,7 +34,9 @@ class PrimeAppearance : Application(), Application.ActivityLifecycleCallbacks {
         if (root.getTag(R.id.prime_styled) != null) return
         val appearance = ScreenAppearance(root, activity.javaClass.simpleName)
         root.setTag(R.id.prime_styled, appearance)
-        appearance.start()
+        appearance.start {
+            if (activity is AppCompatActivity) Updater.check(activity, manual = true)
+        }
     }
     override fun onActivityDestroyed(activity: Activity) {
         val root = activity.findViewById<ViewGroup>(android.R.id.content) ?: return
@@ -57,14 +61,14 @@ private class ScreenAppearance(private val root: ViewGroup, private val screen: 
     private var header: TextView? = null
     private var scrolling: ScrollView? = null
 
-    fun start() {
+    fun start(checkForUpdate: () -> Unit) {
         val content = root.getChildAt(0) ?: return
         when (screen) {
             "HubActivity" -> {
                 val center = (content as? LinearLayout)?.getChildAt(0) as? FrameLayout ?: return
                 val start = center.getChildAt(0) as? Button ?: return
-                // Keep the original action and the existing, clickable version indicator.
-                center.addView(hero("DeviceScanner"), FrameLayout.LayoutParams(fill,wrap,Gravity.CENTER).apply {
+                // Keep the original start action and the version badge.
+                center.addView(hero(context.getString(R.string.prime_title)), FrameLayout.LayoutParams(fill,wrap,Gravity.CENTER).apply {
                     bottomMargin = dp(78)
                 })
                 start.layoutParams = FrameLayout.LayoutParams(fill,wrap,Gravity.CENTER).apply { topMargin=dp(114) }
@@ -124,6 +128,8 @@ private class ScreenAppearance(private val root: ViewGroup, private val screen: 
             for(i in 0 until root.childCount) {
                 val chip=root.getChildAt(i)
                 if(chip is TextView && chip !is Button && chip.text.startsWith("v")) {
+                    chip.contentDescription = "Проверить обновления PRIME ПНР. Версия " + chip.text
+                    chip.setOnClickListener { checkForUpdate() }
                     chip.setBackgroundResource(R.drawable.prime_soft)
                     chip.setTextColor(color(R.color.accent))
                     chip.setPadding(dp(9),dp(5),dp(9),dp(5))
@@ -181,7 +187,7 @@ private class ScreenAppearance(private val root: ViewGroup, private val screen: 
     override fun onGlobalLayout() {
         val list=dynamic ?: return
         header?.let {
-            val label=if(scrolling?.visibility==View.VISIBLE) "DeviceScanner" else "Сканирование"
+            val label=if(scrolling?.visibility==View.VISIBLE) context.getString(R.string.prime_title) else "Сканирование"
             if(it.text.toString()!=label)it.text=label
         }
         if(!list.isShown)return
