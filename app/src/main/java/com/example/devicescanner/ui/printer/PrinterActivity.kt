@@ -264,7 +264,10 @@ class PrinterActivity : AppCompatActivity(), NiimbotPrinter.Listener {
                 }
                 val custom = etCustom.text.toString().trim()
                 when {
-                    rbFile.isChecked -> pickFile()
+                    // P2 ревью: подпись (etCustom) должна доехать до печати из файла.
+// Раньше custom читался здесь и оставался в лямбде — pickFile() про него
+// не знал, и буфер собирался с пустой подписью CUSTOM.
+rbFile.isChecked -> pickFile(custom)
                     rbList.isChecked -> {
                         val texts = etList.text.toString().lines()
                             .map { it.trim() }.filter { it.isNotEmpty() }
@@ -473,7 +476,10 @@ class PrinterActivity : AppCompatActivity(), NiimbotPrinter.Listener {
         return out.sortedBy { it.first }
     }
 
-    private fun pickFile() {
+   // Выбор ППК/КС для печати из файла.
+    // custom — подпись пользователя из локального диалога; она живёт
+    // только в цепочке вызовов до интента в MainActivity (см. chooseSlots).
+    private fun pickFile(custom: String) {
         val tables = allTables()
         if (tables.isEmpty()) {
             Toast.makeText(this, "Нет ни одной ППК/КС в хранилище приложения", Toast.LENGTH_LONG).show()
@@ -482,12 +488,12 @@ class PrinterActivity : AppCompatActivity(), NiimbotPrinter.Listener {
         val names = tables.map { (f, t, n) -> "${f.name} / ${t.nameWithoutExtension} (слотов: $n)" }.toTypedArray()
         AlertDialog.Builder(this)
             .setTitle("Выберите ППК/КС")
-            .setItems(names) { _, which -> chooseSlots(tables[which].second) }
+            .setItems(names) { _, which -> chooseSlots(tables[which].second, custom) }
             .setNegativeButton("Отмена", null)
             .show()
     }
 
-    private fun chooseSlots(file: File) {
+        private fun chooseSlots(file: File, custom: String) {
         val slots = parseSlots(file)
         if (slots.isEmpty()) {
             Toast.makeText(this, "В файле нет заполненных слотов", Toast.LENGTH_LONG).show()
@@ -507,16 +513,25 @@ class PrinterActivity : AppCompatActivity(), NiimbotPrinter.Listener {
                     return@setPositiveButton
                 }
                 // Печать через MainActivity: состав наклейки собирается той же
-                // composedLabelFor, что и в автоматизированном режиме
+                // composedLabelFor, что и в автоматизированном режиме.
+                //
+                // P2 ревью: вместе с путём и номерами едет и подпись.
+                // Пустая строка — легитимное значение («подписи нет»):
+                // в MainActivity она применится как пустая CUSTOM, как и раньше.
+                // Режим печати дополнительно не передаём: состав и размер
+                // живут в LabelSettings (глобальные настройки), они до
+                // MainActivity доезжают сами и не теряются.
                 val i = Intent(this, MainActivity::class.java)
                     .putExtra("PRINT_TABLE_PATH", file.absolutePath)
                     .putExtra("PRINT_SLOTS", nums.toIntArray())
+                    .putExtra("PRINT_TEXT", custom)
                     .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 startActivity(i)
             }
             .setNegativeButton("Отмена", null)
             .show()
     }
+
 
     private fun printSelectedSlots(
         ppkName: String,
