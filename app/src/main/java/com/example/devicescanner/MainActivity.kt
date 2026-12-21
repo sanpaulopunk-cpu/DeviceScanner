@@ -21,6 +21,8 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import com.example.devicescanner.data.SiteArchiveImport
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.camera.core.Camera
@@ -124,6 +126,10 @@ class MainActivity : AppCompatActivity() {
     private var currentFolder: File? = null // ЖК/Дом, в котором мы сейчас находимся
     private var currentSection: String = ""  // секция текущей ППК/КС
     private var currentFloor: String = ""    // этаж текущей ППК/КС
+    private var siteDialog: AlertDialog? = null
+    private val sitePicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { files ->
+        if (files.isNotEmpty()) previewSites(files.distinct())
+    }
     private var importTarget: File? = null  // ЖК/Дом, в который идёт импорт
     private var amrBaseHex: String? = null   // HEX базы блока АМР-4, открытого в мастере
 
@@ -991,6 +997,82 @@ class MainActivity : AppCompatActivity() {
 
     // ---------- импорт (JSON, zip с JSON, одиночный csv) ----------
 
+    // Импорт с корневого экрана. Отдельный выбор файлов не требует текущего ЖК.
+    private fun chooseSites() {
+        try {
+            // Мессенджеры и файловые менеджеры часто дают ZIP общий MIME-тип.
+            sitePicker.launch(arrayOf("*/*"))
+        } catch (_: android.content.ActivityNotFoundException) {
+            Toast.makeText(this, "Не удалось открыть приложение «Файлы».", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun <T> siteTask(title: String, work: () -> T, done: (T) -> Unit) {
+        siteDialog = AlertDialog.Builder(this).setTitle(title)
+            .setView(android.widget.ProgressBar(this).apply {
+                setPadding(px(24), px(18), px(24), px(26))
+            }).setCancelable(false).show()
+        exportExecutor.execute {
+            val result = runCatching { work() }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                siteDialog?.dismiss()
+                siteDialog = null
+                result.fold(onSuccess = done, onFailure = {
+                    showFolderList()
+                    siteDialog = AlertDialog.Builder(this).setTitle("Не удалось завершить импорт")
+                        .setMessage("Проверьте доступ к файлам и свободное место. Существующие таблицы не перезаписываются.")
+                        .setPositiveButton("Закрыть", null).show()
+                })
+            }
+        }
+    }
+
+    private fun previewSites(uris: List<Uri>) {
+        val importer = SiteArchiveImport(filesRoot(), cacheDir, MAX_FOLDERS, MAX_TABLES, MAX_ROWS, serviceDirs)
+        siteTask("Проверяю файлы (${uris.size})…", {
+            val sources = uris.mapIndexed { i, uri ->
+                val label = runCatching {
+                    val column = android.provider.OpenableColumns.DISPLAY_NAME
+                    contentResolver.query(uri, arrayOf(column), null, null, null)?.use { c ->
+                        if (c.moveToFirst()) c.getString(0) else null
+                    }
+                }.getOrNull()?.takeIf { it.isNotBlank() } ?: "Архив ${i + 1}.zip"
+                SiteArchiveImport.Source(label) {
+                    contentResolver.openInputStream(uri) ?: throw java.io.IOException()
+                }
+            }
+            importer.prepare(sources)
+        }) { plan ->
+            val dialog = AlertDialog.Builder(this).setTitle("Импорт ЖК")
+                .setMessage(plan.summary())
+            if (plan.tables.isEmpty()) {
+                dialog.setPositiveButton("Закрыть", null)
+            } else {
+                dialog.setNegativeButton("Отмена", null)
+                dialog.setPositiveButton("Добавить") { _, _ ->
+                    siteTask("Добавляю ЖК…", { importer.save(plan) }) { result ->
+                        showFolderList()
+                        listScroll.scrollTo(0, 0)
+                        val message = buildString {
+                            append("Создано ЖК: ${result.created}\nДобавлено ППК/КС: ${result.imported}")
+                            val skipped = plan.duplicates + plan.limited + result.skipped
+                            if (skipped > 0) append("\nПропущено: $skipped")
+                            if (plan.errors > 0) append("\nОшибок чтения: ${plan.errors}")
+                            if (result.failed > 0) append("\nНе удалось сохранить: ${result.failed}. Проверьте свободное место.")
+                        }
+                        siteDialog = AlertDialog.Builder(this).setTitle("Результат импорта")
+                            .setMessage(message).setPositiveButton("К списку ЖК", null).show()
+                    }
+                }
+            }
+            val preview = dialog.create()
+            preview.setOnDismissListener { if (siteDialog === preview) siteDialog = null }
+            siteDialog = preview
+            preview.show()
+        }
+    }
+
     // Выбор файла для импорта в указанный ЖК/Дом
     private fun importInto(folder: File) {
         importTarget = folder
@@ -1412,29 +1494,25 @@ if (requestCode == REQ_AMR) {
         val folders = allFolders()
         listContent.removeAllViews()
 
-        // Принтер и настройки печати доступны всегда, даже без ЖК/Дом
+        listContent.addView(sectionHeader("ЖК/Дом (${folders.size} из $MAX_FOLDERS)"))
+        listContent.addView(listItemButton("＋ Создать ЖК/Дом") { createFolder() })
+        listContent.addView(listItemButton(getString(R.string.import_sites_label)) { chooseSites() }.apply {
+            id = R.id.import_sites
+        })
         listContent.addView(listItemButton("🖨 Принтер") {
             startActivity(Intent(this, PrinterActivity::class.java))
         })
         listContent.addView(listItemButton("⚙ Настройки печати") {
             PrintSettingsDialog.show(this)
         })
-
-        if (folders.isEmpty()) {
-            listContent.addView(sectionHeader("ЖК/Дом (0 из $MAX_FOLDERS)"))
-            listContent.addView(listItemButton("＋ Создать ЖК/Дом") { createFolder() })
-        } else {
-            listContent.addView(sectionHeader("ЖК/Дом (${folders.size} из $MAX_FOLDERS)"))
-            folders.forEach { f ->
-                listContent.addView(
-                    listItemRow(
-                        "${f.name} — ППК/КС: ${tablesIn(f).size} из $MAX_TABLES",
-                        onClick = { showTableList(f) },
-                        onMenu = { showFolderMenu(f) }
-                    )
+        folders.forEach { f ->
+            listContent.addView(
+                listItemRow(
+                    "${f.name} — ППК/КС: ${tablesIn(f).size} из $MAX_TABLES",
+                    onClick = { showTableList(f) },
+                    onMenu = { showFolderMenu(f) }
                 )
-            }
-            listContent.addView(listItemButton("＋ Создать ЖК/Дом") { createFolder() })
+            )
         }
         listScroll.visibility = View.VISIBLE
     }
@@ -2980,6 +3058,8 @@ private fun moveDevice(
     }
 
     override fun onDestroy() {
+        siteDialog?.dismiss()
+        siteDialog = null
         stopAutoFocusLoop()
         super.onDestroy()
         scanning = false

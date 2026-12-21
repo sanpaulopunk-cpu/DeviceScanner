@@ -204,12 +204,13 @@ private class ScreenAppearance(private val root: ViewGroup, private val screen: 
                     val back=primary.text.startsWith("←")
                     styleButton(primary,create)
                     if(!create)primary.gravity=Gravity.CENTER_VERTICAL or Gravity.START
-                    if(back||primary.text.toString()=="Сервер ПНР"){
+                    if(back || item.id == R.id.import_sites || primary.text.toString()=="Сервер ПНР"){
                         primary.setBackgroundResource(R.drawable.prime_soft)
                         primary.setTextColor(color(R.color.accent))
                     }
                     val more=item.getChildAt(1) as? Button
                     val icon=when {
+                        item.id == R.id.import_sites -> R.drawable.prime_import
                         primary.text.toString()=="Сервер ПНР" -> R.drawable.prime_server
                         more!=null && primary.text.contains("занято слотов") -> R.drawable.prime_panel
                         more!=null -> R.drawable.prime_house
