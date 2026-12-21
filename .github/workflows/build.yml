@@ -1,55 +1,48 @@
-name: Build APK
-on: [push, workflow_dispatch]
-
-# Разрешаем action'у создавать релизы и теги
+name: PRIME Server for Windows
+on:
+  push:
+    branches: [test/prime-server]
+    paths: ['server/**', '.github/workflows/build.yml']
+  workflow_dispatch:
 permissions:
-  contents: write
-
+  contents: read
 jobs:
-  build:
-    runs-on: ubuntu-latest
+  package:
+    if: github.ref == 'refs/heads/test/prime-server'
+    runs-on: windows-latest
+    timeout-minutes: 18
+    defaults:
+      run:
+        working-directory: server
+        shell: pwsh
+    env:
+      PYTHONUTF8: '1'
     steps:
       - uses: actions/checkout@v4
-
-      - name: Set up JDK
-        uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
-          java-version: '17'
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+          persist-credentials: false
+      - uses: actions/setup-python@v5
         with:
-          gradle-version: '8.7'
-
-      - name: Decode keystore
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-        run: echo "$KEYSTORE_BASE64" | base64 -d > app/debug.keystore
-      - name: Show signing cert fingerprint
-        env:
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          python-version: '3.12'
+          architecture: x64
+      - name: Prepare desktop and web assets
+        run: python build.py
+      - name: Test local HTTP and permissions
+        run: python -m unittest discover -s Tests -p '*.py'
+      - name: Install packaging tools
+        run: python -m pip install --disable-pip-version-check pyinstaller==6.16.0
+      - name: Package GUI, local server and Python runtime
+        run: python -m PyInstaller --clean --noconfirm --onefile --windowed --noupx --name PRIME-Server --add-data "Admin:Admin" --add-data "App/DeviceScanner.html:App" --add-data "Interface:Interface" prime_server.py
+      - name: Verify packaged EXE on a temporary database
         run: |
-          keytool -list -v -keystore app/debug.keystore -storepass "$KEYSTORE_PASSWORD" | grep -E "SHA1|SHA256|Alias name"
-
-      - name: Build debug APK
-        run: gradle assembleDebug --no-daemon
-        env:
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-
-      - name: Publish to Releases
-        if: github.ref == 'refs/heads/main'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: b${{ github.run_number }}
-          name: DeviceScanner b${{ github.run_number }}
-          files: app/build/outputs/apk/debug/*.apk
-
-      - name: Upload APK
+          $p = Start-Process -FilePath '.\dist\PRIME-Server.exe' -ArgumentList '--self-test' -PassThru
+          if (-not $p.WaitForExit(90000)) { $p.Kill($true); throw 'Smoke test timed out' }
+          if ($p.ExitCode -ne 0) { throw "Self-test failed with code $($p.ExitCode)" }
+          Get-FileHash -Algorithm SHA256 '.\dist\PRIME-Server.exe'
+      - name: Upload Windows executable
         uses: actions/upload-artifact@v4
         with:
-          name: DeviceScanner-debug
-          path: app/build/outputs/apk/debug/*.apk
+          name: PRIME-Server-Windows-x64
+          path: server/dist/PRIME-Server.exe
+          if-no-files-found: error
+          retention-days: 14
