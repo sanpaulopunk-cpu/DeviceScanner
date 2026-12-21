@@ -2697,23 +2697,22 @@ private fun moveDevice(
         return g to r
     }
 
-               // Печать файла ППК/КС через буфер: фрагменты льются по одному,
+              // Печать файла ППК/КС через буфер: фрагменты льются по одному,
     // листы печатаются строго последовательно, последний — с добивкой.
     // onlyNums == null — печатаются все занятые слоты файла,
     // непустой набор — только выбранные слоты (локальный режим «Из файла»).
     //
     // P2 ревью 21.12: раньше из PrinterActivity доезжали только путь и
-    // номера — введённый текст подписи и выбранный режим печати терялись,
-    // и буфер собирался с пустой подписью. Теперь оба параметра едут
-    // вместе со слотами (см. handlePrintRequest), а здесь применяются:
-    //   customText — подпись пользователя с экрана принтера (null = не задана);
-    //   printMode  — режим печати, выбранный в PrinterActivity; пробрасывается
-    //                в composedLabelFor тем же путём, что и подпись.
+    // номера — введённая подпись терялась, и буфер собирался с пустой
+    // подписью. Теперь подпись (customText) едет в интенте
+    // («PRINT_TEXT», см. handlePrintRequest) и применяется здесь.
+    // Режим печати отдельно НЕ передаём: состав наклейки задаётся
+    // LabelSettings.parts() (глобальные настройки), размер —
+    // LabelSettings.size(); они до этой функции доезжают сами и не теряются.
     fun printTableSlots(
         table: File,
         onlyNums: Set<Int>? = null,
-        customText: String? = null,     // подпись из PrinterActivity (P2 ревью)
-        printMode: String? = null       // режим печати из PrinterActivity (P2 ревью)
+        customText: String? = null     // подпись из PrinterActivity (P2 ревью)
     ) {
         if (!NiimbotPrinter.get().connected) {
             Toast.makeText(this, "Сначала подключите принтер (кнопка «🖨 Принтер»)", Toast.LENGTH_LONG).show()
@@ -2753,14 +2752,15 @@ private fun moveDevice(
             val sheets = mutableListOf<Bitmap>()
             var fed = 0
             occupied.forEach { r ->
-                // Подпись и режим едут в composedLabelFor: раньше здесь стояла
-                // пустая строка "" — она и «съедала» текст из PrinterActivity.
+                // Подпись едет в composedLabelFor: раньше здесь стояла пустая
+                // строка "" — она и «съедала» текст из PrinterActivity.
+                // Вызов сохраняет СТАРУЮ сигнатуру composedLabelFor —
+                // дополнительные параметры не добавлялись, ничего править
+                // в самом composedLabelFor не нужно.
                 val (texts, qr) = composedLabelFor(
                     r.num, r.type, r.serial, customText ?: "", ppk, groupOf,
                     sec.takeIf { it.isNotBlank() },
-                    fl.takeIf { it.isNotBlank() },
-                    printMode          // если composedLabelFor не принимает режим —
-                                       // см. примечание после блока кода
+                    fl.takeIf { it.isNotBlank() }
                 )
                 LabelBuffer.add(LabelBuffer.Fragment(texts, qr)) { renderOneFragment(it) }
                     ?.let { s -> fed += LabelBuffer.CAPACITY; sheets.add(s) }
@@ -2768,8 +2768,8 @@ private fun moveDevice(
             LabelBuffer.flush(true) { renderOneFragment(it) }?.let { sheets.add(it) }
             val rest = occupied.size - fed
             val total = occupied.size
-            // P2 ревью: колбэк теперь знает, сколько листов РЕАЛЬНО напечаталось,
-            // и отличает успех от отказа — «Готово» не показывается после сбоя.
+            // P2 ревью: колбэк различает успех и отказ — «Готово» не
+            // показывается после сбоя, вместо этого честный счётчик листов.
             printSheetsInOrder(sheets) { ok, printed ->
                 if (ok) {
                     Toast.makeText(
@@ -2798,7 +2798,6 @@ private fun moveDevice(
                 .show()
         } else go()
     }
-
     // Печать всего файла ППК/КС (все занятые слоты) — из меню таблицы,
     // без PrinterActivity: подпись и режим не заданы, поведение прежнее
     private fun printTableToBuffer(table: File) = printTableSlots(table, null)
@@ -2811,13 +2810,11 @@ private fun moveDevice(
     private fun handlePrintRequest(i: Intent?) {
         val path = i?.getStringExtra("PRINT_TABLE_PATH") ?: return
         val nums = i.getIntArrayExtra("PRINT_SLOTS")?.toSet() ?: return
-        val text = i.getStringExtra("PRINT_TEXT")          // подпись (может не быть)
-        val mode = i.getStringExtra("PRINT_MODE")          // режим печати (может не быть)
+        val text = i.getStringExtra("PRINT_TEXT")          // подпись из PrinterActivity
         i.removeExtra("PRINT_TABLE_PATH")
         i.removeExtra("PRINT_SLOTS")
         i.removeExtra("PRINT_TEXT")
-        i.removeExtra("PRINT_MODE")
-        printTableSlots(File(path), nums, text, mode)
+        printTableSlots(File(path), nums, text)
     }
 
     // Печать списка листов строго по одному: следующий — после завершения
