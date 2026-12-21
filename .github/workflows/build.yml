@@ -108,7 +108,7 @@ jobs:
   ios:
     name: iOS · Tests and iPhone simulator
     if: github.ref == 'refs/heads/test/prime-android'
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 20
     permissions:
       contents: read
@@ -138,6 +138,7 @@ jobs:
           name: PRIME-iPhone-b${{ github.run_number }}
           path: |
             ios/preview/*.png
+            ios/preview/PRIME-iPhone.html
             ios/preview/PRIME-iOS-demo.html
           if-no-files-found: warn
           retention-days: 30

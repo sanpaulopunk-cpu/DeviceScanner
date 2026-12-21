@@ -47,3 +47,4 @@ for screen in home table wizard slots print dark; do
     grep -qx 'OK' "$marker"
 done
 cp App/DeviceScanner.html preview/PRIME-iOS-demo.html
+python3 Tests/gallery.py

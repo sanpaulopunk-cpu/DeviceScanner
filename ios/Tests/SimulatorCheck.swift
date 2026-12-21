@@ -46,7 +46,13 @@ func checkPreview(_ web: WKWebView) {
                     get(id).dispatchEvent(new Event('change'));
                     assertUI(get(id).value === value, id);
                 }
-                assertUI(get('#labelCanvas').width > 300 && !get('#err').textContent, 'sheet preview');
+                clickText('#sheet button', 'Только с HEX');
+                const canvas = get('#labelCanvas');
+                assertUI(canvas.width === 560 && canvas.height === 320, 'sheet size');
+                assertUI(get('#lpSend').disabled === false && !get('#err').textContent, 'sheet preview');
+                assertUI(document.querySelectorAll('#qrDetail code').length === 8, 'QR labels');
+                const codes = Array.from(document.querySelectorAll('#qrDetail code'), c => JSON.parse(c.textContent));
+                assertUI(codes.every(code => code.HEX && Number.isInteger(code.dev_type) && code.dev_type > 0), 'model code');
             }
             document.activeElement?.blur();
             await delay(350);
