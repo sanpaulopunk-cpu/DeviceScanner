@@ -1,0 +1,11 @@
+__pycache__/
+App/DeviceScanner.html
+build/
+dist/
+*.spec
+*.db
+*.sqlite3*
+Backups/
+mail*.json
+*.key
+*.pem
