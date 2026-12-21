@@ -23,32 +23,23 @@ import com.example.devicescanner.R
 import com.example.devicescanner.data.KnownNetworks
 import com.example.devicescanner.data.PpkNetwork
 import com.example.devicescanner.data.PpkProbe
+import com.example.devicescanner.data.WifiLease
 import com.google.zxing.integration.android.IntentIntegrator
 
-/**
- * Подключение к сети прибора: скан эфира, известные сети, пароль/QR.
- *
- * Правки по ревью 21.12:
- *  — P1: WifiNetworkSpecifier — это API 29. При minSdk 21 на Android 9
- *    и ниже метод валиден на бумаге, но системный сервис такой specifier
- *    не знает, и подключение молча не работает. Теперь при SDK < 29 сразу
- *    показываем понятное сообщение вместо тихого сбоя.
- *  — P1: на Android 12+ одиночный запрос только ACCESS_FINE_LOCATION может
- *    быть системой проигнорирован — запрашиваем ОБЕ детализации
- *    (fine + coarse) одной пачкой, с обработкой отказа.
- *  — P1: повторный onAvailable не запускает опрос второй раз — колбэк
- *    снимается с регистрации сразу после первого срабатывания.
- */
+/** Выбор Wi-Fi, подключение и проверка прибора до открытия списка таблиц. */
 class WifiConnectActivity : AppCompatActivity() {
 
     private lateinit var adapter: ApAdapter
     private var pendingSsid: String? = null
     private var modeKnown = false
 
-    /** Предохранитель от повторного запуска опроса (см. connect()/verifyDevice). */
-    private var verifyStarted = false
-
-    private val connectivity by lazy { getSystemService(ConnectivityManager::class.java) }
+    private var lease: WifiLease<Network>? = null
+    private var probe: PpkProbe? = null
+    private var probeDialog: AlertDialog? = null
+    private var pendingConnect: Pair<String, String>? = null
+    private val connectivity by lazy {
+        applicationContext.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    }
     private val wifi by lazy {
         applicationContext.getSystemService(android.net.wifi.WifiManager::class.java)
     }
@@ -95,48 +86,40 @@ class WifiConnectActivity : AppCompatActivity() {
         }
     }
 
-    /**
-     * Разрешения местоположения (P1 ревью):
-     *  — сканирование Wi-Fi требует точного местоположения;
-     *  — на Android 12+ запрос только FINE может быть проигнорирован,
-     *    поэтому пачкой просим FINE + COARSE;
-     *  — отказ = объяснение, без повторного навязывания запроса.
-     * Результат приходит в onRequestPermissionsResult ниже.
-     */
+    private fun permitted(permission: String) =
+        androidx.core.content.ContextCompat.checkSelfPermission(this, permission) ==
+                PackageManager.PERMISSION_GRANTED
+
     private fun ensureLocationPermission(onGranted: () -> Unit) {
-        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) ==
-            PackageManager.PERMISSION_GRANTED
-        ) {
-            onGranted()
-        } else {
-            requestPermissions(
-                arrayOf(
-                    Manifest.permission.ACCESS_FINE_LOCATION,
-                    Manifest.permission.ACCESS_COARSE_LOCATION
-                ),
-                1
-            )
-        }
+        if (permitted(Manifest.permission.ACCESS_FINE_LOCATION)) onGranted()
+        else androidx.core.app.ActivityCompat.requestPermissions(
+            this, arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 1
+        )
     }
 
     override fun onRequestPermissionsResult(
         requestCode: Int, permissions: Array<out String>, grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 1 &&
-            grantResults.isNotEmpty() &&
-            grantResults.contains(PackageManager.PERMISSION_GRANTED)
-        ) {
-            startScan()
-        } else if (requestCode == 1) {
-            // Отказ: не молчим и не уходим в цикл запросов — объясняем
-            Toast.makeText(
-                this,
-                "Без разрешения на местоположение список сетей недоступен",
-                Toast.LENGTH_LONG
-            ).show()
+        when (requestCode) {
+            1 -> if (permitted(Manifest.permission.ACCESS_FINE_LOCATION)) {
+                if (!modeKnown) startScan()
+            } else {
+                notice("Для поиска Wi-Fi разрешите точное местоположение и включите геолокацию.")
+            }
+            2 -> {
+                val args = pendingConnect
+                pendingConnect = null
+                if (args != null && permitted(Manifest.permission.NEARBY_WIFI_DEVICES)) {
+                    connect(args.first, args.second)
+                } else {
+                    notice("Для подключения к Wi-Fi разрешите доступ к устройствам поблизости.")
+                }
+            }
         }
     }
+
+    private fun notice(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
@@ -203,7 +186,10 @@ class WifiConnectActivity : AppCompatActivity() {
         // покажем то, что есть в кэше, пользователь повторит нажатие
         try { wifi.startScan() } catch (_: Exception) {}
 
-        val results = wifi.scanResults
+        val results = try { wifi.scanResults } catch (_: SecurityException) {
+            notice("Разрешите точное местоположение и включите геолокацию для поиска сетей.")
+            return
+        }
         val names = results
             .mapNotNull { it.SSID }
             .map { it.replace('\u00A0', ' ').replace('\u202F', ' ').trim() }
@@ -313,46 +299,54 @@ class WifiConnectActivity : AppCompatActivity() {
                 .show()
             return
         }
-        val req = NetworkRequest.Builder()
-            .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
-            .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-            .setNetworkSpecifier(
-                WifiNetworkSpecifier.Builder()
-                    .setSsid(ssid)
-                    .setWpa2Passphrase(password)
-                    .build()
-            ).build()
-
-        // P1 ревью: снимаем регистрацию после первого срабатывания —
-        // повторное событие доступности не запустит опрос второй раз.
-        val callback = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) {
-                try { connectivity.unregisterNetworkCallback(this) } catch (_: Exception) {}
-                PpkNetwork.network = network
-                PpkNetwork.ssid = ssid
-                KnownNetworks.save(this@WifiConnectActivity, ssid, password)
-                runOnUiThread {
-                    Toast.makeText(
-                        this@WifiConnectActivity,
-                        "Подключено к $ssid, опрашиваю прибор…",
-                        Toast.LENGTH_SHORT
-                    ).show()
+        if (Build.VERSION.SDK_INT >= 33 && !permitted(Manifest.permission.NEARBY_WIFI_DEVICES)) {
+            pendingConnect = ssid to password
+            requestPermissions(arrayOf(Manifest.permission.NEARBY_WIFI_DEVICES), 2)
+            return
+        }
+        stopConnection()
+        try {
+            val req = NetworkRequest.Builder()
+                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .setNetworkSpecifier(
+                    WifiNetworkSpecifier.Builder()
+                        .setSsid(ssid)
+                        .setWpa2Passphrase(password)
+                        .build()
+                ).build()
+            lease = PpkNetwork.request(connectivity, req, connected = { network ->
+                if (!isFinishing && !isDestroyed) {
+                    KnownNetworks.save(this, ssid, password)
+                    Toast.makeText(this, "Подключено к $ssid, опрашиваю прибор…", Toast.LENGTH_SHORT).show()
                     verifyDevice(network)
                 }
-            }
-
-            override fun onUnavailable() {
-                try { connectivity.unregisterNetworkCallback(this) } catch (_: Exception) {}
-                runOnUiThread {
-                    Toast.makeText(
-                        this@WifiConnectActivity,
-                        "Не подключилось: проверьте пароль",
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-            }
+            }, failed = { reason ->
+                stopConnection()
+                if (!isFinishing && !isDestroyed) notice(reason)
+            })
+        } catch (_: IllegalArgumentException) {
+            notice("Проверьте имя сети и формат пароля Wi-Fi.")
+        } catch (_: SecurityException) {
+            notice("Android запретил подключение. Проверьте разрешения Wi-Fi и геолокации для PRIME.")
+        } catch (_: RuntimeException) {
+            notice("Android не принял запрос Wi-Fi. Проверьте, включён ли Wi-Fi, и повторите.")
         }
-        connectivity.requestNetwork(req, callback)
+    }
+
+    private fun stopConnection() {
+        probeDialog?.dismiss()
+        probeDialog = null
+        probe?.cancel()
+        probe = null
+        lease?.close()
+        lease = null
+    }
+
+    override fun onDestroy() {
+        stopConnection()
+        pendingConnect = null
+        super.onDestroy()
     }
 
     // Программно выключить Wi-Fi Android 10+ запрещает — открываем системную
@@ -371,77 +365,69 @@ class WifiConnectActivity : AppCompatActivity() {
         }
     }
 
-    /**
-     * Сверка прибора: жив ли, сколько УСО на борту.
-     * Если по SSID нашёлся «левый» прибор или роутер — запросы останутся
-     * без ответа, и пользователь узнает об этом до заливки, а не после.
-     *
-     * P1 ревью: опрос теперь возвращает ПОЛНОТУ (сколько слотов ответили).
-     * Полный опрос = 250 ответов → обычный путь. Неполный → предупреждение
-     * с числом ответивших: «0 занятых» больше не выдаётся за истину,
-     * если прибор успел ответить лишь на часть слотов.
-     */
-    private fun verifyDevice(network: Network) {
-        // Одноразовый запуск: второй onAvailable сюда уже не дойдёт
-        // (колбэки сняты), но страховка не помешает.
-        if (verifyStarted) return
-        verifyStarted = true
+    private fun openTables(current: WifiLease<Network>) {
+        if (current !== lease || isFinishing || isDestroyed || !current.handOff()) return
+        lease = null  // теперь сеть удерживает экран таблиц
+        try {
+            startActivity(Intent(this, PpkPickActivity::class.java).putExtra(PpkNetwork.SESSION, current.id))
+        } catch (_: RuntimeException) {
+            current.close()
+            notice("Не удалось открыть список таблиц. Подключитесь снова.")
+        }
+    }
 
-        PpkProbe(
+    private fun verifyDevice(network: Network) {
+        val current = lease ?: return
+        if (probe != null || network != current.network || isFinishing || isDestroyed) return
+        lateinit var attempt: PpkProbe
+        // A timeout and a late socket callback may race. Only the current attempt may open UI.
+        fun complete(action: () -> Unit) {
+            runOnUiThread {
+                if (current !== lease || current.network != network || attempt !== probe) return@runOnUiThread
+                probe = null
+                attempt.cancel()
+                if (isFinishing || isDestroyed) { stopConnection(); return@runOnUiThread }
+                action()
+            }
+        }
+        attempt = PpkProbe(
             socketFactory = network.socketFactory,
-            onDone = { count, answered ->
-                runOnUiThread {
-                    if (answered >= 250) {
-                        // Полный опрос — результату доверяем
-                        Toast.makeText(
-                            this,
-                            "Прибор отвечает. Занятых слотов УСО: $count",
-                            Toast.LENGTH_LONG
-                        ).show()
-                        startActivity(Intent(this@WifiConnectActivity, PpkPickActivity::class.java))
-                    } else {
-                        // Неполный опрос (таймаут/разрыв посреди опроса).
-                        // Показываем фактическое состояние и выбор пользователя.
-                        AlertDialog.Builder(this)
-                            .setTitle("Опрос прибора неполный")
-                            .setMessage(
-                                "Прибор ответил на $answered из 250 слотов " +
-                                "(занятых среди них: $count).\n\n" +
-                                "Список таблиц мог получиться неполным. Продолжить всё равно?"
-                            )
-                            .setPositiveButton("Продолжить") { _, _ ->
-                                startActivity(Intent(this@WifiConnectActivity, PpkPickActivity::class.java))
-                            }
-                            .setNegativeButton("Повторить") { _, _ ->
-                                verifyStarted = false
-                                verifyDevice(network)
-                            }
-                            .show()
-                    }
-                }
-            },
-            onFail = { msg ->
-                try {
-                    java.io.File(getExternalFilesDir(null), "crash_log.txt")
-                        .appendText("${java.util.Date()}: ОПРОС: $msg\n")
-                } catch (_: Exception) {}
-                verifyStarted = false // вернёмся на экран — можно повторить
-                runOnUiThread {
-                    AlertDialog.Builder(this)
-                        .setTitle("Прибор не отвечает")
-                        .setMessage(
-                            "$msg\n\nВозможно, подключение попало на точку с таким же именем, " +
-                                    "но это не ППК/КС. Продолжить всё равно?"
-                        )
-                        .setPositiveButton("Продолжить") { _, _ ->
-                            startActivity(Intent(this@WifiConnectActivity, PpkPickActivity::class.java))
-                        }
-                        .setNegativeButton("Вернуться", null)
+            onDone = { count, answered -> complete {
+                if (answered == 250) {
+                    notice("Прибор отвечает. Занятых слотов УСО: $count")
+                    openTables(current)
+                } else {
+                    probeDialog = AlertDialog.Builder(this)
+                        .setTitle("Опрос прибора неполный")
+                        .setMessage("Получено ответов: $answered из 250. Найдено занятых слотов: $count. Повторите проверку перед записью.")
+                        .setPositiveButton("Повторить опрос") { _, _ -> verifyDevice(network) }
+                        .setNegativeButton("Вернуться") { _, _ -> stopConnection() }
+                        .setOnCancelListener { stopConnection() }
                         .show()
                 }
-            }
-        ).start()
+            } },
+            onFail = { msg -> complete {
+                stopConnection()
+                val denied = msg.contains("EPERM", ignoreCase = true)
+                val details = if (denied) {
+                    "Android запретил использовать Wi-Fi прибора (EPERM). Проверьте разрешения PRIME и ограничения сети на телефоне."
+                } else msg
+                probeDialog = AlertDialog.Builder(this)
+                    .setTitle(if (denied) "Нет доступа к Wi-Fi прибора" else "Прибор не ответил")
+                    .setMessage(details + "\n\nЗапись не запускалась. Выберите сеть прибора заново.")
+                    .setPositiveButton("Вернуться", null)
+                    .show()
+            } }
+        )
+        probe = attempt
+        try {
+            attempt.start()
+        } catch (_: RuntimeException) {
+            stopConnection()
+            notice("Не удалось начать опрос. Подключитесь к сети прибора заново.")
+        }
     }
+
 }
 
 // ---------- Адаптер списка (в этом же файле) ----------

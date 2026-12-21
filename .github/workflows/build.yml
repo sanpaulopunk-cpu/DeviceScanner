@@ -34,7 +34,7 @@ jobs:
           keytool -list -v -keystore app/debug.keystore -storepass "$KEYSTORE_PASSWORD" | grep -E "SHA1|SHA256|Alias name"
 
       - name: Build debug APK
-        run: gradle assembleDebug --no-daemon
+        run: gradle :app:testDebugUnitTest :app:assembleDebug --no-daemon
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}

@@ -55,7 +55,7 @@ class PpkProbe(
     private var next = 0          // какой слот опрашиваем следующим
     private var answered = 0      // сколько слотов ответили (любым результатом)
     private var found = 0         // сколько из них заняты (value > 0)
-    private var finished = false  // итог уже отдан? защита от дубля
+    @Volatile private var finished = false  // итог уже отдан? защита от дубля
     // anyAnswer больше не критерий «полного опроса» — она только помогает
     // отличить «связь была» от «связи не было» при выборе сообщения об ошибке.
     private var anyAnswer = false
@@ -90,7 +90,7 @@ class PpkProbe(
 
     @Synchronized
     private fun pump() {
-        while (next < SLOTS && (next - answered) < WINDOW) {
+        while (!finished && next < SLOTS && (next - answered) < WINDOW) {
             ask(next); next++
         }
         // Полное завершение — только когда ответили ВСЕ 250 слотов.
@@ -106,7 +106,7 @@ class PpkProbe(
             pump()
         }
         override fun onMessage(webSocket: WebSocket, text: String) {
-            if (!text.contains("result")) return
+            if (finished || !text.contains("result")) return
             anyAnswer = true
             if (text.contains("\"result\":true")) {
                 // Занятый слот = ненулевой серийник. Отказ прибора (result:false)
@@ -143,7 +143,7 @@ class PpkProbe(
     fun cancel() {
         finished = true
         main.removeCallbacks(timeout)
-        try { ws?.close(1000, "cancel") } catch (_: Exception) {}
+        ws?.cancel()
         client.dispatcher.executorService.shutdown()
     }
 }

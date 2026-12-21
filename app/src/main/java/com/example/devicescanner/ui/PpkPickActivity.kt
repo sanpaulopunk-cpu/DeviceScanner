@@ -1,13 +1,7 @@
 package com.example.devicescanner.ui
 
 // ─── Импорты ────────────────────────────────────────────────────────────────
-// Сетевой блок: привязка соединения к конкретному Wi-Fi сети прибора
-// через ConnectivityManager (только Android 10+ — см. проверку версии ниже).
-import android.net.ConnectivityManager
 import android.net.Network
-import android.net.NetworkCapabilities
-import android.net.NetworkRequest
-import android.net.wifi.WifiNetworkSpecifier
 import android.os.Bundle
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -18,7 +12,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import com.example.devicescanner.data.DeviceTypes
 import com.example.devicescanner.data.FillReport
-import com.example.devicescanner.data.KnownNetworks
+import com.example.devicescanner.data.WifiLease
 import com.example.devicescanner.data.PpkNetwork
 import com.example.devicescanner.data.UsoConfigWriter
 import com.example.devicescanner.data.UsoEntry
@@ -32,9 +26,7 @@ import java.io.File
  *
  * Правки по ревью 21.12:
  *  — P0-3: в окне подтверждения явно перечислено, что сотрётся на слотах;
- *  — P1: повторное onAvailable больше не запускает заливку второй раз
- *    (колбэк снимается с регистрации сразу после первого срабатывания,
- *    плюс флаг-предохранитель fillStarted);
+ *  — запись привязана к проверенному сеансу Wi-Fi и не вызывает новый запрос сети;
  *  — P1: неполный набор HEX останавливает заливку со списком пропущенных
  *    строк, вместо «краткого уведомления и записи дальше»;
  *  — P1: тип устройства определяется ТОЛЬКО по заводскому серийнику —
@@ -46,12 +38,9 @@ class PpkPickActivity : AppCompatActivity() {
 
     private lateinit var listContainer: LinearLayout
 
-    /**
-     * Предохранитель от повторного запуска заливки (P1 ревью).
-     * Android может доставить событие доступности сети дважды; без флага
-     * каждый запуск собирал бы нового писателя поверх работающего.
-     * Ставится в true при первом заходе в write() и до конца сессии экрана.
-     */
+    private val ticket by lazy { intent.getStringExtra(PpkNetwork.SESSION) }
+    private var lease: WifiLease<Network>? = null
+    // Двойное нажатие или поздний ответ HEX не должны запускать вторую запись.
     private var fillStarted = false
 
     // Строка таблицы в сыром виде — до вычисления HEX
@@ -71,6 +60,20 @@ class PpkPickActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val selected = PpkNetwork.session
+        if (selected == null || selected.networkFor(ticket) == null) {
+            Toast.makeText(this, "Подключитесь к Wi-Fi прибора заново.", Toast.LENGTH_LONG).show()
+            finish()
+            return
+        }
+        lease = selected
+        selected.onFailure = { message ->
+            if (!isFinishing && !isDestroyed) {
+                Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+                // При активной записи отчёт об обрыве выдаёт сам писатель.
+                if (dialogRef == null) finish()
+            }
+        }
         val scroll = ScrollView(this)
         listContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -79,6 +82,13 @@ class PpkPickActivity : AppCompatActivity() {
         scroll.addView(listContainer)
         setContentView(scroll)
         showFolders()
+    }
+
+    override fun onDestroy() {
+        lease?.onFailure = null
+        if (!isChangingConfigurations) lease?.close()
+        lease = null
+        super.onDestroy()
     }
 
     // ---------- Уровень 1: список ЖК/Дом ----------
@@ -385,14 +395,14 @@ class PpkPickActivity : AppCompatActivity() {
     }
 
     /**
-     * Запуск заливки: валидация → подключение к сети прибора → writer.
-     * Валидация выполняется ДО reconnect: нет смысла тратить время на сеть,
+     * Запуск заливки: валидация → проверка текущего сеанса Wi-Fi → writer.
+     * Валидация выполняется до обращения к сети, нет смысла тратить время на сеть,
      * если пакет уже сломан. При любой ошибке — диалог со списком проблем,
      * в прибор не уходит ни одной команды.
      */
     private fun write(devices: List<UsoEntry>) {
         // P1 ревью: одноразовый запуск. Второй onAvailable сюда не пройдёт.
-        if (fillStarted) return
+        if (isFinishing || isDestroyed || fillStarted) return
         fillStarted = true
 
         if (devices.isEmpty()) {
@@ -401,7 +411,7 @@ class PpkPickActivity : AppCompatActivity() {
         }
 
         // Писатель создаём заранее: валидация не требует соединения,
-        // а писать он начнёт только в writeUso после успешного reconnect.
+        // а писать он начнёт только в writeUso в ранее проверенной сети.
         val writer = UsoConfigWriter(
             onProgress = { done, total ->
                 runOnUiThread {
@@ -447,45 +457,38 @@ class PpkPickActivity : AppCompatActivity() {
             return
         }
 
-        title = "Подключаюсь к прибору…"
-        reconnect { factory ->
-            if (factory == null) {
-                Toast.makeText(
-                    this,
-                    "Не подключилось к ППК/КС — запустите «Подключиться по Wi-Fi» ещё раз",
-                    Toast.LENGTH_LONG
-                ).show()
-                fillStarted = false // дали пользователю шанс повторить руками
-                return@reconnect
-            }
-            // Окно прогресса: полоса, счётчик команд; итог — отдельным окном по отчёту
-            val container = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(64, 48, 64, 8)
-            }
-            val text = TextView(this).apply {
-                text = "Подготовка команд…"
-                textSize = 15f
-            }
-            val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-                max = 1
-                progress = 0
-            }
-            container.addView(text)
-            container.addView(bar)
-            val dialog = AlertDialog.Builder(this)
-                .setTitle("Заливка в ППК")
-                .setView(container)
-                .setCancelable(false) // отмену обеспечивает таймаут и обработка разрыва в писателе
-                .create()
-            dialog.show()
-            dialogRef = dialog
-            barRef = bar
-            textRef = text
-
-            // Проверка версии уже сделана в reconnect; здесь просто пишем.
-            writer.writeUso(devices, socketFactory = factory)
+        val factory = lease?.networkFor(ticket)?.socketFactory
+        if (factory == null) {
+            Toast.makeText(this, "Сеанс Wi-Fi завершён. Подключитесь к прибору заново.", Toast.LENGTH_LONG).show()
+            finish()
+            return
         }
+        // Окно прогресса: полоса, счётчик команд; итог — отдельным окном по отчёту
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(64, 48, 64, 8)
+        }
+        val text = TextView(this).apply {
+            text = "Подготовка команд…"
+            textSize = 15f
+        }
+        val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 1
+            progress = 0
+        }
+        container.addView(text)
+        container.addView(bar)
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Заливка в ППК")
+            .setView(container)
+            .setCancelable(false) // отмену обеспечивает таймаут и обработка разрыва в писателе
+            .create()
+        dialog.show()
+        dialogRef = dialog
+        barRef = bar
+        textRef = text
+
+        writer.writeUso(devices, socketFactory = factory)
     }
 
     // Ссылки на элементы окна прогресса — для колбэков писателя (см. выше).
@@ -521,57 +524,6 @@ class PpkPickActivity : AppCompatActivity() {
                 .show()
         }
     }
-
-    /**
-     * Повторное подключение к той же сети прибора: SSID и пароль берём
-     * из сохранённых сетей — пароль вводить заново не нужно.
-     *
-     * P1 ревью: колбэк регистрируется на постоянное получение событий сети.
-     * Android может вызвать onAvailable повторно, и без снятия регистрации
-     * заливка запускалась бы заново. Теперь колбэк снимается сразу после
-     * первого срабатывания (onAvailable или onUnavailable) — это одноразовый
-     * «запрос сети ради записанного соединения».
-     */
-    private fun reconnect(onReady: (javax.net.SocketFactory?) -> Unit) {
-
-        val ssid = PpkNetwork.ssid
-        val pass = ssid?.let { KnownNetworks.password(this, it) }
-        if (ssid.isNullOrBlank() || pass.isNullOrBlank()) {
-            // Не знаем сеть — используем последнюю удачную привязку, если есть
-            onReady(PpkNetwork.network?.socketFactory)
-            return
-        }
-        try {
-            val cm = getSystemService(ConnectivityManager::class.java)
-            val req = NetworkRequest.Builder()
-                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
-                .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                .setNetworkSpecifier(
-                    WifiNetworkSpecifier.Builder()
-                        .setSsid(ssid)
-                        .setWpa2Passphrase(pass)
-                        .build()
-                ).build()
-            val callback = object : ConnectivityManager.NetworkCallback() {
-                override fun onAvailable(network: Network) {
-                    // Снимаем регистрацию ПЕРВЫМ делом: гарантия одноразовости.
-                    // Повторное событие доступности после этого не дойдёт до нас.
-                    try { cm.unregisterNetworkCallback(this) } catch (_: Exception) {}
-                    PpkNetwork.network = network
-                    runOnUiThread { onReady(network.socketFactory) }
-                }
-
-                override fun onUnavailable() {
-                    try { cm.unregisterNetworkCallback(this) } catch (_: Exception) {}
-                    runOnUiThread { onReady(null) }
-                }
-            }
-            cm.requestNetwork(req, callback)
-        } catch (e: Exception) {
-            onReady(PpkNetwork.network?.socketFactory)
-        }
-    }
-
 
     // HEX базы по производственному серийнику — тот же запрос, что в привязке
     private fun fetchHexFromSite(sn: String): String? {
