@@ -1,0 +1,18 @@
+<resources>
+    <color name="bg">#F1F4F9</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="surfaceRaised">#EAF1FF</color>
+    <color name="accent">#1B56D7</color>
+    <color name="textPrimary">#112440</color>
+    <color name="textSecondary">#536987</color>
+    <color name="panelTranslucent">#ED102848</color>
+    <color name="danger">#B42D3A</color>
+    <color name="success">#08755B</color>
+    <color name="primeFill">#1B56D7</color>
+    <color name="primeLine">#DEE6F2</color>
+    <color name="primeOnFill">#FFFFFF</color>
+    <color name="primeSplash">#5B5B5B</color>
+    <color name="primeLime">#C1DA53</color>
+    <color name="primeRipple">#333979D3</color>
+    <color name="primeBars">#143875</color>
+</resources>

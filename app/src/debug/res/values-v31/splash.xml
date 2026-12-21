@@ -1,0 +1,6 @@
+<resources>
+    <style name="PrimeLaunch" parent="PrimeLaunchBase">
+        <item name="android:windowSplashScreenBackground">@color/primeSplash</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/prime_logo</item>
+    </style>
+</resources>

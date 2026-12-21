@@ -1,0 +1,13 @@
+<resources>
+    <color name="bg">#101721</color>
+    <color name="surface">#1C2736</color>
+    <color name="surfaceRaised">#193764</color>
+    <color name="accent">#91B8FF</color>
+    <color name="textPrimary">#F0F5FC</color>
+    <color name="textSecondary">#ACBBD2</color>
+    <color name="primeLine">#303E50</color>
+    <color name="primeFill">#245AC5</color>
+    <color name="danger">#FF9096</color>
+    <color name="success">#6CEAC0</color>
+    <color name="primeBars">#101721</color>
+</resources>

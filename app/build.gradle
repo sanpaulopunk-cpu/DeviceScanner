@@ -38,6 +38,7 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
         debug {
+            applicationIdSuffix ".primepilot"
             versionNameSuffix "-b${System.getenv("GITHUB_RUN_NUMBER") ?: "local"}"
         }
     }
