@@ -1,32 +1,58 @@
 package com.example.devicescanner.ui
 
+// ─── Импорты ────────────────────────────────────────────────────────────────
+// Сетевой блок: привязка соединения к конкретному Wi-Fi сети прибора
+// через ConnectivityManager (только Android 10+ — см. проверку версии ниже).
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.net.wifi.WifiNetworkSpecifier
 import android.os.Bundle
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import com.example.devicescanner.data.DeviceTypes
+import com.example.devicescanner.data.FillReport
+import com.example.devicescanner.data.KnownNetworks
 import com.example.devicescanner.data.PpkNetwork
 import com.example.devicescanner.data.UsoConfigWriter
 import com.example.devicescanner.data.UsoEntry
 import java.io.File
-import android.net.ConnectivityManager
-import android.net.Network
-import android.net.NetworkCapabilities
-import android.net.NetworkRequest
-import android.net.wifi.WifiNetworkSpecifier
-import com.example.devicescanner.data.KnownNetworks
-import android.widget.ProgressBar
 
-// Экран выбора таблицы для заливки: ЖК/Дом → ППК/КС → подтверждение → заливка.
-// Читает таблицы приложения напрямую (CSV), без промежуточных файлов.
-// HEX частей блоков АМР-4 вычисляется от HEX базы; если в таблице пуст
-// и сама база — HEX берётся с сайта по её производственному серийнику.
+/**
+ * Экран выбора таблицы для заливки: ЖК/Дом → ППК/КС → подтверждение → заливка.
+ * Читает таблицы приложения напрямую (CSV), без промежуточных файлов.
+ * HEX частей блоков АМР-4 вычисляется от HEX базы; если в таблице пуст
+ * и сама база — HEX берётся с сайта по её производственному серийнику.
+ *
+ * Правки по ревью 21.12:
+ *  — P0-3: в окне подтверждения явно перечислено, что сотрётся на слотах;
+ *  — P1: повторное onAvailable больше не запускает заливку второй раз
+ *    (колбэк снимается с регистрации сразу после первого срабатывания,
+ *    плюс флаг-предохранитель fillStarted);
+ *  — P1: неполный набор HEX останавливает заливку со списком пропущенных
+ *    строк, вместо «краткого уведомления и записи дальше»;
+ *  — P1: тип устройства определяется ТОЛЬКО по заводскому серийнику —
+ *    HEX больше не подставляется вместо серийника (см. devTypeFor);
+ *  — итог заливки показывается по отчёту писателя (FillReport):
+ *    зелёный только при полном подтверждении, красный со списком отказов.
+ */
 class PpkPickActivity : AppCompatActivity() {
 
     private lateinit var listContainer: LinearLayout
+
+    /**
+     * Предохранитель от повторного запуска заливки (P1 ревью).
+     * Android может доставить событие доступности сети дважды; без флага
+     * каждый запуск собирал бы нового писателя поверх работающего.
+     * Ставится в true при первом заходе в write() и до конца сессии экрана.
+     */
+    private var fillStarted = false
 
     // Строка таблицы в сыром виде — до вычисления HEX
     private class RawRow(
@@ -166,7 +192,7 @@ class PpkPickActivity : AppCompatActivity() {
                 // № + Тип + НазваниеГруппы (без группы — без хвоста).
                 // Примеры: «4ИПДкор1», «20АМР», «6ИПД».
                 // У приборного лимита 15 символов запас большой; резку на
-                // регистры (7 + 8) делает splitName в UsoConfigWriter.
+                // регистры (7 + 8) делает UsoConfigWriter.
                 // Формулу считаем ЗДЕСЬ, один раз: оба места заливки
                 // (обычная и после догрузки HEX с сайта) берут готовый r.name.
                 val groupName = groupNames[group]?.takeIf { it.isNotBlank() } ?: ""
@@ -212,11 +238,20 @@ class PpkPickActivity : AppCompatActivity() {
                 if (hex != null) {
                     devices.add(
                         UsoEntry(
+                            // Слот — номер строки минус 1 (индексная нумерация 0..249).
+                            // Согласовано с UsoConfigWriter: он проверяет 0..249
+                            // и пишет регистры по d.slot напрямую (P0-4).
                             slot = r.num - 1,
                             serialHex = hex,
-                            devType = DeviceTypes.devTypeFor(
-                                r.prodSerial.ifBlank { hex }, r.type
-                            ) ?: 0,
+                            // P1 ревью: тип определяем ТОЛЬКО по заводскому серийнику.
+                            // Раньше при пустом серийнике подставлялся HEX — строка
+                            // «123119» разбиралась как код 119 → тип 50 (несуществующий
+                            // УДП). Теперь HEX в devTypeFor не попадает: пустой
+                            // серийник у несоставного УСО даст devType 0, и такую
+                            // строку отсечёт validate() с внятной причиной.
+                            // Для частей блоков (АМРвход1, МДА-201-2 №3) тип берётся
+                            // по названию субдевайса — серийник там и не нужен.
+                            devType = DeviceTypes.devTypeFor(r.prodSerial, r.type) ?: 0,
                             name = r.name,
                             group = r.group
                         )
@@ -237,6 +272,13 @@ class PpkPickActivity : AppCompatActivity() {
 
     // ---------- Подтверждение и заливка ----------
 
+    /**
+     * Окно подтверждения (P0-3 ревью: пользователь должен знать, ЧТО сотрётся).
+     * Режим заливки — принудительный: слоты берутся ровно из таблицы,
+     * всё, что стоит на них сейчас (реакции, события, привязки других
+     * устройств), стирается и перезаписывается. Оговорка про внутренние
+     * слоты прибора: они чистятся только если задан cleanInternalSlots.
+     */
     private fun confirmAndWrite(table: File, d: TableData) {
         val msg = buildString {
             if (d.section.isNotBlank() || d.floor.isNotBlank())
@@ -246,27 +288,38 @@ class PpkPickActivity : AppCompatActivity() {
                 append("\nHEX баз блоков возьму с сайта: ${d.lookup.size}")
             if (d.skippedNoHex > 0)
                 append("\nПропущено без HEX (плановые): ${d.skippedNoHex}")
+            append("\n\nВнимание: указанные слоты будут перезаписаны целиком — ")
+            append("реакции, события и прежние привязки на них стираются безвозвратно. ")
+            append("Восстановить можно только контрольным экспортом, снятым до заливки.")
         }
         AlertDialog.Builder(this)
             .setTitle("Залить в ППК: ${table.nameWithoutExtension}?")
             .setMessage(msg)
             .setPositiveButton("Залить") { _, _ -> startWrite(d) }
-            .setNegativeButton("Отмена", null)
+            .setNegativeButton("Отмена", null) // явный отказ до старта — на прибор не идём
             .show()
     }
 
+    /**
+     * Догрузка HEX баз блоков с сайта производителя.
+     *
+     * P1 ревью: раньше при частичном результате (часть баз получена, часть
+     * нет) заливка продолжалась с усечённым набором. Теперь ЛЮБАЯ неполнота
+     * останавливает заливку целиком с перечнем пропущенных строк — прибор
+     * не трогаем, пока состав пакета не будет окончательным.
+     */
     private fun startWrite(d: TableData) {
         if (d.lookup.isEmpty()) { write(d.devices); return }
         title = "Получаю HEX баз с сайта…"
         Thread {
             val fetched = HashMap<String, String>()
-            var failBlocks = 0
+            // Названия блоков для читаемого отчёта: parentCode → серийник базы
             d.lookup.forEach { (parent, sn) ->
                 val hex = fetchHexFromSite(sn)
-                if (hex != null) fetched[parent] = hex.uppercase() else failBlocks++
+                if (hex != null) fetched[parent] = hex.uppercase()
             }
             runOnUiThread {
-                if (fetched.isEmpty()) {
+                if (fetched.isEmpty() && d.lookup.isNotEmpty()) {
                     Toast.makeText(
                         this,
                         "HEX баз блоков не получен с сайта — заливка отменена",
@@ -274,23 +327,34 @@ class PpkPickActivity : AppCompatActivity() {
                     ).show()
                     return@runOnUiThread
                 }
+
+                // Собираем итоговый состав и список «чего не хватило»
                 val all = ArrayList(d.devices)
-                var stillMissing = 0
+                val missing = mutableListOf<String>() // строки, которые НЕ попали в пакет
                 d.pending.groupBy { it.parentCode }.forEach { (parent, rows) ->
-                    val baseHex = fetched[parent] ?: return@forEach
+                    val baseHex = fetched[parent]
+                    if (baseHex == null) {
+                        // База так и не получена — все её части в список пропущенных
+                        rows.forEach { r ->
+                            missing.add("${r.name} — HEX базы не получен с сайта")
+                        }
+                        return@forEach
+                    }
                     rows.forEach { r ->
                         val hex = if (r.prodSerial.isNotBlank()) baseHex
                                   else DeviceTypes.AMR4.subDevices
                                       .firstOrNull { it.title == r.type }
                                       ?.let { DeviceTypes.partHex(baseHex, it.offset) }
-                        if (hex == null) { stillMissing++; return@forEach }
+                        if (hex == null) {
+                            missing.add("${r.name} — HEX части не вычислен от базы")
+                            return@forEach
+                        }
                         all.add(
                             UsoEntry(
                                 slot = r.num - 1,
                                 serialHex = hex.uppercase(),
-                                devType = DeviceTypes.devTypeFor(
-                                    r.prodSerial.ifBlank { hex }, r.type
-                                ) ?: 0,
+                                // Только заводской серийник (см. комментарий в parseTable)
+                                devType = DeviceTypes.devTypeFor(r.prodSerial, r.type) ?: 0,
                                 name = r.name,
                                 group = r.group
                             )
@@ -298,23 +362,91 @@ class PpkPickActivity : AppCompatActivity() {
                     }
                 }
                 all.sortBy { it.slot }
-                if (failBlocks > 0 || stillMissing > 0) {
-                    Toast.makeText(
-                        this,
-                        "Блоков без HEX: $failBlocks (строк пропущено: $stillMissing)",
-                        Toast.LENGTH_LONG
-                    ).show()
+
+                // Неполный состав = заливка отменена целиком (P1 ревью).
+                // Показываем КАЖДУЮ пропущенную строку — инженер сразу увидит,
+                // что дополучить (повторный запрос на сайт, скан QR и т.п.).
+                if (missing.isNotEmpty()) {
+                    AlertDialog.Builder(this)
+                        .setTitle("HEX получен не для всех блоков")
+                        .setMessage(
+                            "Заливка отменена, прибор не тронут. Не хватает HEX для:\n\n" +
+                            missing.joinToString("\n") +
+                            "\n\nПовторите заливку после того, как HEX появится у этих строк."
+                        )
+                        .setPositiveButton("Понятно", null)
+                        .show()
+                    return@runOnUiThread
                 }
+
                 write(all)
             }
         }.start()
     }
 
-        private fun write(devices: List<UsoEntry>) {
+    /**
+     * Запуск заливки: валидация → подключение к сети прибора → writer.
+     * Валидация выполняется ДО reconnect: нет смысла тратить время на сеть,
+     * если пакет уже сломан. При любой ошибке — диалог со списком проблем,
+     * в прибор не уходит ни одной команды.
+     */
+    private fun write(devices: List<UsoEntry>) {
+        // P1 ревью: одноразовый запуск. Второй onAvailable сюда не пройдёт.
+        if (fillStarted) return
+        fillStarted = true
+
         if (devices.isEmpty()) {
             Toast.makeText(this, "Заливать нечего", Toast.LENGTH_LONG).show()
             return
         }
+
+        // Писатель создаём заранее: валидация не требует соединения,
+        // а писать он начнёт только в writeUso после успешного reconnect.
+        val writer = UsoConfigWriter(
+            onProgress = { done, total ->
+                runOnUiThread {
+                    barRef?.max = total
+                    barRef?.progress = done
+                    textRef?.text = "Заливка: $done из $total"
+                }
+            },
+            onResult = { _, _ -> /* подробности идут в отчёт; здесь только лог при желании */ },
+            onError = { msg ->
+                runOnUiThread {
+                    dialogRef?.dismiss()
+                    AlertDialog.Builder(this)
+                        .setTitle("Ошибка заливки")
+                        .setMessage(msg)
+                        .setPositiveButton("Ок", null)
+                        .show()
+                }
+            },
+            onFillReport = { report ->
+                // Отчёт приходит И на успех, И на отказ — ровно один раз.
+                // Итоговый экран строим только по нему (P0-2 ревью:
+                // «все команды приняты» теперь возможно лишь при полном подтверждении).
+                runOnUiThread { showFillReport(report) }
+            },
+            onComplete = {
+                runOnUiThread {
+                    // Только убираем окно прогресса; итоговое сообщение — в showFillReport.
+                    dialogRef?.dismiss()
+                    dialogRef = null
+                }
+            }
+        )
+
+        // Предпроверка до сети: мгновенный отказ с полным списком проблем
+        val problems = writer.validate(devices)
+        if (problems.isNotEmpty()) {
+            AlertDialog.Builder(this)
+                .setTitle("Заливка отменена — прибор не тронут")
+                .setMessage("Проверьте таблицу:\n\n" + problems.joinToString("\n"))
+                .setPositiveButton("Ок", null)
+                .show()
+            return
+        }
+
         title = "Подключаюсь к прибору…"
         reconnect { factory ->
             if (factory == null) {
@@ -323,10 +455,10 @@ class PpkPickActivity : AppCompatActivity() {
                     "Не подключилось к ППК/КС — запустите «Подключиться по Wi-Fi» ещё раз",
                     Toast.LENGTH_LONG
                 ).show()
+                fillStarted = false // дали пользователю шанс повторить руками
                 return@reconnect
             }
-
-            // Окно прогресса: полоса, счётчик команд, финал отдельным окном
+            // Окно прогресса: полоса, счётчик команд; итог — отдельным окном по отчёту
             val container = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(64, 48, 64, 8)
@@ -344,54 +476,68 @@ class PpkPickActivity : AppCompatActivity() {
             val dialog = AlertDialog.Builder(this)
                 .setTitle("Заливка в ППК")
                 .setView(container)
-                .setCancelable(false)
+                .setCancelable(false) // отмену обеспечивает таймаут и обработка разрыва в писателе
                 .create()
             dialog.show()
+            dialogRef = dialog
+            barRef = bar
+            textRef = text
 
-            val writer = UsoConfigWriter(
-                onProgress = { done, total ->
-                    runOnUiThread {
-                        bar.max = total
-                        bar.progress = done
-                        text.text = "Заливка: $done из $total"
-                    }
-                },
-                onError = { msg ->
-                    runOnUiThread {
-                        dialog.dismiss()
-                        AlertDialog.Builder(this)
-                            .setTitle("Ошибка заливки")
-                            .setMessage(msg)
-                            .setPositiveButton("Ок", null)
-                            .show()
-                    }
-                },
-                onComplete = {
-                    runOnUiThread {
-                        bar.progress = bar.max
-                        text.text = "Готово: ${bar.max} из ${bar.max}"
-                        AlertDialog.Builder(this)
-                            .setTitle("Заливка завершена")
-                            .setMessage(
-                                "Все команды приняты прибором.\n" +
-                                        "Переподключитесь по Wi-Fi и сверьте занятость слотов."
-                            )
-                            .setPositiveButton("Ок") { _, _ -> dialog.dismiss() }
-                            .show()
-                    }
-                }
-            )
+            // Проверка версии уже сделана в reconnect; здесь просто пишем.
             writer.writeUso(devices, socketFactory = factory)
         }
     }
 
-    // Повторное подключение к той же сети прибора: SSID и пароль берём
-    // из сохранённых сетей — пароль вводить заново не нужно
-        private fun reconnect(onReady: (javax.net.SocketFactory?) -> Unit) {
+    // Ссылки на элементы окна прогресса — для колбэков писателя (см. выше).
+    // Писатель вызывает их с фонового потока OkHttp, поэтому всегда через runOnUiThread.
+    private var dialogRef: AlertDialog? = null
+    private var barRef: ProgressBar? = null
+    private var textRef: TextView? = null
+
+    /** Итоговый экран заливки по отчёту писателя: зелёный или красный. */
+    private fun showFillReport(report: FillReport) {
+        if (report.hadFullSuccess) {
+            // Зелёный: каждый регистр каждого слота подтверждён result:true.
+            AlertDialog.Builder(this)
+                .setTitle("Заливка подтверждена прибором")
+                .setMessage(
+                    "Все команды приняты: слотов ${report.okSlots.size}.\n" +
+                    "Переподключитесь по Wi-Fi и сверьте занятость слотов."
+                )
+                .setPositiveButton("Ок", null)
+                .show()
+        } else {
+            // Красный: сессия оборвана (отказ регистра / таймаут / разрыв).
+            // Зелёных слотов сознательно не показываем — заливку нужно повторить.
+            AlertDialog.Builder(this)
+                .setTitle("Заливка НЕ завершена")
+                .setMessage(
+                    (if (report.failedRegs.isNotEmpty())
+                        report.failedRegs.joinToString("\n") + "\n\n"
+                    else "") +
+                    "Повторите заливку — уже записанные регистры перезапишутся без вреда."
+                )
+                .setPositiveButton("Ок", null)
+                .show()
+        }
+    }
+
+    /**
+     * Повторное подключение к той же сети прибора: SSID и пароль берём
+     * из сохранённых сетей — пароль вводить заново не нужно.
+     *
+     * P1 ревью: колбэк регистрируется на постоянное получение событий сети.
+     * Android может вызвать onAvailable повторно, и без снятия регистрации
+     * заливка запускалась бы заново. Теперь колбэк снимается сразу после
+     * первого срабатывания (onAvailable или onUnavailable) — это одноразовый
+     * «запрос сети ради записанного соединения».
+     */
+    private fun reconnect(onReady: (javax.net.SocketFactory?) -> Unit) {
 
         val ssid = PpkNetwork.ssid
         val pass = ssid?.let { KnownNetworks.password(this, it) }
         if (ssid.isNullOrBlank() || pass.isNullOrBlank()) {
+            // Не знаем сеть — используем последнюю удачную привязку, если есть
             onReady(PpkNetwork.network?.socketFactory)
             return
         }
@@ -406,16 +552,21 @@ class PpkPickActivity : AppCompatActivity() {
                         .setWpa2Passphrase(pass)
                         .build()
                 ).build()
-            cm.requestNetwork(req, object : ConnectivityManager.NetworkCallback() {
+            val callback = object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
+                    // Снимаем регистрацию ПЕРВЫМ делом: гарантия одноразовости.
+                    // Повторное событие доступности после этого не дойдёт до нас.
+                    try { cm.unregisterNetworkCallback(this) } catch (_: Exception) {}
                     PpkNetwork.network = network
                     runOnUiThread { onReady(network.socketFactory) }
                 }
 
                 override fun onUnavailable() {
+                    try { cm.unregisterNetworkCallback(this) } catch (_: Exception) {}
                     runOnUiThread { onReady(null) }
                 }
-            })
+            }
+            cm.requestNetwork(req, callback)
         } catch (e: Exception) {
             onReady(PpkNetwork.network?.socketFactory)
         }
