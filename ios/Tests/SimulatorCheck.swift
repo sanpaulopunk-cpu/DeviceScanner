@@ -4,10 +4,16 @@ import WebKit
 // GitHub uses a clean simulator. No test hooks are compiled for a physical device.
 @MainActor
 func checkPreview(_ web: WKWebView) {
-    guard let screen = ProcessInfo.processInfo.environment["PRIME_PREVIEW"],
-          ["home", "table", "wizard", "slots", "print", "dark"].contains(screen) else { return }
-    let marker = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("prime-check.txt")
+    guard ProcessInfo.processInfo.environment["PRIME_PREVIEW"] == "suite" else { return }
+    let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+    runScreen(web, folder, ["home", "table", "wizard", "slots", "print", "dark"])
+}
+
+// Acknowledge one screen at a time. The runner captures it, then removes the marker.
+@MainActor
+private func runScreen(_ web: WKWebView, _ folder: URL, _ screens: [String]) {
+    guard let screen = screens.first else { return }
+    let marker = folder.appendingPathComponent("prime-" + screen + ".txt")
     web.callAsyncJavaScript("""
         const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
         const get = selector => document.querySelector(selector);
@@ -18,6 +24,7 @@ func checkPreview(_ web: WKWebView) {
             button.click();
         };
         try {
+            if (screenName !== 'home') go('home');
             // The native load reply mounts the header after didFinish. WebKit decodes
             // the inline WebP independently, sometimes several frames later.
             for (let i = 0; i < 300; i++) {
@@ -74,6 +81,16 @@ func checkPreview(_ web: WKWebView) {
             case .failure(let error): status = error.localizedDescription
             }
             try? status.write(to: marker, atomically: true, encoding: .utf8)
+            guard status == "OK", screens.count > 1 else { return }
+            Task { @MainActor in
+                for _ in 0..<1200 {
+                    if !FileManager.default.fileExists(atPath: marker.path) {
+                        runScreen(web, folder, Array(screens.dropFirst()))
+                        return
+                    }
+                    try? await Task.sleep(nanoseconds: 250_000_000)
+                }
+            }
         }
 }
 #endif

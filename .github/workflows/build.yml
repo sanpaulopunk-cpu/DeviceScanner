@@ -112,7 +112,7 @@ jobs:
       group: prime-iphone-${{ github.ref }}
       cancel-in-progress: true
     runs-on: macos-15-intel
-    timeout-minutes: 20
+    timeout-minutes: 35
     permissions:
       contents: read
     defaults:
