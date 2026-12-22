@@ -27,9 +27,22 @@ def html(platform):
     src = edit(src, "(bridge?'ios_':'web_')+db.installation", f"'{platform}web_'+db.installation")
     src = edit(src, """'+ico('scan')+'DeviceScanner</div><h1>Сервер ПНР</h1>""",
         f'<img src="data:image/webp;base64,{LOGO}" alt="">PRIME ПНР · {name}</div><h1>Вход на сервер</h1>')
+    src = edit(src, '<input type="file" id="importer"', '<input type="file" id="pnrZipFiles" multiple accept=".zip,application/zip" hidden>\n<input type="file" id="importer"')
+    src = edit(src, 'if(hosted())loginScreen();else if(bridge)', (HERE/'transfer.js').read_text(encoding='utf-8')+'\nif(hosted())loginScreen();else if(bridge)')
     src = edit(src, "if(account)top+=btn('folder','Сервер ПНР · '+account.login,serverMenu,'btn soft')+gap;",
-        """if(account)top+=btn('folder','Сервер ПНР · """ + name + """ · '+account.login,serverMenu,'btn soft')+gap;
- else top+='<a class="online" href="http://127.0.0.1:18743/""" + platform + """" target="_blank" rel="noopener noreferrer"><span>""" + name + """ · Локально</span>Войти на сервер ↗</a>';""")
+        """if(account)top+=btn('folder','Сервер ПНР · """ + name + """ · '+account.login,serverMenu,'btn soft')+
+  '<p id="pnrState" role="status">'+E(account.note)+'</p>'+btn('upload','Перенести ЖК из ZIP',chooseTransfer,'btn soft')+gap;
+ else top+='<a class="online" href="http://127.0.0.1:18743/""" + platform + """" target="_blank" rel="noopener noreferrer"><span>""" + name + """ · Локально</span>Войти на сервер ↗</a>'+offlineNotice();""")
+    src = edit(src, "box(row('table',who.role==='admin'?", "btn('upload','Перенести ЖК из ZIP',chooseTransfer,'btn soft')+box(row('table',who.role==='admin'?")
+    src = edit(src, "const node=$('pnrProgress');if(node)node.textContent=msg;", "for(const id of ['pnrProgress','pnrState']){const node=$(id);if(node)node.textContent=msg;}")
+    src = edit(src, "let count=0;\n try{\n   const jobs=[];", """let count=0,active='';
+ try{
+   const sites=workSites();
+   if(!sites.length){backupStatus(who,'В этом профиле браузера нет рабочих таблиц. Перенесите ЖК из ZIP или откройте серверные копии.');return;}
+   const jobs=[];""")
+    src = edit(src, "backupStatus(who,'Отправлено · '", "active=job.item.jk+' · '+job.item.table.name;\n     backupStatus(who,'Отправлено · '")
+    src = edit(src, "backupStatus(who,'Копии актуальны · '+new Date()", "backupStatus(who,'Копии актуальны · С этого клиента — ЖК '+sites.length+' · таблиц '+sites.reduce((n,s)=>n+s.tables.length,0)+' · '+new Date()")
+    src = edit(src, "backupStatus(who,e.message||String(e));","backupStatus(who,'Не отправлено · '+active+' — '+(e.message||String(e)));")
     src = edit(src, "x.source.split('_')[0]+' · v'", "({androidweb:'Android · HTML',iosweb:'iOS · HTML'}[x.source.split('_')[0]]||x.source.split('_')[0])+' · v'")
     src = src.replace('Start-Windows.cmd', 'PRIME-Server.exe').replace('Start-HEX.cmd', 'PRIME-Server.exe')
     src = src.replace("'<p>Запустите PRIME-Server.exe из комплекта сервера.", """'<p>Запустите PRIME-Server.exe и выберите нужную платформу в его окне.""")
@@ -42,6 +55,9 @@ def html(platform):
         css = ''
     return edit(src, '</style><style id="pageLabelStyle">', """
 .brand img{border-radius:8px}
+.pnrTransfer{padding:14px;background:var(--card);border-radius:16px;margin-bottom:16px;display:grid;gap:8px}
+#pnrState{padding:8px 0;text-align:center;overflow-wrap:anywhere}
+#main>.online{margin-bottom:8px}
 .online{display:flex;align-items:center;justify-content:space-between;padding:11px 14px;gap:8px;background:var(--blue);color:var(--accent);border-radius:12px;margin:0 0 16px;font-weight:650;font-size:14px;text-decoration:none}
 .online span{color:var(--muted);font-weight:500}
 @media print{.online{display:none}}
