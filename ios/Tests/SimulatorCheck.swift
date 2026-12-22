@@ -18,7 +18,14 @@ func checkPreview(_ web: WKWebView) {
             button.click();
         };
         try {
-            for (let i = 0; i < 100 && !get('#main .brand'); i++) await delay(100);
+            // The native load reply mounts the header after didFinish. WebKit decodes
+            // the inline WebP independently, sometimes several frames later.
+            for (let i = 0; i < 300; i++) {
+                const logo = get('#main .brand img');
+                const themeReady = screenName !== 'dark' || document.documentElement.dataset.theme === 'dark';
+                if (logo?.complete && logo.naturalWidth > 0 && themeReady) break;
+                await delay(100);
+            }
             assertUI(get('#main .brand')?.textContent.includes('PRIME ПНР'), 'home');
             assertUI(get('#main .pill')?.textContent === 'Демо' && window.webkit.messageHandlers.device, 'demo');
             assertUI(get('#main .brand img')?.naturalWidth > 0, 'logo');

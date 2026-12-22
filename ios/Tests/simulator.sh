@@ -1,8 +1,10 @@
 #!/bin/bash
 set -euo pipefail
 mkdir -p preview
+export PRIME_SDK_VERSION="$(xcrun --sdk iphonesimulator --show-sdk-version)"
 device="$(xcrun simctl list devices available --json | python3 -c '
-import json, sys
+import json, os, sys
+sdk = tuple(map(int, os.environ["PRIME_SDK_VERSION"].split(".")))
 choices = []
 for runtime, phones in json.load(sys.stdin)["devices"].items():
     if ".iOS-" not in runtime:
@@ -10,10 +12,10 @@ for runtime, phones in json.load(sys.stdin)["devices"].items():
     for phone in phones:
         if phone["name"].startswith("iPhone") and phone["state"] == "Shutdown":
             version = tuple(map(int, runtime.split(".iOS-")[1].split("-")))
-            choices.append((version, phone["name"] in ("iPhone 17 Pro", "iPhone 16 Pro"), phone["name"], phone["udid"]))
+            choices.append((version[:2] == sdk[:2], version[0] == sdk[0], version, phone["name"] in ("iPhone 17 Pro", "iPhone 16 Pro"), phone["name"], phone["udid"]))
 if not choices:
     sys.exit("No iOS simulator installed")
-version, _, name, udid = max(choices)
+_, _, version, _, name, udid = max(choices)
 print(name, "iOS", ".".join(map(str, version)), file=sys.stderr)
 print(udid)
 ')"
@@ -36,9 +38,9 @@ for screen in home table wizard slots print dark; do
     rm -f "$marker"
     SIMCTL_CHILD_PRIME_PREVIEW="$screen" xcrun simctl launch --terminate-running-process \
         "$device" "$bundle" -AppleLanguages '(ru)' -AppleLocale ru_RU
-    for count in {1..100}; do
+    for count in {1..120}; do
         if [[ -f "$marker" ]]; then break; fi
-        sleep 0.3
+        sleep 1
     done
     sleep 1
     xcrun simctl io "$device" screenshot --type=png "preview/$screen.png"
