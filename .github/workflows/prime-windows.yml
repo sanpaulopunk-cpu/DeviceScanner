@@ -1,0 +1,66 @@
+name: PRIME · Windows and HTML
+on:
+  push:
+    branches: [test/prime-android]
+    paths:
+      - 'ios/**'
+      - '.github/workflows/prime-windows.yml'
+      - 'app/src/main/java/com/example/devicescanner/data/DeviceTypes.kt'
+      - 'app/src/main/res/drawable/prime_logo.webp'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    name: Windows x64 · Shared server and HTML clients
+    if: github.ref == 'refs/heads/test/prime-android'
+    runs-on: windows-latest
+    timeout-minutes: 18
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Read the existing PRIME server at a fixed revision
+        uses: actions/checkout@v4
+        with:
+          ref: d0777dc094eb874a5c6179020e74a2ef32514aba
+          path: base-server
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare the clients and the local server
+        run: |
+          python ios/build.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python ios/Windows/bundle.py base-server/server combined
+      - name: Verify the API, accounts and access rights
+        working-directory: combined
+        run: python -m unittest discover -s Tests -p '*.py'
+      - name: Exchange a fictional 12-slot table between two profiles
+        run: python ios/Windows/verify.py combined
+      - name: Install packaging tools
+        run: python -m pip install --disable-pip-version-check pyinstaller==6.16.0
+      - name: Build the portable EXE with both clients embedded
+        working-directory: combined
+        run: python -m PyInstaller --clean --noconfirm --onefile --windowed --noupx --name PRIME-Server --add-data "Admin:Admin" --add-data "App:App" --add-data "Interface:Interface" prime_server.py
+      - name: Smoke test the actual EXE on a temporary database
+        working-directory: combined
+        run: |
+          $p = Start-Process -FilePath '.\dist\PRIME-Server.exe' -ArgumentList '--self-test' -PassThru
+          if (-not $p.WaitForExit(120000)) { $p.Kill($true); throw 'Smoke test timed out' }
+          if ($p.ExitCode -ne 0) { throw "Smoke test failed ($($p.ExitCode))" }
+          Get-FileHash -Algorithm SHA256 '.\dist\PRIME-Server.exe'
+          Copy-Item App\START.html,App\PRIME-Android.html,App\PRIME-iOS.html -Destination dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PRIME-Windows-HTML
+          path: combined/dist/
+          if-no-files-found: error
+          retention-days: 30

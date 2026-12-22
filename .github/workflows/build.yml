@@ -1,5 +1,11 @@
 name: Build APK
-on: [push, workflow_dispatch]
+on:
+  push:
+    paths-ignore:
+      - 'ios/Windows/**'
+      - '.github/workflows/prime-windows.yml'
+      - '.github/workflows/build.yml'
+  workflow_dispatch:
 
 # Разрешаем action'у создавать релизы и теги
 permissions:
@@ -25,7 +31,7 @@ jobs:
             if ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
               git fetch --no-tags --depth=1 origin "$BEFORE"
             fi
-            if git diff --quiet "$BEFORE" "$GITHUB_SHA" -- . ':(exclude)ios/**' ':(exclude).github/workflows/build.yml'; then
+            if git diff --quiet "$BEFORE" "$GITHUB_SHA" -- . ':(exclude)ios/**' ':(exclude).github/workflows/build.yml' ':(exclude).github/workflows/prime-windows.yml'; then
               echo 'Only iOS or CI changed. Testing Android without publishing a new version.'
               exit 0
             fi
