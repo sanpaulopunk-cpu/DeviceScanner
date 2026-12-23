@@ -133,6 +133,14 @@ class UsoConfigWriter(
     var writeFireReactions = false // регистры 5..8 — реакции по пожаку (пока не реализовано)
     var writeEvt = false           // регистр 9 — Evt-настройки (вопрос ИПД открыт, ждём решение)
     var writeZones = false         // зона слота в ZONE_BASE
+
+     /** Куда писать сырой журнал обмена с прибором (диагностика КС).
+     *  Активность подставляет сюда функцию записи в файл. */
+    var logSink: ((String) -> Unit)? = null
+
+    private fun logWs(dir: String, text: String) {
+        try { logSink?.invoke("$dir $text") } catch (_: Exception) {}
+    }
     // Флаг writeReactionMask удалён (P0-3): маска пишется ВСЕГДА — это осознанная
     // политика принудительной заливки («на пути стирается всё, наше УСО — записывается»).
     // Мёртвый флаг, который ни на что не влиял, только путал читателя.
@@ -395,6 +403,7 @@ val base = USO_BASE + d.slot * SLOT_SIZE
         while (queue.isNotEmpty() && sentRegs.size < WINDOW) {
             val c = queue.poll() ?: break
             sentRegs.addLast(c.reg)
+            logWs(">>>", c.json)
             val sentOk = ws.send(c.json)
             if (!sentOk) {
                 // P1 из ревью: возврат send раньше молча игнорировался —
