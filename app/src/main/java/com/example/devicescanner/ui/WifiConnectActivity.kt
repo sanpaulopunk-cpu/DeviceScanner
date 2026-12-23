@@ -12,6 +12,8 @@ import android.net.NetworkRequest
 import android.net.wifi.WifiNetworkSpecifier
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -20,6 +22,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.example.devicescanner.R
+import com.example.devicescanner.data.CurrentWifi
 import com.example.devicescanner.data.KnownNetworks
 import com.example.devicescanner.data.PpkNetwork
 import com.example.devicescanner.data.PpkProbe
@@ -28,20 +31,18 @@ import com.google.zxing.integration.android.IntentIntegrator
 /**
  * Подключение к сети прибора: скан эфира, известные сети, пароль/QR.
  *
- * Правки по ревью 21.12:
- *  — P1: WifiNetworkSpecifier — это API 29. При minSdk 21 на Android 9
- *    и ниже метод валиден на бумаге, но системный сервис такой specifier
- *    не знает, и подключение молча не работает. Теперь при SDK < 29 сразу
- *    показываем понятное сообщение вместо тихого сбоя.
- *  — P1: на Android 12+ одиночный запрос только ACCESS_FINE_LOCATION может
- *    быть системой проигнорирован — запрашиваем ОБЕ детализации
- *    (fine + coarse) одной пачкой, с обработкой отказа.
- *  — P1: повторный onAvailable не запускает опрос второй раз — опрос
- *    защищён флагом verifyStarted. Раннюю версию «снимаем колбэк сразу
- *    после первого срабатывания» отменили: она освобождала запрос сети
- *    WifiNetworkSpecifier, и сеть прибора рвала соединение посреди опроса
- *    (EPERM / Software caused connection abort). Колбэк теперь держится
- *    зарегистрированным до нового запроса подключения (фикс 23.12).
+ * Стратегия подключения (фикс 23.12, «анти-EPERM»):
+ *  — БЫСТРЫЙ ПУТЬ: если телефон уже подключён системным Wi-Fi к сети
+ *    прибора (инженеры держат такое подключение ради веб-интерфейса),
+ *    specifier НЕ используется — работаем через существующую сеть.
+ *    Ничего не отключается, ничего не забывается.
+ *  — SPECIFIER-ПУТЬ (сеть прибора ещё не подключена): перед запросом
+ *    текущее Wi-Fi-подключение ВРЕМЕННО разрывается (сеть остаётся
+ *    сохранённой — телефон вернётся в неё сам, когда запрос снимется),
+ *    а неудачная попытка повторяется до 3 раз.
+ *  — Раннюю версию «снимаем колбэк после первого onAvailable» отменили:
+ *    снятие регистрации освобождало сеть WifiNetworkSpecifier и рвало
+ *    соединение посреди опроса (EPERM / connection abort).
  */
 class WifiConnectActivity : AppCompatActivity() {
 
@@ -54,10 +55,9 @@ class WifiConnectActivity : AppCompatActivity() {
 
     /** Ссылка на активный колбэк запроса сети. Снимаем ПРЕДЫДУЩУЮ
      *  регистрацию перед новым запросом подключения — и только там.
-     *  Снимать колбэк сразу после onAvailable нельзя (регресс P1 от 21.12):
-     *  сеть запроса WifiNetworkSpecifier живёт, пока жив запрос, и её
-     *  освобождение рвёт соединение с прибором — отсюда EPERM и
-     *  "Software caused connection abort" на демо 23.12. */
+     *  Снимать колбэк сразу после onAvailable нельзя: сеть запроса
+     *  WifiNetworkSpecifier живёт, пока жив запрос, и её освобождение
+     *  рвёт соединение с прибором. */
     private var connectCb: ConnectivityManager.NetworkCallback? = null
 
     private val connectivity by lazy { getSystemService(ConnectivityManager::class.java) }
@@ -108,12 +108,8 @@ class WifiConnectActivity : AppCompatActivity() {
     }
 
     /**
-     * Разрешения местоположения (P1 ревью):
-     *  — сканирование Wi-Fi требует точного местоположения;
-     *  — на Android 12+ запрос только FINE может быть проигнорирован,
-     *    поэтому пачкой просим FINE + COARSE;
-     *  — отказ = объяснение, без повторного навязывания запроса.
-     * Результат приходит в onRequestPermissionsResult ниже.
+     * Разрешения местоположения: сканирование Wi-Fi требует точного
+     * местоположения; на Android 12+ просим FINE + COARSE одной пачкой.
      */
     private fun ensureLocationPermission(onGranted: () -> Unit) {
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) ==
@@ -141,7 +137,6 @@ class WifiConnectActivity : AppCompatActivity() {
         ) {
             startScan()
         } else if (requestCode == 1) {
-            // Отказ: не молчим и не уходим в цикл запросов — объясняем
             Toast.makeText(
                 this,
                 "Без разрешения на местоположение список сетей недоступен",
@@ -223,12 +218,15 @@ class WifiConnectActivity : AppCompatActivity() {
             .distinct()
             .sorted()
 
+        val curSsid = CurrentWifi.currentSsid(this)
         val items = names.map { ssid ->
-            val isPpk = ssid.startsWith("ППК", ignoreCase = true) ||
-                    ssid.startsWith("PPC", ignoreCase = true) ||
-                    ssid.startsWith("КС", ignoreCase = true) ||
-                    ssid.startsWith("KC", ignoreCase = true)
-            ApAdapter.ApItem(if (isPpk) "▶ $ssid" else ssid, if (isPpk) "ППК/КС" else "")
+            val isPpk = CurrentWifi.isDeviceSsid(ssid)
+            val sub = when {
+                isPpk && ssid == curSsid -> "ППК/КС — уже подключены, можно опросить сразу"
+                isPpk -> "ППК/КС"
+                else -> ""
+            }
+            ApAdapter.ApItem(if (isPpk) "▶ $ssid" else ssid, sub)
         }
         adapter.submit(items)
         if (items.isEmpty()) {
@@ -303,15 +301,12 @@ class WifiConnectActivity : AppCompatActivity() {
     }
 
     /**
-     * Подключение к сети прибора. WifiNetworkSpecifier существует с API 29
-     * (P1 ревью: раньше при minSdk 21 вызов на Android 9 просто падал или
-     * тихо не работал). Ниже 29 — честное сообщение о требовании.
+     * Подключение к сети прибора. WifiNetworkSpecifier существует с API 29;
+     * ниже 29 — честное сообщение о требовании.
      *
-     * Регресс 21.12 → фикс 23.12: колбэк НЕ снимается после onAvailable.
-     * Сеть, запрошенная через WifiNetworkSpecifier, живёт, пока жив запрос;
-     * снятие регистрации освобождало сеть прямо посреди опроса прибора —
-     * OkHttp получал EPERM / "Software caused connection abort". Теперь
-     * старая регистрация снимается только ПЕРЕД новым запросом.
+     * Сначала — быстрый путь через уже установленное системное подключение.
+     * Только если его нет — specifier, с временным разрывом текущего Wi-Fi
+     * (сеть СОХРАНЯЕТСЯ — ничего не забывается) и до трёх попыток.
      */
     private fun connect(ssid: String, password: String) {
         if (password.isBlank()) {
@@ -331,6 +326,25 @@ class WifiConnectActivity : AppCompatActivity() {
                 .show()
             return
         }
+
+        // ── БЫСТРЫЙ ПУТЬ: телефон уже в сети этого прибора системным Wi-Fi.
+        //Specifier не нужен — specifier-сеть здесь только воюет с текущим
+        // подключением и умирает (EPERM). Берём Network как есть.
+        val existing = CurrentWifi.deviceNetwork(this)
+        if (existing != null && CurrentWifi.currentSsid(this) == ssid) {
+            PpkNetwork.network = existing
+            PpkNetwork.ssid = ssid
+            KnownNetworks.save(this, ssid, password)
+            verifyStarted = false // сеть та же, но опрос в этом заходе не шёл
+            Toast.makeText(
+                this,
+                "$ssid уже подключён — опрашиваю прибор…",
+                Toast.LENGTH_SHORT
+            ).show()
+            verifyDevice(existing)
+            return
+        }
+
         val req = NetworkRequest.Builder()
             .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
             .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
@@ -343,50 +357,79 @@ class WifiConnectActivity : AppCompatActivity() {
 
         // Снимаем ПРЕДЫДУЩУЮ регистрацию, если она была: повторное
         // подключение не должно плодить висящие запросы. Сам колбэк
-        // держим в connectCb до следующего вызова connect() — сеть
-        // запроса должна жить весь сеанс опроса и заливки.
+        // держим в connectCb до следующего вызова connect().
         connectCb?.let { old ->
             try { connectivity.unregisterNetworkCallback(old) } catch (_: Exception) {}
         }
 
-        val callback = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) {
-                // Регистрацию здесь НЕ снимаем — см. комментарий выше.
-                // Повторный onAvailable безопасен: опрос защищён флагом
-                // verifyStarted, повторного запуска не будет.
-                PpkNetwork.network = network
-                PpkNetwork.ssid = ssid
-                KnownNetworks.save(this@WifiConnectActivity, ssid, password)
-                runOnUiThread {
-                    Toast.makeText(
-                        this@WifiConnectActivity,
-                        "Подключено к $ssid, опрашиваю прибор…",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                    verifyDevice(network)
-                }
-            }
-
-            override fun onUnavailable() {
-                // Сеть не получена — запрос можно и нужно освободить
-                try { connectivity.unregisterNetworkCallback(this) } catch (_: Exception) {}
-                connectCb = null
-                runOnUiThread {
-                    Toast.makeText(
-                        this@WifiConnectActivity,
-                        "Не подключилось: проверьте пароль",
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-            }
-        }
-        connectCb = callback
-        // Разрываем системное Wi-Fi-подключение перед specifier-запросом:
-        // на телефонах с одним радиомодулем два одновременных подключения
-        // держать нельзя, и specifier-сеть умирает сразу после поднятия
-        // (EPERM "Binding socket to network ... failed").
+        // ВРЕМЕННОЕ отключение текущего Wi-Fi: specifier-сеть не должна
+        // воевать с уже существующим подключением (причина EPERM).
+        // Сеть остаётся СОХРАНЁННОЙ — когда запрос будет снят, телефон
+        // сам вернётся в неё. Пароли и список сетей не трогаем.
         try { wifi.disconnect() } catch (_: Exception) {}
-        connectivity.requestNetwork(req, callback)
+
+        val retryHandler = Handler(Looper.getMainLooper())
+        var attempts = 0
+
+        fun requestNetworkWithRetry() {
+            attempts++
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                private var delivered = false
+
+                override fun onAvailable(network: Network) {
+                    if (delivered) return
+                    delivered = true
+                    // Регистрацию здесь НЕ снимаем: сеть запроса живёт,
+                    // пока жив запрос. Повторный onAvailable безопасен —
+                    // опрос защищён флагом verifyStarted.
+                    PpkNetwork.network = network
+                    PpkNetwork.ssid = ssid
+                    KnownNetworks.save(this@WifiConnectActivity, ssid, password)
+                    runOnUiThread {
+                        Toast.makeText(
+                            this@WifiConnectActivity,
+                            "Подключено к $ssid, опрашиваю прибор…",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        verifyDevice(network)
+                    }
+                }
+
+                override fun onUnavailable() {
+                    if (delivered) return
+                    delivered = true
+                    try { connectivity.unregisterNetworkCallback(this) } catch (_: Exception) {}
+                    connectCb = null
+                    if (attempts < 3) {
+                        runOnUiThread {
+                            Toast.makeText(
+                                this@WifiConnectActivity,
+                                "Попытка $attempts не удалась, пробую ещё…",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                        retryHandler.postDelayed({ requestNetworkWithRetry() }, 1500)
+                    } else {
+                        runOnUiThread {
+                            Toast.makeText(
+                                this@WifiConnectActivity,
+                                "Не подключилось: проверьте пароль",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
+                }
+
+                override fun onLost(network: Network) {
+                    // Сеть умерла, прежде чем мы ею воспользовались, —
+                    // считаем попытку неудачной и пробуем ещё раз.
+                    if (!delivered) onUnavailable()
+                }
+            }
+            connectCb = callback
+            connectivity.requestNetwork(req, callback)
+        }
+        requestNetworkWithRetry()
     }
 
     // Программно выключить Wi-Fi Android 10+ запрещает — открываем системную
@@ -410,31 +453,19 @@ class WifiConnectActivity : AppCompatActivity() {
      * Если по SSID нашёлся «левый» прибор или роутер — запросы останутся
      * без ответа, и пользователь узнает об этом до заливки, а не после.
      *
-     * P1 ревью: опрос теперь возвращает ПОЛНОТУ (сколько слотов ответили).
-     * Полный опрос = 250 ответов → обычный путь. Неполный → предупреждение
-     * с числом ответивших: «0 занятых» больше не выдаётся за истину,
-     * если прибор успел ответить лишь на часть слотов.
+     * Опрос возвращает ПОЛНОТУ (сколько слотов ответили). Полный опрос =
+     * 250 ответов → обычный путь. Неполный → предупреждение с числом
+     * ответивших: «0 занятых» больше не выдаётся за истину.
      */
     private fun verifyDevice(network: Network) {
-        // Одноразовый запуск: повторный onAvailable отфильтрован флагом
-        // (колбэк сети остаётся зарегистрированным — это норма), но
-        // страховка не помешает.
         if (verifyStarted) return
         verifyStarted = true
 
         PpkProbe(
             socketFactory = network.socketFactory,
             onDone = { count, answered ->
-                                // Диагностика нумерации слотов: ППК против КС. Пройдёт молча,
-                // всё ляжет в crash_log.txt — пришлите файл после опроса.
-                PpkProbe.readSlotDiag(
-                    socketFactory = network.socketFactory,
-                    logFile = java.io.File(getExternalFilesDir(null), "crash_log.txt")
-                )
-
                 runOnUiThread {
                     if (answered >= 250) {
-                        // Полный опрос — результату доверяем
                         Toast.makeText(
                             this,
                             "Прибор отвечает. Занятых слотов УСО: $count",
@@ -442,8 +473,6 @@ class WifiConnectActivity : AppCompatActivity() {
                         ).show()
                         startActivity(Intent(this@WifiConnectActivity, PpkPickActivity::class.java))
                     } else {
-                        // Неполный опрос (таймаут/разрыв посреди опроса).
-                        // Показываем фактическое состояние и выбор пользователя.
                         AlertDialog.Builder(this)
                             .setTitle("Опрос прибора неполный")
                             .setMessage(
@@ -467,7 +496,7 @@ class WifiConnectActivity : AppCompatActivity() {
                     java.io.File(getExternalFilesDir(null), "crash_log.txt")
                         .appendText("${java.util.Date()}: ОПРОС: $msg\n")
                 } catch (_: Exception) {}
-                verifyStarted = false // вернёмся на экран — можно повторить
+                verifyStarted = false
                 runOnUiThread {
                     AlertDialog.Builder(this)
                         .setTitle("Прибор не отвечает")
