@@ -180,7 +180,7 @@ class PpkProbe(
 
             synchronized(lock) {
                 if (delivered) return
-                anyAnswer = true
+                
 
                 // Сопоставляем ответ со слотом: если прибор вернул номер
                 // регистра — вычисляем слот точно; нет — берём по порядку.
