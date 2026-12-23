@@ -22,6 +22,9 @@ import com.example.devicescanner.data.KnownNetworks
 import com.example.devicescanner.data.PpkNetwork
 import com.example.devicescanner.data.UsoConfigWriter
 import com.example.devicescanner.data.UsoEntry
+import android.os.Handler
+import android.os.Looper
+import com.example.devicescanner.data.CurrentWifi
 import java.io.File
 
 /**
@@ -583,21 +586,35 @@ class PpkPickActivity : AppCompatActivity() {
         }
     }
 
-    /**
-     * Повторное подключение к той же сети прибора: SSID и пароль берём
-     * из сохранённых сетей — пароль вводить заново не нужно.
+        /**
+     * Подключение к сети прибора перед заливкой.
      *
-     * Регресс 21.12 → фикс 23.12: колбэк НЕ снимается после onAvailable.
-     * Сеть, запрошенная через WifiNetworkSpecifier, живёт, пока жив запрос;
-     * снятие регистрации освобождало сеть прямо посреди заливки — сокеты
-     * получали EPERM / "Software caused connection abort". Теперь старая
-     * регистрация снимается только ПЕРЕД новым запросом, а одноразовость
-     * запуска заливки обеспечивает флаг fillStarted в write().
+     * Быстрый путь (фикс 23.12): если телефон УЖЕ подключён системным Wi-Fi
+     * к сети прибора — specifier не нужен, берём готовое подключение как есть.
+     * Это основной сценарий для инженеров: они подключаются к прибору ради
+     * веб-интерфейса, и приложение ничего не разрывает и не забывает.
+     *
+     * Specifier-путь остаётся запасным: перед запросом текущее Wi-Fi
+     * ВРЕМЕННО разрывается (сеть сохраняется, телефон вернётся сам),
+     * попытка при неудаче повторяется до 3 раз.
      */
     private fun reconnect(onReady: (javax.net.SocketFactory?) -> Unit) {
 
         val ssid = PpkNetwork.ssid
         val pass = ssid?.let { KnownNetworks.password(this, it) }
+
+        // ── БЫСТРЫЙ ПУТЬ: системное Wi-Fi-подключение к сети прибора уже есть
+        val existing = CurrentWifi.deviceNetwork(this)
+        if (existing != null && CurrentWifi.currentSsid(this) == ssid) {
+            val cm = getSystemService(ConnectivityManager::class.java)
+            // Страховка: сеть должна быть ещё жива на момент заливки
+            if (cm.getNetworkCapabilities(existing) != null) {
+                PpkNetwork.network = existing
+                onReady(existing.socketFactory)
+                return
+            }
+        }
+
         if (ssid.isNullOrBlank() || pass.isNullOrBlank()) {
             // Не знаем сеть — используем последнюю удачную привязку, если есть
             onReady(PpkNetwork.network?.socketFactory)
@@ -615,34 +632,60 @@ class PpkPickActivity : AppCompatActivity() {
                         .build()
                 ).build()
 
-            // Снимаем ПРЕДЫДУЩУЮ регистрацию (если была) — повторный
-            // reconnect не должен плодить висящие запросы сети.
+            // Снимаем ПРЕДЫДУЩУЮ регистрацию (если была)
             reconnectCb?.let { old ->
                 try { cm.unregisterNetworkCallback(old) } catch (_: Exception) {}
             }
 
-            val callback = object : ConnectivityManager.NetworkCallback() {
-                override fun onAvailable(network: Network) {
-                    // Регистрацию здесь НЕ снимаем — см. комментарий выше.
-                    // Повторный onAvailable безопасен: заливка защищена
-                    // флагом fillStarted.
-                    PpkNetwork.network = network
-                    runOnUiThread { onReady(network.socketFactory) }
-                }
+            // ВРЕМЕННОЕ отключение текущего Wi-Fi: specifier-сеть не должна
+            // воевать с сохранённой (сеть НЕ забывается — телефон вернётся сам).
+            try {
+                applicationContext
+                    .getSystemService(android.net.wifi.WifiManager::class.java)
+                    ?.disconnect()
+            } catch (_: Exception) {}
 
-                override fun onUnavailable() {
-                    // Сеть не получена — запрос можно и нужно освободить
-                    try { cm.unregisterNetworkCallback(this) } catch (_: Exception) {}
-                    reconnectCb = null
-                    runOnUiThread { onReady(null) }
+            val retryHandler = Handler(Looper.getMainLooper())
+            var attempts = 0
+            fun request() {
+                attempts++
+                val callback = object : ConnectivityManager.NetworkCallback() {
+                    private var delivered = false
+
+                    override fun onAvailable(network: Network) {
+                        if (delivered) return
+                        delivered = true
+                        // Регистрацию НЕ снимаем: сеть запроса живёт, пока
+                        // жив запрос; снятие рвёт соединение посреди заливки.
+                        PpkNetwork.network = network
+                        runOnUiThread { onReady(network.socketFactory) }
+                    }
+
+                    override fun onUnavailable() {
+                        if (delivered) return
+                        delivered = true
+                        try { cm.unregisterNetworkCallback(this) } catch (_: Exception) {}
+                        reconnectCb = null
+                        if (attempts < 3) {
+                            retryHandler.postDelayed({ request() }, 1500)
+                        } else {
+                            runOnUiThread { onReady(null) }
+                        }
+                    }
+
+                    override fun onLost(network: Network) {
+                        if (!delivered) onUnavailable()
+                    }
                 }
+                reconnectCb = callback
+                cm.requestNetwork(req, callback)
             }
-            reconnectCb = callback
-            cm.requestNetwork(req, callback)
+            request()
         } catch (e: Exception) {
             onReady(PpkNetwork.network?.socketFactory)
         }
     }
+
 
 
     // HEX базы по производственному серийнику — тот же запрос, что в привязке
