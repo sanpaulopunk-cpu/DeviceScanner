@@ -33,7 +33,11 @@ object CurrentWifi {
 
     /** SSID текущего системного Wi-Fi-подключения (или null).
      *  Требует разрешения местоположения; без него вернёт null —
-     *  вызывающие стороны просто уйдут на specifier-путь. */
+     *  вызывающие стороны просто уйдут на specifier-путь.
+     *
+     *  ВАЖНО: у WifiInfo getter — getSsid(), поэтому в Kotlin свойство
+     *  пишется со строчной: info.ssid. Поле info.SSID в заголовках SDK
+     *  отсутствует (отсюда «Unresolved reference» в прошлой сборке). */
     fun currentSsid(context: Context): String? {
         try {
             if (context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)
@@ -42,7 +46,7 @@ object CurrentWifi {
             val wm = context.applicationContext
                 .getSystemService(WifiManager::class.java) ?: return null
             val info = try { wm.connectionInfo } catch (_: Exception) { null } ?: return null
-            val ssid = info.SSID?.removeSurrounding("\"")?.trim() ?: return null
+            val ssid = info.ssid?.removeSurrounding("\"")?.trim() ?: return null
             if (ssid.isEmpty() || ssid == "<unknown ssid>") return null
             return ssid
         } catch (_: Exception) {
