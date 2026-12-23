@@ -61,6 +61,10 @@ import java.io.File
  *    точка доступа не засыпает;
  *  — ПЕРЕД заливкой keep-alive останавливается (шина RS-485 одна,
  *    рабочая сессия без конкурентов), ПОСЛЕ отчёта — включается обратно.
+ *  — ДИАГНОСТИКА 23.12: keep-alive ВЫКЛЮЧЕН флагом KEEPALIVE_ENABLED —
+ *    отдельное WS-соединение прибивает сессии других компонентов шлюза
+ *    и может провоцировать «переезды» адресов. После стабилизации вернуть
+ *    в true.
  */
 class PpkPickActivity : AppCompatActivity() {
 
@@ -140,6 +144,15 @@ class PpkPickActivity : AppCompatActivity() {
      * стартует — будить некого.
      */
     private fun startKeepAlive() {
+        // ── Флаг-убийца keep-alive (диагностика 23.12) ──
+        // Причина: KeepAlive держит ОТДЕЛЬНОЕ WS-соединение к шлюзу. Если у
+        // шлюза один WS-клиент за раз, соединение keep-alive прибивает сессии
+        // других компонентов (и наоборот) и может провоцировать пересканирование
+        // шины RS-485 — отсюда «переезды» адресов 225/227. На время диагностики
+        // выключен. После стабилизации адресов вернуть в true.
+        val KEEPALIVE_ENABLED = false
+        if (!KEEPALIVE_ENABLED) return
+
         keepAlive?.stop()
         keepAlive = KeepAlive(
             socketFactory = PpkNetwork.network?.socketFactory,
@@ -633,7 +646,7 @@ class PpkPickActivity : AppCompatActivity() {
         }
     }
 
-        /**
+    /**
      * Подключение к сети прибора перед заливкой.
      *
      * Быстрый путь (фикс 23.12): если телефон УЖЕ подключён системным Wi-Fi
