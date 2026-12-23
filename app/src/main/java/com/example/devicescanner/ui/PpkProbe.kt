@@ -279,7 +279,7 @@ private class AddrDetector(
     // члены компаньона PpkProbe из отдельного класса недоступны (приватность
     // в Kotlin — по классам, а не по файлам).
     private companion object {
-        const val ADDR_BATCH = 50        // адресов в одной пачке
+        const val ADDR_BATCH = 50           // адресов в одной пачке
         const val ADDR_BATCH_PAUSE = 1_200L // пауза между пачками, мс
         const val ADDR_TIMEOUT_MS = 25_000L // потолок всего перебора
     }
