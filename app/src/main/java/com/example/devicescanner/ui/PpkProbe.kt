@@ -56,11 +56,6 @@ class PpkProbe(
         private const val MAX_ATTEMPTS = 3      // повторов на один слот
         private const val MAX_TOTAL_MS = 90_000L // жёсткий потолок всего опроса
 
-        // ─── Тайминги детектора адреса ───
-        private const val ADDR_BATCH = 50        // адресов в одной пачке
-        private const val ADDR_BATCH_PAUSE = 1_200L // пауза между пачками, мс
-        private const val ADDR_TIMEOUT_MS = 25_000L // потолок всего перебора
-
         /**
          * Куда писать журнал поиска адреса. Активность (WifiConnectActivity)
          * подставляет сюда функцию записи в crash_log.txt перед стартом.
@@ -279,6 +274,16 @@ private class AddrDetector(
     private val socketFactory: javax.net.SocketFactory?,
     private val onFound: (Int?) -> Unit
 ) {
+    // ─── Тайминги детектора адреса ───
+    // Живут внутри AddrDetector: константы нужны только здесь, а приватные
+    // члены компаньона PpkProbe из отдельного класса недоступны (приватность
+    // в Kotlin — по классам, а не по файлам).
+    private companion object {
+        const val ADDR_BATCH = 50        // адресов в одной пачке
+        const val ADDR_BATCH_PAUSE = 1_200L // пауза между пачками, мс
+        const val ADDR_TIMEOUT_MS = 25_000L // потолок всего перебора
+    }
+
     private val main = Handler(Looper.getMainLooper())
     private val client = OkHttpClient.Builder()
         .connectTimeout(5, TimeUnit.SECONDS)
@@ -298,7 +303,7 @@ private class AddrDetector(
     fun start() {
         log("ADDR: ищу адрес прибора перебором 0..250")
         // Общий потолок перебора: не нашли за ADDR_TIMEOUT_MS — не прибор.
-        main.postDelayed({ timeout() }, PpkProbe.ADDR_TIMEOUT_MS)
+        main.postDelayed({ timeout() }, ADDR_TIMEOUT_MS)
 
         ws = client.newWebSocket(
             Request.Builder().url("ws://192.168.4.1:80/v2").build(),
@@ -351,14 +356,14 @@ private class AddrDetector(
     /** Отправка одной пачки адресов и планирование следующей. */
     private fun sendBatch(from: Int) {
         if (finished) return
-        val to = minOf(from + PpkProbe.ADDR_BATCH - 1, 250)
+        val to = minOf(from + ADDR_BATCH - 1, 250)
         for (a in from..to) {
             pending.addLast(a)
             ws?.send("""{"addr":$a,"read":33447}""")
         }
         log("ADDR: пачка $from..$to отправлена (в ожидании: ${pending.size})")
         if (to < 250) {
-            main.postDelayed({ if (!finished) sendBatch(to + 1) }, PpkProbe.ADDR_BATCH_PAUSE)
+            main.postDelayed({ if (!finished) sendBatch(to + 1) }, ADDR_BATCH_PAUSE)
         }
     }
 
