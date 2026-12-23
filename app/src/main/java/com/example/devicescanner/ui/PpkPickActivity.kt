@@ -32,9 +32,11 @@ import java.io.File
  *
  * Правки по ревью 21.12:
  *  — P0-3: в окне подтверждения явно перечислено, что сотрётся на слотах;
- *  — P1: повторное onAvailable больше не запускает заливку второй раз
- *    (колбэк снимается с регистрации сразу после первого срабатывания,
- *    плюс флаг-предохранитель fillStarted);
+ *  — P1: повторное onAvailable больше не запускает заливку второй раз —
+ *    опрос защищён флагом fillStarted. Раннюю версию «снимаем колбэк сразу
+ *    после первого срабатывания» отменили (фикс 23.12): снятие регистрации
+ *    освобождало сеть WifiNetworkSpecifier, и соединение с прибором рвалось
+ *    посреди заливки (EPERM / Software caused connection abort).
  *  — P1: неполный набор HEX останавливает заливку со списком пропущенных
  *    строк, вместо «краткого уведомления и записи дальше»;
  *  — P1: тип устройства определяется ТОЛЬКО по заводскому серийнику —
@@ -50,9 +52,17 @@ class PpkPickActivity : AppCompatActivity() {
      * Предохранитель от повторного запуска заливки (P1 ревью).
      * Android может доставить событие доступности сети дважды; без флага
      * каждый запуск собирал бы нового писателя поверх работающего.
-     * Ставится в true при первом заходе в write() и до конца сессии экрана.
+     * Ставится в true при первом заходе в write(); сбрасывается, когда
+     * пользователю снова разрешено повторить заливку руками.
      */
     private var fillStarted = false
+
+    /** Ссылка на активный колбэк запроса сети в reconnect(). Снимаем
+     *  ПРЕДЫДУЩУЮ регистрацию перед новым запросом — и только там.
+     *  Снимать колбэк в onAvailable нельзя (регресс P1 от 21.12): сеть
+     *  запроса WifiNetworkSpecifier живёт, пока жив запрос, и её
+     *  освобождение рвёт соединение с прибором посреди заливки. */
+    private var reconnectCb: ConnectivityManager.NetworkCallback? = null
 
     // Строка таблицы в сыром виде — до вычисления HEX
     private class RawRow(
@@ -79,6 +89,18 @@ class PpkPickActivity : AppCompatActivity() {
         scroll.addView(listContainer)
         setContentView(scroll)
         showFolders()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        // Экран закрывается — освобождаем запрос сети, если он ещё висит
+        reconnectCb?.let { cb ->
+            try {
+                getSystemService(ConnectivityManager::class.java)
+                    .unregisterNetworkCallback(cb)
+            } catch (_: Exception) {}
+        }
+        reconnectCb = null
     }
 
     // ---------- Уровень 1: список ЖК/Дом ----------
@@ -496,6 +518,11 @@ class PpkPickActivity : AppCompatActivity() {
 
     /** Итоговый экран заливки по отчёту писателя: зелёный или красный. */
     private fun showFillReport(report: FillReport) {
+        // Отчёт получен — сессия заливки завершена в любом исходе.
+        // Снимаем предохранитель: без этого повторное «Залить» из этого же
+        // экрана молча не запускалось бы (fillStarted оставался в true).
+        fillStarted = false
+
         if (report.hadFullSuccess) {
             // Зелёный: каждый регистр каждого слота подтверждён result:true.
             AlertDialog.Builder(this)
@@ -526,11 +553,12 @@ class PpkPickActivity : AppCompatActivity() {
      * Повторное подключение к той же сети прибора: SSID и пароль берём
      * из сохранённых сетей — пароль вводить заново не нужно.
      *
-     * P1 ревью: колбэк регистрируется на постоянное получение событий сети.
-     * Android может вызвать onAvailable повторно, и без снятия регистрации
-     * заливка запускалась бы заново. Теперь колбэк снимается сразу после
-     * первого срабатывания (onAvailable или onUnavailable) — это одноразовый
-     * «запрос сети ради записанного соединения».
+     * Регресс 21.12 → фикс 23.12: колбэк НЕ снимается после onAvailable.
+     * Сеть, запрошенная через WifiNetworkSpecifier, живёт, пока жив запрос;
+     * снятие регистрации освобождало сеть прямо посреди заливки — сокеты
+     * получали EPERM / "Software caused connection abort". Теперь старая
+     * регистрация снимается только ПЕРЕД новым запросом, а одноразовость
+     * запуска заливки обеспечивает флаг fillStarted в write().
      */
     private fun reconnect(onReady: (javax.net.SocketFactory?) -> Unit) {
 
@@ -552,20 +580,30 @@ class PpkPickActivity : AppCompatActivity() {
                         .setWpa2Passphrase(pass)
                         .build()
                 ).build()
+
+            // Снимаем ПРЕДЫДУЩУЮ регистрацию (если была) — повторный
+            // reconnect не должен плодить висящие запросы сети.
+            reconnectCb?.let { old ->
+                try { cm.unregisterNetworkCallback(old) } catch (_: Exception) {}
+            }
+
             val callback = object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
-                    // Снимаем регистрацию ПЕРВЫМ делом: гарантия одноразовости.
-                    // Повторное событие доступности после этого не дойдёт до нас.
-                    try { cm.unregisterNetworkCallback(this) } catch (_: Exception) {}
+                    // Регистрацию здесь НЕ снимаем — см. комментарий выше.
+                    // Повторный onAvailable безопасен: заливка защищена
+                    // флагом fillStarted.
                     PpkNetwork.network = network
                     runOnUiThread { onReady(network.socketFactory) }
                 }
 
                 override fun onUnavailable() {
+                    // Сеть не получена — запрос можно и нужно освободить
                     try { cm.unregisterNetworkCallback(this) } catch (_: Exception) {}
+                    reconnectCb = null
                     runOnUiThread { onReady(null) }
                 }
             }
+            reconnectCb = callback
             cm.requestNetwork(req, callback)
         } catch (e: Exception) {
             onReady(PpkNetwork.network?.socketFactory)
