@@ -2,6 +2,9 @@ package com.example.devicescanner.ui
 
 // ─── Импорты ────────────────────────────────────────────────────────────────
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -13,19 +16,32 @@ import com.example.devicescanner.data.DeviceDiscovery
 import com.example.devicescanner.data.FoundDevice
 import com.example.devicescanner.data.PpkNetwork
 import com.example.devicescanner.data.PpkProbe
+import com.example.devicescanner.data.StatusPoller
 
 /**
  * Экран «Приборы в сети RS-485» (новая задача 23.12).
  *
  * Появляется после подключения к сети прибора вместо прямого опроса:
  *   1. DeviceDiscovery опрашивает адреса 0..250 и собирает всех ответивших.
- *   2. Список показывает найденные приборы: адрес (+ имя/тип, когда регистры
- *      будут подтверждены — см. DeviceDiscovery).
- *   3. Выбор прибора записывает его адрес в PpkNetwork.addr — дальше опрос
- *      слотов и заливка автоматически идут на ВЫБРАННОМ приборе:
- *      PpkProbe читает адрес из PpkNetwork, UsoConfigWriter — тоже.
- *   4. Кнопка «Пересканировать» повторяет поиск (прибор мог включиться
- *      или уйти из сети между прогонами).
+ *   2. Список показывает приборы ЦВЕТНЫМИ кнопками:
+ *      зелёная — на связи (ответил в последнем статус-цикле),
+ *      красная — отвалился (молчал в цикле).
+ *   3. StatusPoller каждые 10 секунд переспрашивает известные адреса
+ *      и обновляет цвета. Имена появятся, когда будут подтверждены
+ *      регистры паспорта (см. DeviceDiscovery.NAME_REG).
+ *   4. Выбор прибора: адрес в PpkNetwork.addr → опрос слотов → заливка
+ *      на выбранном адресе. Перед этим StatusPoller ОБЯЗАТЕЛЬНО
+ *      останавливается — шина RS-485 одна, статусный опрос мешал бы.
+ *   5. Кнопка «Пересканировать сеть» — полный перебор заново.
+ *
+ * ── ДИАГНОСТИКА 23.12 ────────────────────────────────────────────────────
+ * Наблюдение: при подключении к КС(9) ППК «переезжал» на 225/227. Фактически
+ * прибор стоял на 222 (подтверждено веб-интерфейсом) — ложные адреса давал
+ * наш детектор (исправлено в PpkProbe/DeviceDiscovery), а фоновые WS-клиенты
+ * (StatusPoller, KeepAlive) могли перебивать сессии друг друга на шлюзе.
+ * На время диагностики статус-опрос ВЫКЛЮЧЕН флагом ниже: список показывается
+ * один раз после полного поиска, живость проверяется пересканированием руками.
+ * После стабилизации адресов флаг вернуть в true.
  *
  * UI собирается программно, как в PpkPickActivity, — без макета XML.
  */
@@ -35,6 +51,24 @@ class DevicePickActivity : AppCompatActivity() {
 
     /** Предохранитель от повторного запуска опроса (аналог verifyStarted). */
     private var probeStarted = false
+
+    /** Активный статус-опросник. Живёт, пока экран показывает список. */
+    private var poller: StatusPoller? = null
+
+    /**
+     * Флаг-убийца фонового опроса (диагностика 23.12).
+     * StatusPoller держит своё WS-соединение и тикает каждые 10 секунд.
+     * Если у шлюза КС один WS-клиент за раз, каждое новое соединение
+     * прибивает предыдущее и может провоцировать пересканирование шины
+     * RS-485 — приборы «переезжают» по адресам. На время диагностики
+     * статус-опрос ВЫКЛЮЧЕН: список показывается один раз после полного
+     * поиска, живость проверяется пересканированием руками.
+     * После стабилизации адресов вернуть в true.
+     */
+    private val STATUS_POLLER_ENABLED = false
+
+    /** Кнопки приборов по адресу — для перекраски из колбэка статуса. */
+    private val deviceButtons = HashMap<Int, TextView>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -47,6 +81,13 @@ class DevicePickActivity : AppCompatActivity() {
         setContentView(scroll)
         title = "Приборы в сети"
         startScan()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        // Статусный опрос не должен жить дольше экрана списка
+        poller?.stop()
+        poller = null
     }
 
     /** Поиск приборов в сети. Повторный запуск разрешён кнопкой пересканирования. */
@@ -64,8 +105,12 @@ class DevicePickActivity : AppCompatActivity() {
             return
         }
 
+        // Пересканирование: старый статус-опросник не нужен — найдём заново
+        poller?.stop(); poller = null
+        deviceButtons.clear()
+
         listContainer.removeAllViews()
-        listContainer.addView(button("⟳ Пересканировать сеть") { startScan() })
+        listContainer.addView(button("⟳ Пересканировать сеть", colored = false) { startScan() })
         listContainer.addView(label("Ищу приборы в сети RS-485… (до ~35 секунд)"))
 
         DeviceDiscovery(
@@ -75,10 +120,10 @@ class DevicePickActivity : AppCompatActivity() {
         ).start()
     }
 
-    /** Отрисовка найденных приборов. */
+    /** Отрисовка найденных приборов цветными кнопками + запуск статус-опроса. */
     private fun showDevices(devices: List<FoundDevice>) {
-        // Убираем строку «Ищу приборы…» — она первая после кнопки пересканирования
-        if (listContainer.childCount > 1) listContainer.removeViewAt(1)
+        listContainer.removeAllViews()
+        listContainer.addView(button("⟳ Пересканировать сеть", colored = false) { startScan() })
 
         if (devices.isEmpty()) {
             listContainer.addView(label(
@@ -91,29 +136,58 @@ class DevicePickActivity : AppCompatActivity() {
         }
 
         listContainer.addView(label("Найдено приборов: ${devices.size}"))
+        deviceButtons.clear()
+
         devices.forEach { d ->
-            // Пока регистры имени/типа не подтверждены, показываем адрес.
-            // После подтверждения NAME_REG/KIND_REG здесь появятся имя и тип.
             val title = buildString {
-                append("Прибор · адрес ${d.addr}")
+                // Имя показываем, когда регистр паспорта подтверждён;
+                // пока — адрес с пометкой заводского, если он 0.
+                if (d.name != null) append("${d.name} · ")
+                append("адрес ${d.addr}")
                 if (d.addr == 0) append(" (заводской)")
-                if (d.name != null) append(" — ${d.name}")
                 if (d.kind != null) append(" · ${d.kind}")
             }
-            val subtitle = if (d.name != null || d.kind != null)
-                "адрес ${d.addr} в RS-485-сети" else ""
-            listContainer.addView(
-                button(title, big = true) { pickDevice(d) },
-                // Вставляем после кнопки пересканирования и подписи,
-                // чтобы порядок был: кнопка → счётчик → приборы
-                listContainer.childCount
-            )
+            val btn = button(title, colored = true) { pickDevice(d) }
+            listContainer.addView(btn)
+            deviceButtons[d.addr] = btn
+        }
+
+        // Статусный опрос найденных приборов: каждые 10 секунд, обновление цветов.
+        // На время диагностики выключен — см. STATUS_POLLER_ENABLED выше.
+        if (STATUS_POLLER_ENABLED) {
+            val pollerNet = PpkNetwork.network
+            if (pollerNet != null) {
+                poller = StatusPoller(
+                    socketFactory = pollerNet.socketFactory,
+                    addrs = devices.map { it.addr },
+                    onStatus = { addr, alive ->
+                        runOnUiThread { paintButton(addr, alive) }
+                    }
+                ).also { it.start() }
+            }
+        }
+    }
+
+    /**
+     * Перекраска кнопки по статусу.
+     * Зелёный — ответил на последний статус-цикл, красный — молчал.
+     */
+    private fun paintButton(addr: Int, alive: Boolean) {
+        val btn = deviceButtons[addr] ?: return
+        val bg = btn.background
+        if (bg is GradientDrawable) {
+            bg.setColor(if (alive) Color.rgb(46, 125, 50) else Color.rgb(183, 28, 28))
         }
     }
 
     /** Выбор прибора: адрес в PpkNetwork → опрос слотов на этом адресе. */
     private fun pickDevice(device: FoundDevice) {
         if (probeStarted) return
+        probeStarted = true
+        // Статус-опрос останавливаем: RS-485-шина одна, и опрос слотов должен
+        // идти без конкурентов
+        poller?.stop(); poller = null
+
         PpkNetwork.addr = device.addr
         Toast.makeText(
             this,
@@ -178,7 +252,7 @@ class DevicePickActivity : AppCompatActivity() {
 
     private fun showScanFail(msg: String) {
         listContainer.removeAllViews()
-        listContainer.addView(button("⟳ Пересканировать сеть") { startScan() })
+        listContainer.addView(button("⟳ Пересканировать сеть", colored = false) { startScan() })
         listContainer.addView(label("Ошибка поиска: $msg"))
     }
 
@@ -190,11 +264,29 @@ class DevicePickActivity : AppCompatActivity() {
         setPadding(0, 24, 0, 24)
     }
 
-    private fun button(txt: String, big: Boolean = false, onClick: () -> Unit) =
-        TextView(this).apply {
+    /**
+     * Кнопка. colored = true — цветная (статус прибора): зелёный фон по
+     * умолчанию, перекрашивается в красный при потере связи. Полускруглённый
+     * фон через GradientDrawable — цвет меняется программно без XML-ресурсов.
+     * colored = false — обычная служебная кнопка (пересканирование), без фона.
+     */
+    private fun button(txt: String, big: Boolean = false, colored: Boolean = false,
+                       onClick: () -> Unit): TextView {
+        return TextView(this).apply {
             text = txt
             textSize = 16f
-            setPadding(0, if (big) 32 else 20, 0, if (big) 32 else 20)
+            if (colored) {
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(Color.WHITE)
+                background = GradientDrawable().apply {
+                    cornerRadius = 24f
+                    setColor(Color.rgb(46, 125, 50)) // зелёный по умолчанию
+                }
+                setPadding(48, 40, 48, 40)
+            } else {
+                setPadding(0, if (big) 32 else 20, 0, if (big) 32 else 20)
+            }
             setOnClickListener { onClick() }
         }
+    }
 }
