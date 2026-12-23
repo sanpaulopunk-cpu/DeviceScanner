@@ -33,7 +33,7 @@ import java.io.File
  * Правки по ревью 21.12:
  *  — P0-3: в окне подтверждения явно перечислено, что сотрётся на слотах;
  *  — P1: повторное onAvailable больше не запускает заливку второй раз —
- *    опрос защищён флагом fillStarted. Раннюю версию «снимаем колбэк сразу
+ *    заливка защищена флагом fillStarted. Раннюю версию «снимаем колбэк сразу
  *    после первого срабатывания» отменили (фикс 23.12): снятие регистрации
  *    освобождало сеть WifiNetworkSpecifier, и соединение с прибором рвалось
  *    посреди заливки (EPERM / Software caused connection abort).
@@ -43,6 +43,11 @@ import java.io.File
  *    HEX больше не подставляется вместо серийника (см. devTypeFor);
  *  — итог заливки показывается по отчёту писателя (FillReport):
  *    зелёный только при полном подтверждении, красный со списком отказов.
+ *  — фикс 23.12: сырой журнал обмена WebSocket пишется в ws_log.txt
+ *    (диагностика КС: прибор отказал в записи первой служебной команды).
+ *  — фикс 23.12: двойное окно об одном отказе («Ошибка заливки» поверх
+ *    «Заливка НЕ завершена») убрано — ошибка показывается, только если
+ *    отчёт ещё не пришёл.
  */
 class PpkPickActivity : AppCompatActivity() {
 
@@ -56,6 +61,10 @@ class PpkPickActivity : AppCompatActivity() {
      * пользователю снова разрешено повторить заливку руками.
      */
     private var fillStarted = false
+
+    /** Признак «итоговый отчёт уже показан». Если отчёт писателя пришёл,
+     *  он уже показал итог — второе окно об ошибке не нужно (фикс 23.12). */
+    private var reportShown = false
 
     /** Ссылка на активный колбэк запроса сети в reconnect(). Снимаем
      *  ПРЕДЫДУЩУЮ регистрацию перед новым запросом — и только там.
@@ -261,8 +270,8 @@ class PpkPickActivity : AppCompatActivity() {
                     devices.add(
                         UsoEntry(
                             // Слот — номер строки минус 1 (индексная нумерация 0..249).
-                            // Согласовано с UsoConfigWriter: он проверяет 0..249
-                            // и пишет регистры по d.slot напрямую (P0-4).
+                            // Согласовано с UsoConfigWriter: validate() проверяет 0..249,
+                            // а buildCommands() берёт d.slot БЕЗ второго вычета (P0-4).
                             slot = r.num - 1,
                             serialHex = hex,
                             // P1 ревью: тип определяем ТОЛЬКО по заводскому серийнику.
@@ -416,6 +425,7 @@ class PpkPickActivity : AppCompatActivity() {
         // P1 ревью: одноразовый запуск. Второй onAvailable сюда не пройдёт.
         if (fillStarted) return
         fillStarted = true
+        reportShown = false // новый сеанс — отчёта ещё не было
 
         if (devices.isEmpty()) {
             Toast.makeText(this, "Заливать нечего", Toast.LENGTH_LONG).show()
@@ -436,18 +446,25 @@ class PpkPickActivity : AppCompatActivity() {
             onError = { msg ->
                 runOnUiThread {
                     dialogRef?.dismiss()
-                    AlertDialog.Builder(this)
-                        .setTitle("Ошибка заливки")
-                        .setMessage(msg)
-                        .setPositiveButton("Ок", null)
-                        .show()
+                    // Отчёт уже показал итог («Заливка НЕ завершена») — второе
+                    // окно об одной и той же ошибке только путает (фикс 23.12).
+                    if (!reportShown) {
+                        AlertDialog.Builder(this)
+                            .setTitle("Ошибка заливки")
+                            .setMessage(msg)
+                            .setPositiveButton("Ок", null)
+                            .show()
+                    }
                 }
             },
             onFillReport = { report ->
                 // Отчёт приходит И на успех, И на отказ — ровно один раз.
                 // Итоговый экран строим только по нему (P0-2 ревью:
                 // «все команды приняты» теперь возможно лишь при полном подтверждении).
-                runOnUiThread { showFillReport(report) }
+                runOnUiThread {
+                    reportShown = true
+                    showFillReport(report)
+                }
             },
             onComplete = {
                 runOnUiThread {
@@ -457,6 +474,23 @@ class PpkPickActivity : AppCompatActivity() {
                 }
             }
         )
+
+        // ── Сырой журнал обмена WebSocket — диагностика КС (фикс 23.12) ──
+        // Файл очищается в начале каждой заливки, чтобы лог был свежим.
+        // После прогона присылаем ws_log.txt из Android/data/…/files/.
+        try {
+            File(getExternalFilesDir(null), "ws_log.txt").delete()
+        } catch (_: Exception) {}
+        writer.logSink = { line ->
+            try {
+                File(getExternalFilesDir(null), "ws_log.txt")
+                    .appendText(
+                        java.text.SimpleDateFormat(
+                            "HH:mm:ss.SSS", java.util.Locale.US
+                        ).format(java.util.Date()) + " " + line + "\n"
+                    )
+            } catch (_: Exception) {}
+        }
 
         // Предпроверка до сети: мгновенный отказ с полным списком проблем
         val problems = writer.validate(devices)
