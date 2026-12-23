@@ -37,6 +37,7 @@
         <activity android:name="com.example.yourapp.ui.generator.SlotTableActivity" />
         <activity android:name="com.example.yourapp.ui.generator.TypicalGroupsActivity" />
         <activity android:name="com.example.yourapp.ui.generator.UniqueGroupsActivity" />
+        <activity android:name=".ui.DevicePickActivity" />
 
         <activity android:name=".ui.WifiConnectActivity" android:exported="false"/>
         <activity android:name=".ui.ConfigPickActivity" android:exported="false"/>
