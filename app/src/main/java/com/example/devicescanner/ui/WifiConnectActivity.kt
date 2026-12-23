@@ -381,6 +381,11 @@ class WifiConnectActivity : AppCompatActivity() {
             }
         }
         connectCb = callback
+        // Разрываем системное Wi-Fi-подключение перед specifier-запросом:
+        // на телефонах с одним радиомодулем два одновременных подключения
+        // держать нельзя, и specifier-сеть умирает сразу после поднятия
+        // (EPERM "Binding socket to network ... failed").
+        try { wifi.disconnect() } catch (_: Exception) {}
         connectivity.requestNetwork(req, callback)
     }
 
