@@ -23,6 +23,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.example.devicescanner.R
 import com.example.devicescanner.data.CurrentWifi
+import com.example.devicescanner.data.DeviceDiscovery
 import com.example.devicescanner.data.KnownNetworks
 import com.example.devicescanner.data.PpkNetwork
 import com.example.devicescanner.data.PpkProbe
@@ -44,15 +45,13 @@ import com.google.zxing.integration.android.IntentIntegrator
  *    снятие регистрации освобождало сеть WifiNetworkSpecifier и рвало
  *    соединение посреди опроса (EPERM / connection abort).
  *
- * ЦЕПОЧКА ПОСЛЕ ПОДКЛЮЧЕНИЯ (фикс 23.12, адрес прибора):
- *  1. Сброс PpkNetwork.addr в -1 — новый прибор, адрес ещё неизвестен.
- *  2. PpkProbe.detectAddr: перебор адресов 0..250 пачками; отвечает только
- *     живой прибор. Найденный адрес сохраняется в PpkNetwork.addr.
- *  3. Никто не ответил → прибор не найден: диалог с отказом и БЕЗ кнопки
- *     «Продолжить» — продолжать на неопознанном устройстве нельзя, записи
- *     ушли бы в чужой адрес.
- *  4. Адрес найден → опрос слотов на этом адресе (PpkProbe).
- *  5. Дальше заливка (UsoConfigWriter) берёт адрес из PpkNetwork.addr.
+ * ПОТОК ПОСЛЕ ПОДКЛЮЧЕНИЯ (задача 23.12 «список приборов»):
+ *  1. Сброс PpkNetwork.addr в -1 — прибор ещё не выбран.
+ *  2. DeviceDiscovery опрашивает адреса 0..250 и собирает всех ответивших —
+ *     это все ППК/КС в RS-485-сети за подключённым прибором.
+ *  3. Открывается DevicePickActivity со списком приборов.
+ *  4. Пользователь выбирает прибор → его адрес попадает в PpkNetwork.addr →
+ *     опрос слотов и заливка идут уже на ВЫБРАННОМ приборе.
  *
  * Практика 23.12: VPN-агент на телефоне перехватывает трафик и ломает
  * привязку сокета к сети прибора (EPERM «Binding socket…»). Подсказка
@@ -64,8 +63,8 @@ class WifiConnectActivity : AppCompatActivity() {
     private var pendingSsid: String? = null
     private var modeKnown = false
 
-    /** Предохранитель от повторного запуска опроса (см. connect()/verifyDevice). */
-    private var verifyStarted = false
+    /** Предохранитель от повторного запуска поиска приборов. */
+    private var discoveryStarted = false
 
     /** Ссылка на активный колбэк запроса сети. Снимаем ПРЕДЫДУЩУЮ
      *  регистрацию перед новым запросом подключения — и только там.
@@ -349,13 +348,13 @@ class WifiConnectActivity : AppCompatActivity() {
             PpkNetwork.network = existing
             PpkNetwork.ssid = ssid
             KnownNetworks.save(this, ssid, password)
-            verifyStarted = false // сеть та же, но опрос в этом заходе не шёл
+            discoveryStarted = false // сеть та же, но поиск в этом заходе не шёл
             Toast.makeText(
                 this,
-                "$ssid уже подключён — опрашиваю прибор…",
+                "$ssid уже подключён — ищу приборы в сети…",
                 Toast.LENGTH_SHORT
             ).show()
-            verifyDevice(existing)
+            startDiscovery(existing)
             return
         }
 
@@ -395,17 +394,17 @@ class WifiConnectActivity : AppCompatActivity() {
                     delivered = true
                     // Регистрацию здесь НЕ снимаем: сеть запроса живёт,
                     // пока жив запрос. Повторный onAvailable безопасен —
-                    // опрос защищён флагом verifyStarted.
+                    // поиск защищён флагом discoveryStarted.
                     PpkNetwork.network = network
                     PpkNetwork.ssid = ssid
                     KnownNetworks.save(this@WifiConnectActivity, ssid, password)
                     runOnUiThread {
                         Toast.makeText(
                             this@WifiConnectActivity,
-                            "Подключено к $ssid, опрашиваю прибор…",
+                            "Подключено к $ssid, ищу приборы в сети…",
                             Toast.LENGTH_SHORT
                         ).show()
-                        verifyDevice(network)
+                        startDiscovery(network)
                     }
                 }
 
@@ -463,21 +462,21 @@ class WifiConnectActivity : AppCompatActivity() {
     }
 
     /**
-     * Сверка прибора: ЖИВОЙ ЛИ ОН и ЧТО ПЕРЕД НАМИ — определяет адрес.
+     * Поиск приборов в RS-485-сети за подключённым прибором.
      *
-     * Полная цепочка (фикс 23.12):
-     *  1. Диагностика пути в crash_log.txt (быстрый путь или specifier,
-     *     свойства найденной сети — обычная или ограниченная).
-     *  2. Сброс адреса: новый прибор — старый адрес недействителен.
-     *  3. PpkProbe.detectAddr — перебор 0..250. Ответил кто-то → адрес
-     *     сохранён, идём к опросу слотов. Не ответил никто → прибор
-     *     не найден, без «продолжить всё равно»: запись на чужой адрес
-     *     недопустима.
-     *  4. startProbe — опрос слотов на найденном адресе.
+     * Раньше здесь был прямой опрос слотов одного прибора (verifyDevice) —
+     * теперь полный поток задачи «список приборов»:
+     *   1. Диагностика пути подключения — в crash_log.txt.
+     *   2. Сброс адреса: прибор ещё не выбран, addr = -1.
+     *   3. DeviceDiscovery — сбор всех ответивших адресов 0..250.
+     *   4. Переход на DevicePickActivity со списком.
+     *
+     * Пустой список = приборов в сети не видно: диалог с отказом и БЕЗ
+     * кнопки «Продолжить» — продолжать на неопознанной сети нельзя.
      */
-    private fun verifyDevice(network: Network) {
-        if (verifyStarted) return
-        verifyStarted = true
+    private fun startDiscovery(network: Network) {
+        if (discoveryStarted) return
+        discoveryStarted = true
 
         // ── Диагностика пути подключения ──
         try {
@@ -491,7 +490,7 @@ class WifiConnectActivity : AppCompatActivity() {
             )
         } catch (_: Exception) {}
 
-        // Журнал детектора адреса — в тот же файл
+        // Журнал поиска приборов — в тот же файл
         PpkProbe.diagSink = { line ->
             try {
                 java.io.File(getExternalFilesDir(null), "crash_log.txt")
@@ -499,94 +498,53 @@ class WifiConnectActivity : AppCompatActivity() {
             } catch (_: Exception) {}
         }
 
-        // ── Новый прибор: адрес неизвестен до детекта ──
+        // ── Прибор ещё не выбран: адрес неизвестен ──
         PpkNetwork.addr = -1
 
-        // ── ШАГ 1: поиск адреса прибора (пачки 0..250, максимум ~25 с) ──
-        PpkProbe.detectAddr(socketFactory = network.socketFactory) { foundAddr ->
-            runOnUiThread {
-                if (foundAddr == null) {
-                    // Прибор не найден: ни один адрес не ответил.
-                    // Продолжать нельзя — все команды ушли бы в никуда.
-                    verifyStarted = false
-                    AlertDialog.Builder(this)
-                        .setTitle("Прибор не найден")
-                        .setMessage(
-                            "Подключение к сети прошло, но ни один адрес (0..250) " +
-                            "не ответил на запросы.\n\n" +
-                            "Проверьте:\n" +
-                            "— это действительно сеть ППК/КС, а не точка с похожим именем;\n" +
-                            "— выключен ли VPN на телефоне (он перехватывает трафик);\n" +
-                            "— включён ли сам прибор."
-                        )
-                        .setPositiveButton("Вернуться", null)
-                        .show()
-                    return@runOnUiThread
-                }
-                // Адрес найден и уже сохранён в PpkNetwork.addr детектором
-                Toast.makeText(
-                    this,
-                    "Прибор найден, адрес: $foundAddr",
-                    Toast.LENGTH_SHORT
-                ).show()
-
-                // ── ШАГ 2: опрос слотов на найденном адресе ──
-                verifyStarted = false
-                startProbe(network)
-            }
-        }
-    }
-
-    /** Опрос слотов — после успешного детекта адреса. */
-    private fun startProbe(network: Network) {
-        if (verifyStarted) return
-        verifyStarted = true
-
-        PpkProbe(
+        DeviceDiscovery(
             socketFactory = network.socketFactory,
-            onDone = { count, answered ->
+            onDone = { devices ->
                 runOnUiThread {
-                    if (answered >= 250) {
-                        Toast.makeText(
-                            this,
-                            "Прибор отвечает. Занятых слотов УСО: $count",
-                            Toast.LENGTH_LONG
-                        ).show()
-                        startActivity(Intent(this@WifiConnectActivity, PpkPickActivity::class.java))
-                    } else {
+                    discoveryStarted = false
+                    if (devices.isEmpty()) {
                         AlertDialog.Builder(this)
-                            .setTitle("Опрос прибора неполный")
+                            .setTitle("Приборы не найдены")
                             .setMessage(
-                                "Прибор ответил на $answered из 250 слотов " +
-                                "(занятых среди них: $count).\n\n" +
-                                "Список таблиц мог получиться неполным. Продолжить всё равно?"
+                                "Подключение к сети прошло, но ни один адрес (0..250) " +
+                                "не ответил на запросы.\n\n" +
+                                "Проверьте:\n" +
+                                "— это действительно сеть ППК/КС, а не точка с похожим именем;\n" +
+                                "— выключен ли VPN на телефоне (он перехватывает трафик);\n" +
+                                "— включён ли сам прибор."
                             )
-                            .setPositiveButton("Продолжить") { _, _ ->
-                                startActivity(Intent(this@WifiConnectActivity, PpkPickActivity::class.java))
-                            }
-                            .setNegativeButton("Повторить") { _, _ ->
-                                verifyStarted = false
-                                startProbe(network)
-                            }
+                            .setPositiveButton("Вернуться", null)
                             .show()
+                        return@runOnUiThread
                     }
+                    // Список собран — открываем экран выбора прибора
+                    Toast.makeText(
+                        this,
+                        "В сети найдено приборов: ${devices.size}",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    startActivity(Intent(this@WifiConnectActivity, DevicePickActivity::class.java))
                 }
             },
             onFail = { msg ->
+                discoveryStarted = false
                 try {
                     java.io.File(getExternalFilesDir(null), "crash_log.txt")
-                        .appendText("${java.util.Date()}: ОПРОС: $msg\n")
+                        .appendText("${java.util.Date()}: ПОИСК: $msg\n")
                 } catch (_: Exception) {}
-                verifyStarted = false
                 runOnUiThread {
                     AlertDialog.Builder(this)
-                        .setTitle("Прибор не отвечает")
+                        .setTitle("Поиск приборов не удался")
                         .setMessage(
                             "$msg\n\nПроверьте:\n" +
                             "— выключен ли VPN на телефоне (частая причина);\n" +
                             "— не занят ли прибор другим подключением (веб-интерфейс, второй телефон)."
                         )
-                        .setNegativeButton("Вернуться", null)
+                        .setPositiveButton("Вернуться", null)
                         .show()
                 }
             }
