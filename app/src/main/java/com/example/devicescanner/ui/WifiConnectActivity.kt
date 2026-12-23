@@ -420,6 +420,13 @@ class WifiConnectActivity : AppCompatActivity() {
         PpkProbe(
             socketFactory = network.socketFactory,
             onDone = { count, answered ->
+                                // Диагностика нумерации слотов: ППК против КС. Пройдёт молча,
+                // всё ляжет в crash_log.txt — пришлите файл после опроса.
+                PpkProbe.readSlotDiag(
+                    socketFactory = network.socketFactory,
+                    logFile = java.io.File(getExternalFilesDir(null), "crash_log.txt")
+                )
+
                 runOnUiThread {
                     if (answered >= 250) {
                         // Полный опрос — результату доверяем
