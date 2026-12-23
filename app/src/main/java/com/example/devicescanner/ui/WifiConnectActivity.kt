@@ -43,6 +43,20 @@ import com.google.zxing.integration.android.IntentIntegrator
  *  — Раннюю версию «снимаем колбэк после первого onAvailable» отменили:
  *    снятие регистрации освобождало сеть WifiNetworkSpecifier и рвало
  *    соединение посреди опроса (EPERM / connection abort).
+ *
+ * ЦЕПОЧКА ПОСЛЕ ПОДКЛЮЧЕНИЯ (фикс 23.12, адрес прибора):
+ *  1. Сброс PpkNetwork.addr в -1 — новый прибор, адрес ещё неизвестен.
+ *  2. PpkProbe.detectAddr: перебор адресов 0..250 пачками; отвечает только
+ *     живой прибор. Найденный адрес сохраняется в PpkNetwork.addr.
+ *  3. Никто не ответил → прибор не найден: диалог с отказом и БЕЗ кнопки
+ *     «Продолжить» — продолжать на неопознанном устройстве нельзя, записи
+ *     ушли бы в чужой адрес.
+ *  4. Адрес найден → опрос слотов на этом адресе (PpkProbe).
+ *  5. Дальше заливка (UsoConfigWriter) берёт адрес из PpkNetwork.addr.
+ *
+ * Практика 23.12: VPN-агент на телефоне перехватывает трафик и ломает
+ * привязку сокета к сети прибора (EPERM «Binding socket…»). Подсказка
+ * про VPN добавлена в диалог «Прибор не отвечает».
  */
 class WifiConnectActivity : AppCompatActivity() {
 
@@ -328,7 +342,7 @@ class WifiConnectActivity : AppCompatActivity() {
         }
 
         // ── БЫСТРЫЙ ПУТЬ: телефон уже в сети этого прибора системным Wi-Fi.
-        //Specifier не нужен — specifier-сеть здесь только воюет с текущим
+        // Specifier не нужен — specifier-сеть здесь только воюет с текущим
         // подключением и умирает (EPERM). Берём Network как есть.
         val existing = CurrentWifi.deviceNetwork(this)
         if (existing != null && CurrentWifi.currentSsid(this) == ssid) {
@@ -449,15 +463,82 @@ class WifiConnectActivity : AppCompatActivity() {
     }
 
     /**
-     * Сверка прибора: жив ли, сколько УСО на борту.
-     * Если по SSID нашёлся «левый» прибор или роутер — запросы останутся
-     * без ответа, и пользователь узнает об этом до заливки, а не после.
+     * Сверка прибора: ЖИВОЙ ЛИ ОН и ЧТО ПЕРЕД НАМИ — определяет адрес.
      *
-     * Опрос возвращает ПОЛНОТУ (сколько слотов ответили). Полный опрос =
-     * 250 ответов → обычный путь. Неполный → предупреждение с числом
-     * ответивших: «0 занятых» больше не выдаётся за истину.
+     * Полная цепочка (фикс 23.12):
+     *  1. Диагностика пути в crash_log.txt (быстрый путь или specifier,
+     *     свойства найденной сети — обычная или ограниченная).
+     *  2. Сброс адреса: новый прибор — старый адрес недействителен.
+     *  3. PpkProbe.detectAddr — перебор 0..250. Ответил кто-то → адрес
+     *     сохранён, идём к опросу слотов. Не ответил никто → прибор
+     *     не найден, без «продолжить всё равно»: запись на чужой адрес
+     *     недопустима.
+     *  4. startProbe — опрос слотов на найденном адресе.
      */
     private fun verifyDevice(network: Network) {
+        if (verifyStarted) return
+        verifyStarted = true
+
+        // ── Диагностика пути подключения ──
+        try {
+            val caps = connectivity?.getNetworkCapabilities(network)
+            val restricted =
+                if (caps == null) "капабилити не прочитаны"
+                else if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_RESTRICTED))
+                    "обычная" else "RESTRICTED (ограниченная!)"
+            java.io.File(getExternalFilesDir(null), "crash_log.txt").appendText(
+                "${java.util.Date()}: ПОДКЛЮЧЕНИЕ: netId=${network.networkHandle} сеть=$restricted\n"
+            )
+        } catch (_: Exception) {}
+
+        // Журнал детектора адреса — в тот же файл
+        PpkProbe.diagSink = { line ->
+            try {
+                java.io.File(getExternalFilesDir(null), "crash_log.txt")
+                    .appendText("${java.util.Date()}: $line\n")
+            } catch (_: Exception) {}
+        }
+
+        // ── Новый прибор: адрес неизвестен до детекта ──
+        PpkNetwork.addr = -1
+
+        // ── ШАГ 1: поиск адреса прибора (пачки 0..250, максимум ~25 с) ──
+        PpkProbe.detectAddr(socketFactory = network.socketFactory) { foundAddr ->
+            runOnUiThread {
+                if (foundAddr == null) {
+                    // Прибор не найден: ни один адрес не ответил.
+                    // Продолжать нельзя — все команды ушли бы в никуда.
+                    verifyStarted = false
+                    AlertDialog.Builder(this)
+                        .setTitle("Прибор не найден")
+                        .setMessage(
+                            "Подключение к сети прошло, но ни один адрес (0..250) " +
+                            "не ответил на запросы.\n\n" +
+                            "Проверьте:\n" +
+                            "— это действительно сеть ППК/КС, а не точка с похожим именем;\n" +
+                            "— выключен ли VPN на телефоне (он перехватывает трафик);\n" +
+                            "— включён ли сам прибор."
+                        )
+                        .setPositiveButton("Вернуться", null)
+                        .show()
+                    return@runOnUiThread
+                }
+                // Адрес найден и уже сохранён в PpkNetwork.addr детектором
+                Toast.makeText(
+                    this,
+                    "Прибор найден, адрес: $foundAddr",
+                    Toast.LENGTH_SHORT
+                ).show()
+
+                // ── ШАГ 2: опрос слотов на найденном адресе ──
+                verifyStarted = false
+                startProbe(network)
+            }
+        }
+    }
+
+    /** Опрос слотов — после успешного детекта адреса. */
+    private fun startProbe(network: Network) {
         if (verifyStarted) return
         verifyStarted = true
 
@@ -485,7 +566,7 @@ class WifiConnectActivity : AppCompatActivity() {
                             }
                             .setNegativeButton("Повторить") { _, _ ->
                                 verifyStarted = false
-                                verifyDevice(network)
+                                startProbe(network)
                             }
                             .show()
                     }
@@ -501,12 +582,10 @@ class WifiConnectActivity : AppCompatActivity() {
                     AlertDialog.Builder(this)
                         .setTitle("Прибор не отвечает")
                         .setMessage(
-                            "$msg\n\nВозможно, подключение попало на точку с таким же именем, " +
-                                    "но это не ППК/КС. Продолжить всё равно?"
+                            "$msg\n\nПроверьте:\n" +
+                            "— выключен ли VPN на телефоне (частая причина);\n" +
+                            "— не занят ли прибор другим подключением (веб-интерфейс, второй телефон)."
                         )
-                        .setPositiveButton("Продолжить") { _, _ ->
-                            startActivity(Intent(this@WifiConnectActivity, PpkPickActivity::class.java))
-                        }
                         .setNegativeButton("Вернуться", null)
                         .show()
                 }
