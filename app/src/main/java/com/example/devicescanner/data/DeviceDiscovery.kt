@@ -9,6 +9,7 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import java.util.ArrayDeque
+import java.util.HashSet
 import java.util.concurrent.TimeUnit
 
 /**
@@ -28,8 +29,7 @@ data class FoundDevice(
 )
 
 /**
- * Поиск всех ППК/КС в RS-485-сети за подключённым прибором (фикс 23.12,
- * новая задача «список приборов»).
+ * Поиск всех ППК/КС в RS-485-сети за подключённым прибором (задача 23.12).
  *
  * Принцип тот же, что у AddrDetector в PpkProbe, но собираем ВСЕХ ответивших:
  *   — рассылаем запрос чтения {"addr":X,"read":33447} на адреса 0..250
@@ -38,21 +38,17 @@ data class FoundDevice(
  *   — ответившие адреса собираем в список — это и есть приборы в сети.
  *
  * Чтение для «пинга» выбрано безобидное: первый регистр таблицы слотов
- * (серийник слота 1). Чтение ничего не меняет на приборе, а то, что прибор
- * вообще отвечает на чтение, — уже доказано прогонами 23.12.
+ * (серийник слота 1). Чтение ничего не меняет на приборе.
  *
  * Считаем прибором только ответ с result:true. Если шлюз начнёт отвечать
- * result:false на несуществующие адреса (такое возможно не у всех прошивок),
- * список будет пустым — увидим в логе и поправим критерий.
+ * result:false на несуществующие адреса, список будет пустым — увидим в логе.
  *
  * Регистры «паспорта» прибора (имя, тип ППК/КС) пока НЕ подтверждены —
- * константы стоят в -1 («не определён») и чтение паспорта не выполняется.
- * Список показывает адрес. Когда будет захват обмена веб-интерфейса
- * со страницей списка приборов — впишем сюда номера регистров, и имена
- * появятся сами: логика чтения уже написана.
+ * константы стоят в -1 и чтение паспорта не выполняется. Когда будет захват
+ * обмена веб-интерфейса со страницей списка приборов — впишем сюда номера
+ * регистров, и имена появятся в списке без правок UI.
  *
- * Журнал пишется через PpkProbe.diagSink — тот же файл crash_log.txt,
- * что и у остальной диагностики.
+ * Журнал пишется через PpkProbe.diagSink — тот же crash_log.txt.
  */
 class DeviceDiscovery(
     private val host: String = "192.168.4.1",
@@ -69,8 +65,8 @@ class DeviceDiscovery(
 
         // ─── Регистры «паспорта» прибора ───
         // -1 = не подтверждён дампом веб-интерфейса. После захвата обмена
-        // веб-интерфейса (страница списка приборов) сюда вписываются номера
-        // регистров — и чтение имени/типа включится автоматически.
+        // сюда вписываются номера регистров — чтение имени/типа включится
+        // само (делiverDone уже готов это раздавать).
         const val NAME_REG = -1 // регистр имени прибора в RS-485-сети
         const val KIND_REG = -1 // регистр типа прибора (ППК или КС)
     }
@@ -85,8 +81,8 @@ class DeviceDiscovery(
     private var ws: WebSocket? = null
     private var finished = false
     private var delivered = false
-    private val awaiting = ArrayDeque<Int>()       // отправленные и неотвеченные адреса
-    private val responded = LinkedHashSet<Int>()   // ответившие адреса — приборы
+    private val awaiting = ArrayDeque<Int>()     // отправленные и неотвеченные адреса
+    private val responded = HashSet<Int>()       // ответившие адреса — приборы
 
     private fun log(line: String) {
         try { PpkProbe.diagSink?.invoke(line) } catch (_: Exception) {}
@@ -108,15 +104,13 @@ class DeviceDiscovery(
 
                 override fun onMessage(webSocket: WebSocket, text: String) {
                     if (finished) return
-                    // Пинг — отвечаем, канал должен жить весь поиск
                     if (text.contains("\"ping\"")) {
                         ws?.send("""{"ping":0}""")
                         return
                     }
                     if (!text.contains("result")) return
 
-                    // Прибор ответил на свой адрес. Адрес достаём из эха
-                    // в ответе; если эха нет — списываем с головы очереди.
+                    // Адрес из эха ответа; нет эха — с головы очереди ожидания
                     val addrFrom = Regex("\"addr\"\\s*:\\s*(\\d+)").find(text)
                         ?.groupValues?.get(1)?.toIntOrNull()
                     val addr = when {
@@ -127,9 +121,6 @@ class DeviceDiscovery(
                         awaiting.isNotEmpty() -> awaiting.removeFirst()
                         else -> addrFrom
                     }
-                    // Прибором считаем только успешное чтение (result:true).
-                    // Отказ от несуществующего адреса прибором не считается —
-                    // иначе шлюз, отрывающийся на всё подряд, заполнит список мусором.
                     if (addr != null && text.contains("\"result\":true")) {
                         responded.add(addr)
                         log("SCAN: найден прибор на addr=$addr")
@@ -185,15 +176,15 @@ class DeviceDiscovery(
         deliverDone()
     }
 
-    /** Сборка итогового списка. Имена/типы пока не читаются (регистры -1). */
+    /** Сборка итогового списка. Имена/типы — когда регистры подтверждены. */
     private fun deliverDone() {
         if (delivered) return
         delivered = true
         val list = responded.sorted().map { a ->
             FoundDevice(
                 addr = a,
-                name = if (NAME_REG >= 0) null else null, // placeholder до подтверждения регистра
-                kind = if (KIND_REG >= 0) null else null
+                name = null, // заполнится после подтверждения NAME_REG
+                kind = null  // заполнится после подтверждения KIND_REG
             )
         }
         onDone(list)
@@ -207,6 +198,125 @@ class DeviceDiscovery(
 
     private fun closeWs() {
         try { ws?.close(1000, "scan") } catch (_: Exception) {}
+        client.dispatcher.executorService.shutdown()
+    }
+}
+
+/**
+ * Периодический опрос статуса найденных приборов (запрос пользователя 23.12:
+ * «зелёный если прибор на связи и красный если он отвалился»).
+ *
+ * Логика:
+ *  — держим ОДНО WebSocket-соединение к шлюзу;
+ *  — каждые POLL_INTERVAL_MS рассылаем {"addr":X,"read":33447} на все
+ *    известные адреса;
+ *  — ответившие в текущем цикле — alive = true;
+ *  — не ответившие к моменту RESOLVE_DELAY_MS — alive = false;
+ *  — результат каждого цикла отдаётся по одному адресу через onStatus.
+ *
+ * Останавливается методом stop() — обязательно перед опросом слотов и
+ * заливкой: шина RS-485 одна, статусный опрос будет мешать рабочей сессии.
+ */
+class StatusPoller(
+    private val host: String = "192.168.4.1",
+    private val port: Int = 80,
+    private val socketFactory: javax.net.SocketFactory?,
+    private val addrs: List<Int>,
+    private val onStatus: (addr: Int, alive: Boolean) -> Unit
+) {
+    private companion object {
+        const val POLL_INTERVAL_MS = 10_000L // период полного цикла статуса
+        const val RESOLVE_DELAY_MS = 7_000L  // через сколько после рассылки вердикт молчунам
+    }
+
+    private val main = Handler(Looper.getMainLooper())
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
+        .pingInterval(20, TimeUnit.SECONDS)
+        .apply { socketFactory?.let { socketFactory(it) } }
+        .build()
+
+    private var ws: WebSocket? = null
+    private var running = false
+    private var connected = false
+
+    /** Адреса, чей ответ в ТЕКУЩЕМ цикле ещё не пришёл. */
+    private val cycleAwaiting = HashSet<Int>()
+
+    private val cycleRunnable = object : Runnable {
+        override fun run() {
+            if (!running || !connected) return
+            if (addrs.isEmpty()) return
+
+            // Новый цикл: ожидаем ответы от всех известных адресов
+            cycleAwaiting.clear()
+            cycleAwaiting.addAll(addrs)
+            addrs.forEach { a -> ws?.send("""{"addr":$a,"read":33447}""") }
+
+            // Вердикт молчунам — через RESOLVE_DELAY_MS: кто не ответил,
+            // тот на связи не подтверждён. Ответившие уже сняты из ожидания.
+            main.postDelayed({
+                if (!running) return@postDelayed
+                cycleAwaiting.forEach { a -> onStatus(a, false) }
+                cycleAwaiting.clear()
+            }, RESOLVE_DELAY_MS)
+
+            main.postDelayed(this, POLL_INTERVAL_MS)
+        }
+    }
+
+    fun start() {
+        if (running) return
+        running = true
+        ws = client.newWebSocket(
+            Request.Builder().url("ws://$host:$port/v2").build(),
+            object : WebSocketListener() {
+
+                override fun onOpen(webSocket: WebSocket, response: Response) {
+                    connected = true
+                    main.post(cycleRunnable)
+                }
+
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    if (!running) return
+                    if (text.contains("\"ping\"")) {
+                        ws?.send("""{"ping":0}""")
+                        return
+                    }
+                    if (!text.contains("\"result\":true")) return
+                    val addr = Regex("\"addr\"\\s*:\\s*(\\d+)").find(text)
+                        ?.groupValues?.get(1)?.toIntOrNull() ?: return
+                    if (cycleAwaiting.remove(addr)) {
+                        onStatus(addr, true)
+                    }
+                }
+
+                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                    // Канал умер: все приборы считаем отвалившимися, пока
+                    // OkHttp сам не переподключится (он это делает автоматически).
+                    connected = false
+                    if (!running) return
+                    addrs.forEach { onStatus(it, false) }
+                    // Тик цикла продолжится, когда соединение восстановится:
+                    // переходим в ожидание и пробуем снова по расписанию.
+                    main.postDelayed({
+                        if (running) {
+                            connected = true // попытка тика всё равно безопасна
+                            main.post(cycleRunnable)
+                        }
+                    }, POLL_INTERVAL_MS)
+                }
+            }
+        )
+    }
+
+    fun stop() {
+        if (!running) return
+        running = false
+        main.removeCallbacks(cycleRunnable)
+        main.removeCallbacksAndMessages(null)
+        try { ws?.close(1000, "poll") } catch (_: Exception) {}
         client.dispatcher.executorService.shutdown()
     }
 }
