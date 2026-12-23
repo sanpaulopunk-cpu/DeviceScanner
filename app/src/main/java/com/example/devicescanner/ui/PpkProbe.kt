@@ -298,7 +298,7 @@ private class AddrDetector(
     fun start() {
         log("ADDR: ищу адрес прибора перебором 0..250")
         // Общий потолок перебора: не нашли за ADDR_TIMEOUT_MS — не прибор.
-        main.postDelayed({ timeout() }, PpkProbe2.ADDR_TIMEOUT_MS)
+        main.postDelayed({ timeout() }, PpkProbe.ADDR_TIMEOUT_MS)
 
         ws = client.newWebSocket(
             Request.Builder().url("ws://192.168.4.1:80/v2").build(),
@@ -351,14 +351,14 @@ private class AddrDetector(
     /** Отправка одной пачки адресов и планирование следующей. */
     private fun sendBatch(from: Int) {
         if (finished) return
-        val to = minOf(from + PpkProbe2.ADDR_BATCH - 1, 250)
+        val to = minOf(from + PpkProbe.ADDR_BATCH - 1, 250)
         for (a in from..to) {
             pending.addLast(a)
             ws?.send("""{"addr":$a,"read":33447}""")
         }
         log("ADDR: пачка $from..$to отправлена (в ожидании: ${pending.size})")
         if (to < 250) {
-            main.postDelayed({ if (!finished) sendBatch(to + 1) }, PpkProbe2.ADDR_BATCH_PAUSE)
+            main.postDelayed({ if (!finished) sendBatch(to + 1) }, PpkProbe.ADDR_BATCH_PAUSE)
         }
     }
 
