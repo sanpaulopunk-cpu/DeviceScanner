@@ -36,8 +36,12 @@ import com.google.zxing.integration.android.IntentIntegrator
  *  — P1: на Android 12+ одиночный запрос только ACCESS_FINE_LOCATION может
  *    быть системой проигнорирован — запрашиваем ОБЕ детализации
  *    (fine + coarse) одной пачкой, с обработкой отказа.
- *  — P1: повторный onAvailable не запускает опрос второй раз — колбэк
- *    снимается с регистрации сразу после первого срабатывания.
+ *  — P1: повторный onAvailable не запускает опрос второй раз — опрос
+ *    защищён флагом verifyStarted. Раннюю версию «снимаем колбэк сразу
+ *    после первого срабатывания» отменили: она освобождала запрос сети
+ *    WifiNetworkSpecifier, и сеть прибора рвала соединение посреди опроса
+ *    (EPERM / Software caused connection abort). Колбэк теперь держится
+ *    зарегистрированным до нового запроса подключения (фикс 23.12).
  */
 class WifiConnectActivity : AppCompatActivity() {
 
@@ -47,6 +51,14 @@ class WifiConnectActivity : AppCompatActivity() {
 
     /** Предохранитель от повторного запуска опроса (см. connect()/verifyDevice). */
     private var verifyStarted = false
+
+    /** Ссылка на активный колбэк запроса сети. Снимаем ПРЕДЫДУЩУЮ
+     *  регистрацию перед новым запросом подключения — и только там.
+     *  Снимать колбэк сразу после onAvailable нельзя (регресс P1 от 21.12):
+     *  сеть запроса WifiNetworkSpecifier живёт, пока жив запрос, и её
+     *  освобождение рвёт соединение с прибором — отсюда EPERM и
+     *  "Software caused connection abort" на демо 23.12. */
+    private var connectCb: ConnectivityManager.NetworkCallback? = null
 
     private val connectivity by lazy { getSystemService(ConnectivityManager::class.java) }
     private val wifi by lazy {
@@ -294,6 +306,12 @@ class WifiConnectActivity : AppCompatActivity() {
      * Подключение к сети прибора. WifiNetworkSpecifier существует с API 29
      * (P1 ревью: раньше при minSdk 21 вызов на Android 9 просто падал или
      * тихо не работал). Ниже 29 — честное сообщение о требовании.
+     *
+     * Регресс 21.12 → фикс 23.12: колбэк НЕ снимается после onAvailable.
+     * Сеть, запрошенная через WifiNetworkSpecifier, живёт, пока жив запрос;
+     * снятие регистрации освобождало сеть прямо посреди опроса прибора —
+     * OkHttp получал EPERM / "Software caused connection abort". Теперь
+     * старая регистрация снимается только ПЕРЕД новым запросом.
      */
     private fun connect(ssid: String, password: String) {
         if (password.isBlank()) {
@@ -323,11 +341,19 @@ class WifiConnectActivity : AppCompatActivity() {
                     .build()
             ).build()
 
-        // P1 ревью: снимаем регистрацию после первого срабатывания —
-        // повторное событие доступности не запустит опрос второй раз.
+        // Снимаем ПРЕДЫДУЩУЮ регистрацию, если она была: повторное
+        // подключение не должно плодить висящие запросы. Сам колбэк
+        // держим в connectCb до следующего вызова connect() — сеть
+        // запроса должна жить весь сеанс опроса и заливки.
+        connectCb?.let { old ->
+            try { connectivity.unregisterNetworkCallback(old) } catch (_: Exception) {}
+        }
+
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
-                try { connectivity.unregisterNetworkCallback(this) } catch (_: Exception) {}
+                // Регистрацию здесь НЕ снимаем — см. комментарий выше.
+                // Повторный onAvailable безопасен: опрос защищён флагом
+                // verifyStarted, повторного запуска не будет.
                 PpkNetwork.network = network
                 PpkNetwork.ssid = ssid
                 KnownNetworks.save(this@WifiConnectActivity, ssid, password)
@@ -342,7 +368,9 @@ class WifiConnectActivity : AppCompatActivity() {
             }
 
             override fun onUnavailable() {
+                // Сеть не получена — запрос можно и нужно освободить
                 try { connectivity.unregisterNetworkCallback(this) } catch (_: Exception) {}
+                connectCb = null
                 runOnUiThread {
                     Toast.makeText(
                         this@WifiConnectActivity,
@@ -352,6 +380,7 @@ class WifiConnectActivity : AppCompatActivity() {
                 }
             }
         }
+        connectCb = callback
         connectivity.requestNetwork(req, callback)
     }
 
@@ -382,8 +411,9 @@ class WifiConnectActivity : AppCompatActivity() {
      * если прибор успел ответить лишь на часть слотов.
      */
     private fun verifyDevice(network: Network) {
-        // Одноразовый запуск: второй onAvailable сюда уже не дойдёт
-        // (колбэки сняты), но страховка не помешает.
+        // Одноразовый запуск: повторный onAvailable отфильтрован флагом
+        // (колбэк сети остаётся зарегистрированным — это норма), но
+        // страховка не помешает.
         if (verifyStarted) return
         verifyStarted = true
 
